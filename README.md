@@ -114,7 +114,9 @@ RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-
 
 ## Fine-tune the polynomial checkpoint
 
-The trainer uses PyTorch, NumPy, Tokenizers, and Datasets. It scores assistant replies on a separate chat split and checks language-model loss on a fixed WikiText-103 test slice. `--text-replay-every 4` uses a batch from the WikiText training split every fourth step. It writes the fitted weights, their digest, and the evaluation metrics together. [SmolTalk data](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) · [WikiText data](https://huggingface.co/datasets/Salesforce/wikitext)
+The trainer uses PyTorch, NumPy, Tokenizers, and Datasets. It scores assistant replies on a separate chat split and checks language-model loss on a fixed WikiText-103 test slice. `--text-replay-every 4` uses a batch from the WikiText training split every fourth step. The trainer excludes rows whose first user prompt matches a held-out prompt after case and whitespace normalization. It writes the fitted weights, their digest, and the evaluation metrics together. [SmolTalk data](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) · [WikiText data](https://huggingface.co/datasets/Salesforce/wikitext)
+
+Pass `--instruction-mix smoltalk2` to alternate between the Tülu 3 instruction-following and OpenHermes subsets of SmolTalk2. This changes the training data and keeps the same model circuit and evaluation splits. [SmolTalk2 data](https://huggingface.co/datasets/HuggingFaceTB/smoltalk2) · [Tülu 3 source](https://huggingface.co/datasets/allenai/tulu-3-sft-personas-instruction-following) · [OpenHermes source](https://huggingface.co/datasets/teknium/OpenHermes-2.5)
 
 ```bash
 bash pretrained/fetch.sh

@@ -19,6 +19,15 @@ from tokenizers import Tokenizer
 ROOT = Path(__file__).resolve().parent
 CHAT_REPO = "HuggingFaceTB/smol-smoltalk"
 CHAT_REVISION = "f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc"
+SMOLTALK2_REPO = "HuggingFaceTB/smoltalk2"
+SMOLTALK2_REVISION = "fc6cc2103c066455aade5d7fbb346039ae36ca5e"
+INSTRUCTION_SOURCES = {
+    "smol-smoltalk": ((CHAT_REPO, None, "train", CHAT_REVISION),),
+    "smoltalk2": (
+        (SMOLTALK2_REPO, "SFT", "tulu_3_sft_personas_instruction_following_no_think", SMOLTALK2_REVISION),
+        (SMOLTALK2_REPO, "SFT", "OpenHermes_2.5_no_think", SMOLTALK2_REVISION),
+    ),
+}
 TEXT_REPO = "Salesforce/wikitext"
 TEXT_REVISION = "b08601e04326c79dfdd32d625aee71d232d685c3"
 WEIGHTS_SHA256 = "3ec3f1d8b9b71e7eee38055a7621213991c6417a89576f1c02590963293e784b"
@@ -54,12 +63,27 @@ def chat_example(tokenizer, messages, limit):
 def chat_examples(rows, tokenizer, limit, excluded=()):
     excluded = set(excluded)
     for row in rows:
-        example = chat_example(tokenizer, row["messages"], limit)
+        messages = row["messages"]
+        example = chat_example(tokenizer, messages, limit)
         if example is None:
             continue
-        fingerprint = hashlib.sha256(json.dumps(example).encode()).hexdigest()
+        prompt = next((turn["content"] for turn in messages if turn["role"] == "user"), None)
+        if not isinstance(prompt, str) or not prompt.strip():
+            continue
+        normalized = " ".join(prompt.casefold().split())
+        fingerprint = hashlib.sha256(normalized.encode()).hexdigest()
         if fingerprint not in excluded:
             yield fingerprint, example
+
+
+def instruction_rows(load_dataset, sources):
+    streams = (
+        load_dataset(repo, config, revision=revision, split=split, streaming=True).shuffle(
+            seed=20261201 + index, buffer_size=2048
+        )
+        for index, (repo, config, split, revision) in enumerate(sources)
+    )
+    yield from itertools.chain.from_iterable(zip(*streams))
 
 
 def text_examples(rows, tokenizer, limit):
@@ -144,6 +168,7 @@ def main():
     parser.add_argument("--eval-rows", type=int, default=128)
     parser.add_argument("--lr", type=float, default=3e-5)
     parser.add_argument("--max-minutes", type=float, default=50)
+    parser.add_argument("--instruction-mix", choices=INSTRUCTION_SOURCES, default="smol-smoltalk")
     parser.add_argument("--text-replay-every", type=int, default=0,
                         help="use a WikiText training batch every N steps, or 0 to train on chats only")
     parser.add_argument("--fp32", action="store_true")
@@ -184,8 +209,8 @@ def main():
 
     baseline = measure()
     print(json.dumps({"baseline": baseline}, allow_nan=False), flush=True)
-    train = load_dataset(CHAT_REPO, revision=CHAT_REVISION, split="train", streaming=True)
-    train = train.shuffle(seed=20261201, buffer_size=2048)
+    sources = INSTRUCTION_SOURCES[args.instruction_mix]
+    train = instruction_rows(load_dataset, sources)
     rows = (row for _, row in chat_examples(train, tokenizer, args.context, [key for key, _ in test]))
     chat_batches = batch_examples(rows, args.batch, pad, device)
     if args.text_replay_every:
@@ -232,7 +257,11 @@ def main():
         "context": args.context,
         "learning_rate": args.lr,
         "bf16_autocast": bf16,
-        "training_dataset_revision": CHAT_REVISION,
+        "training_dataset_revision": sources[0][3],
+        "instruction_mix": args.instruction_mix,
+        "instruction_sources": [dict(repo=repo, config=config, split=split, revision=revision)
+                                for repo, config, split, revision in sources],
+        "chat_evaluation_revision": CHAT_REVISION,
         "text_evaluation_revision": TEXT_REVISION,
         "weights_sha256": digest,
     }
