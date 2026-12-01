@@ -8,6 +8,12 @@ The evaluator ran all 24 encrypted blocks for a one-token prefix. The client dec
 
 The cold run took 25 minutes 45 seconds from subprocess launch to client verification. It included evaluation-key generation and transfer over a pipe, all 24 blocks' weight preparation, and 95 CPU refreshes. The timer started after the client loaded the readout and reference fixtures. The result covers a single prediction.
 
+### Full checkpoint at ring degree 65,536
+
+The evaluator ran all 24 encrypted blocks for the public prefix `The` (token ID 510) with the larger-ring parameters below. The evaluator received evaluation keys and encrypted embeddings over a local pipe. The client decrypted the final hidden vector and selected ` first` (token ID 806), matching the native checkpoint. The greedy logit margin was 0.99193 after encrypted evaluation and 0.99199 in the plaintext reference.
+
+A local build selected the larger-ring parameters and used compact encoding for the weight diagonals. The run took about 46 minutes from launch to the first token. That time included key setup and transfer, weight preparation, 95 CPU ciphertext refreshes, and client readout. The Radeon evaluated the learned projections through OpenCL. The result covers one generated token in one cold run.
+
 ## Bootstrap parameter comparison
 
 The measured bootstrap uses ring degree 32,768 and an extended modulus of about 1,245 bits. Lattigo extends the client's weight-192 ternary secret into that modulus to create bootstrap evaluation keys. The published estimate sets a 712-bit modulus limit for this ring degree and secret distribution at the 128-bit target. The measured profile exceeds that limit. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Published parameter estimates](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md)
