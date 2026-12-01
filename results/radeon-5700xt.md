@@ -120,3 +120,24 @@ The best variant kept 20 blocks and matched 285 of 512 teacher choices. Its perp
 ```bash
 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python pretrained/distill_depth.py
 ```
+
+## Instruction fine-tuning
+
+An RTX 4090 trained the original 405M polynomial checkpoint with a batch size of two, a 512-token context, and a learning rate of 3 × 10⁻⁵. Each fine-tune started from the same pretrained weights. The replay runs used one batch from the WikiText-103 training split every fourth step. The short replay run saw the same 184,383 assistant target tokens as the chat-only run. The longer replay run saw 1,473,930 assistant target tokens and 817,600 WikiText training tokens.
+
+| Checkpoint | Steps | Assistant perplexity | WikiText-103 perplexity |
+|---|---:|---:|---:|
+| Pretrained | 0 | 28.26 | 25.65 |
+| Chat only | 300 | 12.23 | 29.58 |
+| Chat with text replay | 400 | 12.41 | 24.79 |
+| Chat with text replay | 3,200 | 8.80 | 26.64 |
+
+The evaluations scored the same 39,514 assistant tokens and 65,408 WikiText tokens for each checkpoint. The samples came from the datasets' test splits. On ten questions that requested short answers, each checkpoint scored zero exact first-line matches under greedy decoding. The pretrained and 3,200-step models also scored zero on ten additional questions. The longer run answered some geography questions correctly in full sentences and still made basic factual errors, including naming Earth as the largest planet. [SmolTalk data](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) · [WikiText data](https://huggingface.co/datasets/Salesforce/wikitext)
+
+```bash
+python pretrained/finetune.py --out pretrained/work/long-replay \
+  --steps 3200 --batch 2 --context 512 --eval-rows 128 --text-replay-every 4
+python pretrained/probe_chat.py pretrained pretrained/work/long-replay --confirm
+```
+
+The 3,200-step checkpoint has weight archive SHA-256 `5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719`.
