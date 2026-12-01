@@ -74,6 +74,21 @@ The largest absolute errors were 3.53 × 10⁻⁶ and 3.51 × 10⁻⁶, respecti
 
 The follow-up alternated the two circuits in one process with the same ciphertext, keys, and OpenCL context. Across five pairs after warm-up, the median fell from 55.56 s to 44.17 s. The ranges were 51.06–60.76 s and 42.41–51.91 s. The change was faster in every pair, with paired savings of 7.17–13.15 s. All 10,240 timed output checks passed within 3.52 × 10⁻⁶ maximum absolute error. This measures the channel mix of one trained block. A full-block check is pending.
 
+## Compact encoding of weight diagonals
+
+The evaluator encodes each 1,024-slot weight diagonal at degree 2,048 with the ciphertext's active modulus primes and scale. The OpenCL kernel uses these compact coefficients at the original ciphertext degree.
+
+Five alternating pairs per ring size measured preparation of one trained time-mix projection. All 23,068,672 RNS coefficients matched the full-ring encoding in each comparison. One paired channel projection per ring size independently matched all 14,680,064 coefficients.
+
+| Ciphertext ring degree | Full-ring encoding median and range | Compact encoding median and range |
+|---|---:|---:|
+| 32,768 | 1.347 s (1.318–1.426 s) | 0.559 s (0.527–0.610 s) |
+| 65,536 | 2.134 s (2.102–2.153 s) | 0.581 s (0.565–0.592 s) |
+
+These timings include packing the weight diagonals. The encrypted evaluation runs after preparation.
+
+The compact encoder also passed the two-request session test at ring degree 65,536. A separate evaluator carried encrypted state through two trained blocks and returned each response as ciphertext. The client checked all 2,048 output values. Maximum absolute error was 1.39 × 10⁻⁵ on the first request and 1.36 × 10⁻⁵ on the second.
+
 ## First-layer compression
 
 On three held-out plaintext prompts, a rank-256 output basis for the first learned projection preserved all 18 greedy token choices. The Radeon then evaluated the compressed projection on 33 encrypted activations. All 33,792 output slots matched the compressed plaintext reference within 7.3 × 10⁻⁹. The projection used 256 diagonals and 30 rotation keys. The token comparison covers those three prompts.

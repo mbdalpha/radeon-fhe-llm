@@ -37,14 +37,25 @@ func preparePairedProjection(params ckks.Parameters, weights, imaginary []float6
 	stride := slots / inputs
 	p := &projection{params: params, slots: slots, inputs: inputs, stride: stride, baby: baby, level: level,
 		diagonals: make([][]uint64, inputs/baby)}
-	encoder := ckks.NewEncoder(params)
-	pt := ckks.NewPlaintext(params, level)
+	diagonalDegree := 2 * slots
+	encoding := params
+	logDegree := max(rlwe.MinLogN, bits.Len(uint(diagonalDegree))-1)
+	if logDegree < params.LogN() {
+		var err error
+		encoding, err = ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+			LogN: logDegree, Q: params.Q()[:level+1], LogDefaultScale: params.LogDefaultScale(),
+		})
+		if err != nil {
+			return nil, fmt.Errorf("create CKKS diagonal encoder: %w", err)
+		}
+	}
+	encoder := ckks.NewEncoder(encoding)
+	pt := ckks.NewPlaintext(encoding, level)
 	pt.LogDimensions.Cols = bits.Len(uint(slots)) - 1
 	pt.Scale = params.DefaultScale()
 	pt.IsMontgomery = true
-	diagonalDegree := 2 * slots
 	poly := (level + 1) * diagonalDegree
-	gap := params.N() / diagonalDegree
+	gap := encoding.N() / diagonalDegree
 	slotsBuf := make([]complex128, slots)
 	for group := range p.diagonals {
 		p.diagonals[group] = make([]uint64, baby*poly)
