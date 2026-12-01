@@ -114,7 +114,7 @@ def write_fixture(path, config, tm, cm, norms, batches, metadata):
     with path.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     path.with_suffix('.json').write_text(json.dumps({
-        **metadata, 'checkpoint_sha256': WEIGHTS_SHA256, 'fixture_sha256': digest,
+        **metadata, 'fixture_sha256': digest,
         'norms': [{'site': site, 'mean_square_plus_epsilon_interval': interval,
                    'degree': len(coefficients) - 1, 'max_calibration_grid_relative_error': max_error,
                    'held_out_mean_square_plus_epsilon': (mean_square(rows).ravel() + EPSILON).tolist()}
@@ -130,17 +130,22 @@ def main():
     parser.add_argument('--layers', type=int, default=1, help='export this many leading, consecutive blocks')
     parser.add_argument('--model-dir', type=Path, help='also write weights-only blocks to this directory')
     parser.add_argument('--head-out', type=Path, help='write the client readout; use --layers 0 for just the readout')
+    parser.add_argument('--candidate', type=Path, help='fine-tuning output directory with weights, config, and metrics')
     args = parser.parse_args()
     if args.model_dir is not None and args.model_dir.resolve() == args.out.parent.resolve():
         parser.error('--model-dir and --out must use different directories')
     root = ROOT / 'inputs'
-    config = json.loads((root / 'pbd430a_config.json').read_text())
+    checkpoint = args.candidate or root
+    expected_digest = WEIGHTS_SHA256
+    if args.candidate is not None:
+        expected_digest = json.loads((checkpoint / 'metrics.json').read_text())['weights_sha256']
+    config = json.loads((checkpoint / 'pbd430a_config.json').read_text())
     if not 0 <= args.layers <= config['n_layer'] or (args.layers == 0 and args.head_out is None):
         parser.error(f"--layers must be between 1 and {config['n_layer']}, or 0 with --head-out")
-    weights = root / 'pbd430a_weights.npz'
+    weights = checkpoint / 'pbd430a_weights.npz'
     with weights.open('rb') as stream:
-        if hashlib.file_digest(stream, 'sha256').hexdigest() != WEIGHTS_SHA256:
-            raise ValueError('The model archive differs from the pinned HE checkpoint')
+        if hashlib.file_digest(stream, 'sha256').hexdigest() != expected_digest:
+            raise ValueError('The model archive differs from the expected checkpoint SHA-256')
     if args.head_out is not None:
         with np.load(weights, allow_pickle=False) as archive:
             head = archive['head.weight']
@@ -157,6 +162,7 @@ def main():
     if any(len(ids) != steps for ids in tokens):
         raise ValueError('A held-out prompt does not cover all steps')
     metadata = {
+        'checkpoint_sha256': expected_digest,
         'calibration_corpus_sha256': hashlib.sha256(corpus).hexdigest(),
         'calibration_tokens': len(calibration_ids),
         'cases': [dict(prompt=prompt, token_ids=ids) for prompt, ids in zip(PROMPTS, tokens)],

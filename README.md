@@ -114,6 +114,20 @@ RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonDecomposition$' .
 ```
 
+## Fine-tune the polynomial checkpoint
+
+The trainer uses PyTorch, NumPy, Tokenizers, and Datasets. It scores assistant replies on a separate chat split and checks language-model loss on a fixed WikiText-103 test slice. It writes the fitted weights, their digest, and the evaluation metrics together. [SmolTalk data](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) · [WikiText data](https://huggingface.co/datasets/Salesforce/wikitext)
+
+```bash
+bash pretrained/fetch.sh
+python pretrained/finetune.py --out pretrained/work/candidate
+python pretrained/export_block.py --candidate pretrained/work/candidate \
+  --layers 24 --out pretrained/work/candidate-reference/pbd430a-block.bin \
+  --model-dir pretrained/work/candidate-model --head-out pretrained/work/candidate-reference/client-head.bin
+```
+
+Run the encrypted block and generation checks with the candidate fixtures before using the candidate checkpoint.
+
 ## Sources
 
 The model checkpoint, tokenizer, and calibration corpus are downloaded from their pinned upstream sources. The vendored Khronos OpenCL headers retain their Apache-2.0 notices. [OpenCL-Headers revision](https://github.com/KhronosGroup/OpenCL-Headers/tree/8a97ebc88daa3495d6f57ec10bb515224400186f) · [Khronos license](ckks/include/CL/LICENSE) · [Lattigo](https://github.com/tuneinsight/lattigo/tree/v6.2.0)

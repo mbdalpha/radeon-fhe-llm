@@ -26,4 +26,5 @@
 !/pretrained/export_block.py
 !/pretrained/export_projection.py
 !/pretrained/fetch.sh
+!/pretrained/finetune.py
 !/pretrained/latent_probe.py
