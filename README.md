@@ -1,0 +1,51 @@
+# Radeon FHE language-model experiments
+
+This research project adapts the 405M-parameter FHE-SSM checkpoint to run on encrypted inputs with an AMD Radeon GPU. OpenCL evaluates packed CKKS matrix products on the RX 5700 XT. Lattigo handles key switching, nonlinear arithmetic, and ciphertext refresh on the host. The full model has 24 recurrent blocks. [Checkpoint and architecture](https://github.com/xelananv/fhe-ssm/blob/e9a0662938b5fdc73299bd0eae9b513c385ab3e9/docs/ARCHITECTURE.md)
+
+## Status
+
+- [x] Run a learned projection and a complete recurrent time-mix branch on encrypted checkpoint activations.
+- [x] Chain two complete blocks and carry encrypted state across two tokens.
+- [x] Check the Radeon forward NTT against Lattigo on ciphertext decompositions and rotations.
+- [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
+- [ ] Run all 24 blocks through token generation with a separate evaluator and client-held secret keys.
+- [ ] Validate the cryptographic parameters with a reproducible security estimate.
+
+The current verifier generates a secret key locally and decrypts stage outputs after the chain completes. The implementation and parameters are experimental. Use public inputs for reproduction. [Measured results](results/radeon-5700xt.md)
+
+## Reproduce the two-block check
+
+Use Linux with a working OpenCL ICD, a C compiler, Go 1.24 or newer, and Python 3.12. The commands below use the Mesa Rusticl AMD driver.
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python 'numpy==1.26.4' 'tokenizers==0.22.2'
+bash pretrained/fetch.sh
+
+mkdir -p radeon artifacts
+curl -fsSLo radeon/tinyshakespeare.txt https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt
+printf '%s\n' '86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed  radeon/tinyshakespeare.txt' | sha256sum --check
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python pretrained/export_block.py \
+  --layers 2 --out pretrained/work/pbd430a-chain.bin
+
+export RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=13GiB
+go -C ckks build -p 2 -o radeon-ckks .
+ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin \
+  -block pretrained/work/pbd430a-chain-01.bin -count 2 \
+  -report artifacts/two-block-two-token.json
+```
+
+If the OpenCL loader is outside the compiler's library path, set `CGO_LDFLAGS` to include its library directory. Set `OCL_ICD_VENDORS` if the installation keeps the Rusticl ICD outside the system directory. The test takes several minutes and generates its keys on each run.
+
+Use the same fixtures to verify the GPU NTT against Lattigo. The `-gpu-ntt` option enables the experimental device transforms in the block verifier.
+
+```bash
+RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-chain.bin" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonDecomposition$' .
+```
+
+## Sources
+
+The model checkpoint, tokenizer, and calibration corpus are downloaded from their pinned upstream sources. The vendored Khronos OpenCL headers retain their Apache-2.0 notices. [OpenCL-Headers revision](https://github.com/KhronosGroup/OpenCL-Headers/tree/8a97ebc88daa3495d6f57ec10bb515224400186f) · [Khronos license](ckks/include/CL/LICENSE) · [Lattigo](https://github.com/tuneinsight/lattigo/tree/v6.2.0)
+
+The circuit uses layer-specific normalization ranges and selective refresh. The separate first-layer projection experiment tests whether an output-space PCA basis can reduce server-side rotations with acceptable token fidelity. [Bel-0 design](https://bel.belfortlabs.com/about/five-challenges) · [Plato’s Key](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key)
