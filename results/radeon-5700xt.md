@@ -160,6 +160,27 @@ python pretrained/probe_chat.py pretrained pretrained/work/long-replay --confirm
 
 The 3,200-step checkpoint has weight archive SHA-256 `5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719`.
 
+### SmolTalk2 instruction mix
+
+An NVIDIA L4 ran a second 3,200-step fine-tune from the original weights using the Tülu 3 instruction-following and OpenHermes subsets of SmolTalk2. Both runs used BF16, a batch size of two, a 512-token context, a learning rate of 3 × 10⁻⁵, and one WikiText replay batch every fourth step. The runs each scored 817,600 WikiText training tokens. The earlier recipe scored 1,473,930 assistant training tokens, and the SmolTalk2 recipe scored 960,515.
+
+| 3,200-step recipe | Held-out assistant perplexity | Held-out WikiText-103 perplexity | Exact first lines on 20 questions |
+|---|---:|---:|---:|
+| SmolTalk with text replay | 8.80 | 26.64 | 0 |
+| SmolTalk2 mix with text replay | 17.43 | 26.53 | 1 |
+
+Both recipes scored the same 39,514 held-out assistant tokens and 65,408 held-out WikiText tokens. The SmolTalk2 model matched one of the ten initial questions and zero of the ten additional questions. This comparison covers plaintext evaluation. [SmolTalk2 data](https://huggingface.co/datasets/HuggingFaceTB/smoltalk2)
+
+```bash
+python pretrained/finetune.py --out pretrained/work/smoltalk2 \
+  --instruction-mix smoltalk2 --steps 3200 --batch 2 --context 512 \
+  --eval-rows 128 --text-replay-every 4
+python pretrained/probe_chat.py pretrained pretrained/work/long-replay \
+  pretrained/work/smoltalk2 --confirm
+```
+
+The SmolTalk2 weight archive has SHA-256 `c2d2d6dca2623c6a96c0113f18389ed199d20c38607b9e8e175c62850138d186`.
+
 ### Encrypted first-block verification
 
 The RX 5700 XT evaluated the first block of the 400-step and 3,200-step checkpoints at ring degree 65,536. For each checkpoint, the verifier compared five internal and output states across two consecutive inputs. All 10,240 decrypted values passed for each checkpoint. The largest final-output differences were 2.26 × 10⁻⁵ and 2.41 × 10⁻⁵, respectively. Each input used three CPU refreshes and Radeon projections.
