@@ -200,13 +200,13 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
 	return out, err
 }
 
-func prepareBlock(params ckks.Parameters, f blockFixture, baby int, gpus map[int]*gpuProjection) (blockEvaluator, error) {
+func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection) (blockEvaluator, error) {
 	var b blockEvaluator
-	win, err := prepareProjection(params, f.time.win, f.width, baby, timeProjectionLevel)
+	win, err := prepareProjection(params, f.time.win, f.width, blockBaby, timeProjectionLevel)
 	if err != nil {
 		return b, err
 	}
-	wout, err := prepareProjection(params, f.time.wout, f.width, baby, timeOutputLevel)
+	wout, err := prepareProjection(params, f.time.wout, f.width, blockBaby, timeOutputLevel)
 	if err != nil {
 		return b, err
 	}
@@ -214,7 +214,7 @@ func prepareBlock(params ckks.Parameters, f blockFixture, baby int, gpus map[int
 	for i := range tiles {
 		first, last := i*f.width, (i+1)*f.width
 		kr, err := preparePairedProjection(params, f.wk[first*f.width:last*f.width], f.wr[first*f.width:last*f.width],
-			f.width, baby, channelProjectionLevel)
+			f.width, blockBaby, channelProjectionLevel)
 		if err != nil {
 			return b, err
 		}
@@ -222,7 +222,7 @@ func prepareBlock(params ckks.Parameters, f blockFixture, baby int, gpus map[int
 		for row := range f.width {
 			copy(weights[row*f.width:], f.wv[row*f.hidden+first:row*f.hidden+last])
 		}
-		wv, err := prepareProjection(params, weights, f.width, baby, channelOutputLevel)
+		wv, err := prepareProjection(params, weights, f.width, blockBaby, channelOutputLevel)
 		if err != nil {
 			return b, err
 		}
@@ -247,6 +247,33 @@ func prepareBlock(params ckks.Parameters, f blockFixture, baby int, gpus map[int
 		norms: f.norms, channelTiles: tiles, pairGPU: gpus[channelProjectionLevel], outputGPU: gpus[channelOutputLevel]}
 	fmt.Printf("Prepared %d paired channel-mix tiles and two time-mix projections\n", len(tiles))
 	return b, nil
+}
+
+func openBlockProjections(params ckks.Parameters, device string, ntt *gpuNTT) (map[int]*gpuProjection, func(), error) {
+	gpus := make(map[int]*gpuProjection)
+	closeAll := func() {
+		for _, gpu := range gpus {
+			gpu.close()
+		}
+	}
+	for _, level := range []int{timeProjectionLevel, timeOutputLevel, channelProjectionLevel} {
+		gpu, err := openGPU(device, params.N(), level+1, blockBaby, 2*blockWidth)
+		if err != nil {
+			closeAll()
+			return nil, nil, err
+		}
+		gpu.ntt = ntt
+		gpus[level] = gpu
+	}
+	return gpus, closeAll, nil
+}
+
+func blockGaloisElements(params ckks.Parameters) []uint64 {
+	galois := append(projectionElements(params, blockWidth, blockBaby, 1),
+		params.GaloisElementsForInnerSum(1, blockWidth)...)
+	galois = append(galois, params.GaloisElementForComplexConjugation())
+	slices.Sort(galois)
+	return slices.Compact(galois)
 }
 
 func exerciseBlocks(fixtures []blockFixture, device, report string, count int, channelOnly, gpuTransforms bool) error {
@@ -275,13 +302,6 @@ func exerciseBlocks(fixtures []blockFixture, device, report string, count int, c
 	if err != nil {
 		return err
 	}
-	const baby = 32
-	gpus := make(map[int]*gpuProjection)
-	defer func() {
-		for _, gpu := range gpus {
-			gpu.close()
-		}
-	}()
 	start := time.Now()
 	var ntt *gpuNTT
 	if gpuTransforms {
@@ -291,15 +311,12 @@ func exerciseBlocks(fixtures []blockFixture, device, report string, count int, c
 		}
 		defer ntt.close()
 	}
-	for _, level := range []int{timeProjectionLevel, timeOutputLevel, channelProjectionLevel} {
-		gpu, err := openGPU(device, params.N(), level+1, baby, 2*f.width)
-		if err != nil {
-			return err
-		}
-		gpu.ntt = ntt
-		gpus[level] = gpu
+	gpus, closeGPUs, err := openBlockProjections(params, device, ntt)
+	if err != nil {
+		return err
 	}
-	b, err := prepareBlock(params, f, baby, gpus)
+	defer closeGPUs()
+	b, err := prepareBlock(params, f.blockWeights, gpus)
 	if err != nil {
 		return err
 	}
@@ -308,10 +325,7 @@ func exerciseBlocks(fixtures []blockFixture, device, report string, count int, c
 	start = time.Now()
 	keygen := rlwe.NewKeyGenerator(params)
 	secret, public := keygen.GenKeyPairNew()
-	galois := append(b.timeMix.win.galoisElements(), params.GaloisElementsForInnerSum(1, f.width)...)
-	galois = append(galois, params.GaloisElementForComplexConjugation())
-	slices.Sort(galois)
-	galois = slices.Compact(galois)
+	galois := blockGaloisElements(params)
 	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(galois, secret)...)
 	eval := ckks.NewEvaluator(params, keys)
 	b.eval, b.timeMix.eval = eval, eval
@@ -366,7 +380,7 @@ func exerciseBlocks(fixtures []blockFixture, device, report string, count int, c
 	for i, fixture := range fixtures {
 		if i > 0 {
 			start = time.Now()
-			b, err = prepareBlock(params, fixture, baby, gpus)
+			b, err = prepareBlock(params, fixture.blockWeights, gpus)
 			if err != nil {
 				return fmt.Errorf("prepare block %d: %w", i, err)
 			}

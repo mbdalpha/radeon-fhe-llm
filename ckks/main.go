@@ -200,11 +200,16 @@ func run() error {
 	timeMix := flag.String("time-mix", "", "RCS1 recurrent time-mix fixture")
 	norm := flag.String("normalization", "", "verify RMS normalization and refresh on an RCB1 block fixture")
 	skipRefresh := flag.Bool("skip-refresh", false, "verify normalization without generating refresh keys")
-	var blockPaths []string
-	flag.Func("block", "verify an RCB1 block fixture; repeat for consecutive blocks", func(path string) error {
+	var blockPaths, modelPaths []string
+	flag.Func("block", "RCB1 verification fixture; with -model, pass the first and last fixtures", func(path string) error {
 		blockPaths = append(blockPaths, path)
 		return nil
 	})
+	flag.Func("model", "weights-only RCW1 block; repeat in checkpoint order", func(path string) error {
+		modelPaths = append(modelPaths, path)
+		return nil
+	})
+	evaluate := flag.Bool("evaluate", false, "evaluate an encrypted request on stdin and write ciphertexts to stdout")
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
 	flag.Parse()
@@ -213,6 +218,21 @@ func run() error {
 		return err
 	}
 	defer stopProfile()
+	if *evaluate {
+		if len(modelPaths) == 0 || len(blockPaths) != 0 {
+			return fmt.Errorf("-evaluate takes only weights-only -model blocks")
+		}
+		reply := os.Stdout
+		os.Stdout = os.Stderr
+		return evaluateSplit(modelPaths, *device, os.Stdin, reply)
+	}
+	if len(modelPaths) > 0 {
+		endpoints := min(2, len(modelPaths))
+		if len(blockPaths) != endpoints || *channelOnly || *gpuNTT {
+			return fmt.Errorf("split verification takes %d endpoint -block fixtures and uses the default block circuit", endpoints)
+		}
+		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, *device, *report, *count)
+	}
 	if len(blockPaths) > 0 {
 		fixtures := make([]blockFixture, len(blockPaths))
 		for i, path := range blockPaths {

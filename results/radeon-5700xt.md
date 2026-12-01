@@ -8,6 +8,10 @@ Both blocks carried encrypted recurrent state into the second token. The second 
 
 The single profiled run took 207.8 seconds for four encrypted block steps. CPU refresh accounted for 93.4 seconds of that evaluator time. Weight preparation, key setup, and the final plaintext checks are outside that timing. The CPU profile identified number-theoretic transforms and RNS decomposition in key switching as substantial costs. These timings describe the tested blocks.
 
+## Fixed prefix with a separate evaluator
+
+A subprocess evaluated two encrypted tokens through the first two trained blocks. It loaded weights-only files and received evaluation keys and encrypted embeddings over a pipe. The client decrypted the two final hidden vectors and checked all 2,048 values. The maximum absolute error was 8.85 × 10⁻⁶. The evaluator also rejected a fixture containing plaintext reference activations when passed as model weights.
+
 ## Radeon NTT
 
 The device comparison matched 8,126,464 RNS coefficients against Lattigo across three active modulus levels. The resulting six rotations of encrypted model activations matched the CPU ciphertexts exactly.

@@ -7,11 +7,13 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Run a learned projection and a complete recurrent time-mix branch on encrypted checkpoint activations.
 - [x] Chain two complete blocks and carry encrypted state across two tokens.
 - [x] Check the Radeon forward NTT against Lattigo on ciphertext decompositions and rotations.
+- [x] Export all 24 blocks with layer-specific RMS normalization.
+- [x] Run a two-block encrypted prefix with a separate evaluator and a client-held secret key.
 - [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
 - [ ] Run all 24 blocks through token generation with a separate evaluator and client-held secret keys.
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
 
-The current verifier generates a secret key locally and decrypts stage outputs after the chain completes. The implementation and parameters are experimental. Use public inputs for reproduction. [Measured results](results/radeon-5700xt.md)
+The implementation and parameters are experimental. Use public inputs for reproduction. [Measured results](results/radeon-5700xt.md)
 
 ## Reproduce the two-block check
 
@@ -36,6 +38,25 @@ ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin \
 ```
 
 If the OpenCL loader is outside the compiler's library path, set `CGO_LDFLAGS` to include its library directory. Set `OCL_ICD_VENDORS` if the installation keeps the Rusticl ICD outside the system directory. The test takes several minutes and generates its keys on each run.
+
+## Reproduce the separate evaluator check
+
+Export weights into a separate directory and pass them to the same verifier with `-model`. The client sends evaluation keys and encrypted embeddings over pipes to a local evaluator subprocess. The evaluator loads weights-only `RCW1` files and returns ciphertexts. The client keeps the secret key and reference activations in its own process and checks the final hidden vectors. This is a fixed-prefix local experiment.
+
+```bash
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python pretrained/export_block.py \
+  --layers 2 --out pretrained/work/pbd430a-chain.bin --model-dir pretrained/work/model
+
+ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin \
+  -block pretrained/work/pbd430a-chain-01.bin -count 2 \
+  -model pretrained/work/model/pbd430a-chain.bin \
+  -model pretrained/work/model/pbd430a-chain-01.bin \
+  -report artifacts/two-process-two-block.json
+```
+
+Set `--layers 24` to export the full checkpoint. The final reference JSON includes plaintext greedy token choices. Keep all reference files on the client.
+
+## Verify the Radeon NTT
 
 Use the same fixtures to verify the GPU NTT against Lattigo. The `-gpu-ntt` option enables the experimental device transforms in the block verifier.
 

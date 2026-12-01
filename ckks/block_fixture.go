@@ -19,18 +19,39 @@ type blockSample struct {
 	input, timeNorm, scan, timeResidual, channelNorm, output []float64
 }
 
+const (
+	blockLogSlots = 10
+	blockWidth    = 1 << blockLogSlots
+	blockHidden   = 4096
+	blockBaby     = 32
+)
+
+type blockWeights struct {
+	width, hidden         int
+	time                  timeMixWeights
+	timeGain, channelGain []float64
+	wk, wr, wv            []float64
+	q, r                  [][]float64
+	norms                 [2]normPolynomial
+}
+
 type blockFixture struct {
-	width, hidden, sequences, steps int
-	time                            timeMixWeights
-	timeGain, channelGain           []float64
-	wk, wr, wv                      []float64
-	q, r                            [][]float64
-	norms                           [2]normPolynomial
-	samples                         []blockSample
-	digest                          string
+	blockWeights
+	sequences, steps int
+	samples          []blockSample
+	digest           string
 }
 
 func readBlockFixture(path string) (blockFixture, error) {
+	return readBlock(path, "RCB1")
+}
+
+func readBlockWeights(path string) (blockWeights, error) {
+	block, err := readBlock(path, "RCW1")
+	return block.blockWeights, err
+}
+
+func readBlock(path, tag string) (blockFixture, error) {
 	var f blockFixture
 	file, err := os.Open(path)
 	if err != nil {
@@ -47,9 +68,15 @@ func readBlockFixture(path string) (blockFixture, error) {
 	if err := read(&header); err != nil {
 		return f, err
 	}
-	if string(header.Tag[:]) != "RCB1" || header.Width != 1024 || header.Hidden != 4096 ||
-		header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 3 {
-		return f, fmt.Errorf("invalid RCB1 magic or dimensions")
+	if string(header.Tag[:]) != tag || header.Width != blockWidth || header.Hidden != blockHidden {
+		return f, fmt.Errorf("invalid %s magic or dimensions", tag)
+	}
+	if tag == "RCW1" {
+		if header.Sequences != 0 || header.Steps != 0 {
+			return f, fmt.Errorf("RCW1 must contain only public model weights")
+		}
+	} else if header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 3 {
+		return f, fmt.Errorf("invalid RCB1 sequence dimensions")
 	}
 	f.width, f.hidden, f.sequences, f.steps = int(header.Width), int(header.Hidden), int(header.Sequences), int(header.Steps)
 	for i := range f.norms {

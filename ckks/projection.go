@@ -82,12 +82,16 @@ func (p *projection) outputIndex(slot int) int {
 }
 
 func (p *projection) galoisElements() []uint64 {
-	g := make([]uint64, 0, p.baby+len(p.diagonals)-2)
-	for i := 1; i < p.baby; i++ {
-		g = append(g, p.params.GaloisElement(i*p.stride))
+	return projectionElements(p.params, p.inputs, p.baby, p.stride)
+}
+
+func projectionElements(params ckks.Parameters, inputs, baby, stride int) []uint64 {
+	g := make([]uint64, 0, baby+inputs/baby-2)
+	for i := 1; i < baby; i++ {
+		g = append(g, params.GaloisElement(i*stride))
 	}
-	for i := p.baby; i < p.inputs; i += p.baby {
-		g = append(g, p.params.GaloisElement(i*p.stride))
+	for i := baby; i < inputs; i += baby {
+		g = append(g, params.GaloisElement(i*stride))
 	}
 	return g
 }

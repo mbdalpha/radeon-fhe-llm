@@ -69,11 +69,15 @@ func blockParameters() (ckks.Parameters, error) {
 	return ckks.NewParametersFromLiteral(p)
 }
 
-func newBootstrapper(params ckks.Parameters, logSlots int, secret *rlwe.SecretKey) (*bootstrapping.Evaluator, int, error) {
+func bootstrapParameters(params ckks.Parameters, logSlots int) (bootstrapping.Parameters, error) {
 	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
 	literal.LogN = utils.Pointy(params.LogN())
 	literal.LogSlots = utils.Pointy(logSlots)
-	settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
+	return bootstrapping.NewParametersFromLiteral(params, literal)
+}
+
+func newBootstrapper(params ckks.Parameters, logSlots int, secret *rlwe.SecretKey) (*bootstrapping.Evaluator, int, error) {
+	settings, err := bootstrapParameters(params, logSlots)
 	if err != nil {
 		return nil, 0, err
 	}
