@@ -9,8 +9,9 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Check the Radeon forward NTT against Lattigo on ciphertext decompositions and rotations.
 - [x] Export all 24 blocks with layer-specific RMS normalization.
 - [x] Run a two-block encrypted prefix with a separate evaluator and a client-held secret key.
+- [x] Verify a full 24-block encrypted prediction with the vocabulary head on the client.
 - [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
-- [ ] Run all 24 blocks through token generation with a separate evaluator and client-held secret keys.
+- [ ] Feed generated tokens back through the encrypted recurrent state across all 24 blocks.
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
 
 The implementation and parameters are experimental. Use public inputs for reproduction. [Measured results](results/radeon-5700xt.md)
@@ -54,7 +55,28 @@ ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin \
   -report artifacts/two-process-two-block.json
 ```
 
-Set `--layers 24` to export the full checkpoint. The final reference JSON includes plaintext greedy token choices. Keep all reference files on the client.
+## Verify a full-depth next-token prediction
+
+Export the 24 blocks and the vocabulary head. The client uses the first and last reference fixtures. The evaluator subprocess receives only the weights-only blocks and the encrypted request.
+
+```bash
+mkdir -p pretrained/work/full artifacts
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python pretrained/export_block.py \
+  --layers 24 --out pretrained/work/full/pbd430a-block.bin \
+  --model-dir pretrained/work/full-model --head-out pretrained/work/full/client-head.bin
+
+model=pretrained/work/full-model
+blocks=(-model "$model/pbd430a-block.bin")
+for i in $(seq -w 1 23); do blocks+=(-model "$model/pbd430a-block-$i.bin"); done
+
+ckks/radeon-ckks "${blocks[@]}" -count 1 \
+  -block pretrained/work/full/pbd430a-block.bin \
+  -block pretrained/work/full/pbd430a-block-23.bin \
+  -head pretrained/work/full/client-head.bin \
+  -report artifacts/full-depth-prediction.json
+```
+
+The client checks the decrypted hidden vector and uses the head to predict one token. The final fixture's JSON file supplies the expected token ID. Keep the fixtures and the head on the client.
 
 ## Verify the Radeon NTT
 

@@ -2,6 +2,12 @@
 
 These runs use the public 405M-parameter FHE-SSM checkpoint and a Mesa Rusticl OpenCL driver. The test processes generate their keys locally and use public input fixtures. Error limits apply to these experiments.
 
+## Full checkpoint next-token prediction
+
+The evaluator ran all 24 encrypted blocks for a one-token prefix. The client decrypted the final hidden vector and verified all 1,024 values. The maximum absolute error was 1.13 × 10⁻⁴ and the relative RMS error was 0.0392%. The client applied the vocabulary head and selected token ID 806, which matched the plaintext reference.
+
+The cold run took 25 minutes 45 seconds from subprocess launch to client verification. It included evaluation-key generation and transfer over a pipe, all 24 blocks' weight preparation, and 95 CPU refreshes. The timer started after the client loaded the readout and reference fixtures. The result covers a single prediction. Free-running generation and parameter security still need verification.
+
 ## Two consecutive blocks and two tokens
 
 Both blocks carried encrypted recurrent state into the second token. The second block used the first block's ciphertext directly. All 20,480 checked values passed across the two normalization sites, recurrent scan, time-mix residual, and block output. The final hidden state's maximum absolute error was 9.74 × 10⁻⁶.
