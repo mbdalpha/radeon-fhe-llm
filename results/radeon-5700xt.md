@@ -6,7 +6,11 @@ These runs use the public 405M-parameter FHE-SSM checkpoint and a Mesa Rusticl O
 
 The evaluator ran all 24 encrypted blocks for a one-token prefix. The client decrypted the final hidden vector and verified all 1,024 values. The maximum absolute error was 1.13 × 10⁻⁴ and the relative RMS error was 0.0392%. The client applied the vocabulary head and selected token ID 806, which matched the plaintext reference.
 
-The cold run took 25 minutes 45 seconds from subprocess launch to client verification. It included evaluation-key generation and transfer over a pipe, all 24 blocks' weight preparation, and 95 CPU refreshes. The timer started after the client loaded the readout and reference fixtures. The result covers a single prediction. Free-running generation and parameter security still need verification.
+The cold run took 25 minutes 45 seconds from subprocess launch to client verification. It included evaluation-key generation and transfer over a pipe, all 24 blocks' weight preparation, and 95 CPU refreshes. The timer started after the client loaded the readout and reference fixtures. The result covers a single prediction.
+
+## Bootstrap parameter comparison
+
+The measured bootstrap uses ring degree 32,768 and an extended modulus of about 1,245 bits. Lattigo extends the client's weight-192 ternary secret into that modulus to create bootstrap evaluation keys. The published estimate sets a 712-bit modulus limit for this ring degree and secret distribution at the 128-bit target. The measured profile exceeds that limit. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Published parameter estimates](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md)
 
 ## Two consecutive blocks and two tokens
 

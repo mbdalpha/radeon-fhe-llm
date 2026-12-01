@@ -14,7 +14,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [ ] Feed generated tokens back through the encrypted recurrent state across all 24 blocks.
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
 
-The implementation and parameters are experimental. Use public inputs for reproduction. [Measured results](results/radeon-5700xt.md)
+The measured bootstrap parameters exceed the published 128-bit modulus limit for their secret distribution. Use public inputs for reproduction. [Measured results and parameter comparison](results/radeon-5700xt.md)
 
 ## Reproduce the two-block check
 
