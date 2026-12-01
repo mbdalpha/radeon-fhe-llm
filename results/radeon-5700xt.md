@@ -105,7 +105,23 @@ The Radeon evaluated the key-switch dot product used by CKKS bootstrap rotations
 | Radeon with key transfer per run | 19.202 ms | 19.119–19.885 ms |
 | Radeon with key already on device | 12.609 ms | 11.924–12.736 ms |
 
-The device timings include the transfers for each path. The timed operands were already decomposed and packed. Performance for a complete refresh remains under test.
+The device timings include the transfers for each path. The timed operands were already decomposed and packed.
+
+### Complete refresh on a trained activation
+
+An experimental bootstrap compared CPU evaluation with Radeon key-switch multiplication, with and without Radeon forward transforms. Six rounds rotated the order of the three variants. Each iteration refreshed the same encrypted activation at ring degree 65,536. The timer covered the whole refresh after initial evaluator and key setup, including any lazy per-path setup. All 18 results restored the requested level and matched the CPU ciphertext coefficient by coefficient modulo each prime. The maximum absolute error after decryption was 1.52 × 10⁻⁶.
+
+| Complete refresh path | Median | Range |
+|---|---:|---:|
+| CPU | 15.387 s | 13.402–17.111 s |
+| Radeon key-switch multiplication | 21.149 s | 16.482–24.111 s |
+| Radeon key-switch multiplication and forward transforms | 15.759 s | 14.287–22.890 s |
+
+Each Radeon variant evaluated 36 key-switch products per refresh. With forward transforms on the device, host decomposition took 2.64–9.66 seconds and operand packing took 0.95–1.05 seconds per refresh. Transfers and the measured kernels took 0.54–0.74 seconds. The forward-transform variant showed no reliable speedup across these trials, and the full checkpoint uses CPU refreshes.
+
+### Saving a refresh in channel normalization
+
+A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.
 
 ## First-layer compression
 
