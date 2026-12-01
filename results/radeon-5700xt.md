@@ -22,7 +22,9 @@ Run `ckks/radeon-ckks -parameters` to print the exact primes and secret weights 
 
 These are comparisons against the pinned estimates for Gaussian error with standard deviation 3.2 and unlimited samples.
 
-The 65,536-degree profile restored the full residual modulus chain for a trained block's 1,024-value activation at level zero, at level one, and at level one with a scale 1.017 times the default. The largest absolute error across the three refreshes was 1.38 × 10⁻⁶. The complete trained-block check remains pending.
+The 65,536-degree profile restored the full residual modulus chain for a trained block's 1,024-value activation at level zero, at level one, and at level one with a scale 1.017 times the default. The largest absolute error across the three refreshes was 1.37 × 10⁻⁶.
+
+A two-token block trial generated projection weights and evaluation keys with a 13 GiB Go memory target. The trial reached its nine-minute timeout before the first block verification result.
 
 ```bash
 RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-chain.bin" \
