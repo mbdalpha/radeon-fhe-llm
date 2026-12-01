@@ -53,6 +53,23 @@ The device comparison matched 8,126,464 RNS coefficients against Lattigo across 
 
 The experimental device transform path also ran the encrypted 4,096-wide channel-mix branch. It performed 114 forward polynomial transforms on the Radeon and passed all 2,048 output checks across two inputs. The largest absolute output error was 3.52 × 10⁻⁶.
 
+## Channel-mix rotation experiment
+
+The experiment adds the same output groups from the four channel tiles before their shared CKKS rotation. It removes 93 key-switched rotations per block. A separate profile of four original block steps attributed 21.1 of 29.3 channel-mix CPU seconds to giant-step rotations across the channel projections.
+
+The benchmark ran five interleaved pairs in fresh processes on the Radeon. Each run evaluated the same trained block's encrypted channel input and checked all 1,024 output values. The timer covered channel evaluation, including OpenCL transfers. Weight encoding, key generation, and the client checks happened outside the timer.
+
+| Pair | Original channel mix | Sum before rotation |
+|---|---:|---:|
+| 1 | 15.78 s | 14.39 s |
+| 2 | 15.48 s | 14.46 s |
+| 3 | 15.47 s | 14.48 s |
+| 4 | 15.40 s | 52.80 s |
+| 5 | 64.75 s | 52.12 s |
+| Median | 15.48 s | 14.48 s |
+
+The largest absolute errors were 3.53 × 10⁻⁶ and 3.51 × 10⁻⁶, respectively. Timing varied more than the median difference, so the speed comparison is inconclusive.
+
 ## First-layer compression
 
 On three held-out plaintext prompts, a rank-256 output basis for the first learned projection preserved all 18 greedy token choices. The Radeon then evaluated the compressed projection on 33 encrypted activations. All 33,792 output slots matched the compressed plaintext reference within 7.3 × 10⁻⁹. The projection used 256 diagonals and 30 rotation keys. The token comparison covers those three prompts.
