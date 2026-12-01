@@ -1,4 +1,4 @@
-"""Export an audited first-block circuit and real held-out inputs."""
+"""Export trained CKKS block weights and separate reference fixtures."""
 
 import argparse
 import hashlib
@@ -75,16 +75,15 @@ def fit_inverse_sqrt(rows):
     raise ValueError(f'No polynomial passed the calibration interval [{lower}, {upper}]')
 
 
-def write_fixture(path, config, tm, cm, norms, batches, metadata):
-    examples = [np.concatenate(rows) for rows in zip(*batches)]
-    def write_array(stream, values):
-        stream.write(np.asarray(values, dtype='<f8').tobytes())
+def write_array(stream, values):
+    stream.write(np.asarray(values, dtype='<f8').tobytes())
 
+
+def write_block(path, config, tm, cm, norms, tag, sequences, steps, examples=()):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
     with temporary.open('wb') as stream:
-        steps = len(batches[0][0])
-        stream.write(struct.pack('<4sIIII', b'RCB1', config['d_model'], config['d_ffn'], len(batches), steps))
+        stream.write(struct.pack('<4sIIII', tag, config['d_model'], config['d_ffn'], sequences, steps))
         for interval, coefficients, _ in norms:
             stream.write(struct.pack('<I', len(coefficients)))
             write_array(stream, interval)
@@ -95,6 +94,12 @@ def write_fixture(path, config, tm, cm, norms, batches, metadata):
         for sample in zip(*examples):
             write_array(stream, sample)
     temporary.replace(path)
+
+
+def write_fixture(path, config, tm, cm, norms, batches, metadata):
+    examples = [np.concatenate(rows) for rows in zip(*batches)]
+    steps = len(batches[0][0])
+    write_block(path, config, tm, cm, norms, b'RCB1', len(batches), steps, examples)
     with path.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     path.with_suffix('.json').write_text(json.dumps({
@@ -112,7 +117,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, default=ROOT / 'work' / 'pbd430a-block.bin')
     parser.add_argument('--layers', type=int, default=1, help='export this many leading, consecutive blocks')
+    parser.add_argument('--model-dir', type=Path, help='also write weights-only blocks to this directory')
     args = parser.parse_args()
+    if args.model_dir is not None and args.model_dir.resolve() == args.out.parent.resolve():
+        parser.error('--model-dir and --out must use different directories')
     root = ROOT / 'inputs'
     config = json.loads((root / 'pbd430a_config.json').read_text())
     if not 1 <= args.layers <= config['n_layer']:
@@ -160,6 +168,8 @@ def main():
                     final_hidden, archive['g_out'], archive['head.weight'], tokenizer
                 )
             write_fixture(path, config, tm, cm, norms, batches, block_metadata)
+            if args.model_dir is not None:
+                write_block(args.model_dir / path.name, config, tm, cm, norms, b'RCW1', 0, 0)
             if layer + 1 < args.layers:
                 sequences = [batch[-1] for batch in batches]
                 calibration = residual + channel_mix(normalize(residual, cm['g2']), cm)
