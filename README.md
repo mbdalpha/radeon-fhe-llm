@@ -26,9 +26,7 @@ uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python 'numpy==1.26.4' 'tokenizers==0.22.2'
 bash pretrained/fetch.sh
 
-mkdir -p radeon artifacts
-curl -fsSLo radeon/tinyshakespeare.txt https://raw.githubusercontent.com/karpathy/char-rnn/6f9487a6fe5b420b7ca9afb0d7c078e37c1d1b4e/data/tinyshakespeare/input.txt
-printf '%s\n' '86c4e6aa9db7c042ec79f339dcb96d42b0075e16b8fc2e86bf0ca57e2dc565ed  radeon/tinyshakespeare.txt' | sha256sum --check
+mkdir -p artifacts
 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python pretrained/export_block.py \
   --layers 2 --out pretrained/work/pbd430a-chain.bin
 
@@ -116,7 +114,7 @@ RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-
 
 ## Fine-tune the polynomial checkpoint
 
-The trainer uses PyTorch, NumPy, Tokenizers, and Datasets. It scores assistant replies on a separate chat split and checks language-model loss on a fixed WikiText-103 test slice. It writes the fitted weights, their digest, and the evaluation metrics together. [SmolTalk data](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) · [WikiText data](https://huggingface.co/datasets/Salesforce/wikitext)
+The trainer uses PyTorch, NumPy, Tokenizers, and Datasets. It scores assistant replies on a separate chat split and checks language-model loss on a fixed WikiText-103 test slice. `--text-replay-every 4` uses a batch from the WikiText training split every fourth step. It writes the fitted weights, their digest, and the evaluation metrics together. [SmolTalk data](https://huggingface.co/datasets/HuggingFaceTB/smol-smoltalk) · [WikiText data](https://huggingface.co/datasets/Salesforce/wikitext)
 
 ```bash
 bash pretrained/fetch.sh

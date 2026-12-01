@@ -144,6 +144,8 @@ def main():
     parser.add_argument("--eval-rows", type=int, default=128)
     parser.add_argument("--lr", type=float, default=3e-5)
     parser.add_argument("--max-minutes", type=float, default=50)
+    parser.add_argument("--text-replay-every", type=int, default=0,
+                        help="use a WikiText training batch every N steps, or 0 to train on chats only")
     parser.add_argument("--fp32", action="store_true")
     args = parser.parse_args()
     if (
@@ -151,8 +153,9 @@ def main():
         or args.context < 2
         or not math.isfinite(args.lr) or args.lr <= 0
         or not math.isfinite(args.max_minutes) or args.max_minutes <= 0
+        or args.text_replay_every < 0 or args.text_replay_every == 1
     ):
-        parser.error("positive finite training settings and a context of at least two tokens are required")
+        parser.error("use positive finite settings, a context of at least two tokens, and a replay interval of 0 or at least 2")
     args.out.mkdir(parents=True, exist_ok=False)
 
     from datasets import load_dataset
@@ -184,12 +187,23 @@ def main():
     train = load_dataset(CHAT_REPO, revision=CHAT_REVISION, split="train", streaming=True)
     train = train.shuffle(seed=20261201, buffer_size=2048)
     rows = (row for _, row in chat_examples(train, tokenizer, args.context, [key for key, _ in test]))
+    chat_batches = batch_examples(rows, args.batch, pad, device)
+    if args.text_replay_every:
+        replay = load_dataset(TEXT_REPO, "wikitext-103-raw-v1", revision=TEXT_REVISION, split="train", streaming=True)
+        replay = replay.shuffle(seed=20261201, buffer_size=2048)
+        replay_batches = batch_examples(text_examples(replay, tokenizer, args.context), args.batch, pad, device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported() and not args.fp32
     started = time.monotonic()
     model.train()
-    steps = scored = 0
-    for tokens, labels, count in itertools.islice(batch_examples(rows, args.batch, pad, device), args.steps):
+    steps = 0
+    scored = {"assistant": 0, "wikitext": 0}
+    for step in range(1, args.steps + 1):
+        use_text = args.text_replay_every and step % args.text_replay_every == 0
+        batch = next(replay_batches if use_text else chat_batches, None)
+        if batch is None:
+            break
+        tokens, labels, count = batch
         optimizer.zero_grad(set_to_none=True)
         precision = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if bf16 else nullcontext()
         with precision:
@@ -197,10 +211,10 @@ def main():
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1, error_if_nonfinite=True)
         optimizer.step()
-        steps += 1
-        scored += count
+        steps = step
+        scored["wikitext" if use_text else "assistant"] += count
         if steps == 1 or steps % 20 == 0:
-            print(json.dumps({"step": steps, "loss": float(loss.detach()), "scored_training_tokens": scored},
+            print(json.dumps({"step": steps, "loss": float(loss.detach()), "scored_training_tokens": sum(scored.values())},
                              allow_nan=False), flush=True)
         if time.monotonic() - started >= 60 * args.max_minutes:
             break
@@ -212,7 +226,9 @@ def main():
         "baseline": baseline,
         "tuned": tuned,
         "steps": steps,
-        "scored_training_tokens": scored,
+        "scored_training_tokens": sum(scored.values()),
+        "scored_training_tokens_by_source": scored,
+        "text_replay_every": args.text_replay_every,
         "context": args.context,
         "learning_rate": args.lr,
         "bf16_autocast": bf16,
