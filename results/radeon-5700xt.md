@@ -10,9 +10,9 @@ The cold run took 25 minutes 45 seconds from subprocess launch to client verific
 
 ### Full checkpoint at ring degree 65,536
 
-The evaluator ran all 24 encrypted blocks for the public prefix `The` (token ID 510) with the larger-ring parameters below. The evaluator received evaluation keys and encrypted embeddings over a local pipe. The client decrypted the final hidden vector and selected ` first` (token ID 806), matching the native checkpoint. The greedy logit margin was 0.99193 after encrypted evaluation and 0.99199 in the plaintext reference.
+The evaluator ran all 24 encrypted blocks for each of two generated tokens. Starting from the public prefix `The` (token ID 510), the client generated ` first` and ` time` (IDs 806 and 673). Both tokens matched the native checkpoint. The client held the decryption key, applied the vocabulary head, and encrypted the first generated token's embedding for the second request. The evaluator kept the encrypted recurrent state between requests.
 
-A local build selected the larger-ring parameters and used compact encoding for the weight diagonals. The run took about 46 minutes from launch to the first token. That time included key setup and transfer, weight preparation, 95 CPU ciphertext refreshes, and client readout. The Radeon evaluated the learned projections through OpenCL. The result covers one generated token in one cold run.
+A local build selected the larger-ring parameters and used compact encoding for the weight diagonals. In one run, the first token took about 45 minutes 38 seconds, including evaluation-key setup and transfer over a local pipe. The next token took about 43 minutes 32 seconds in the same session. Each token used 95 CPU ciphertext refreshes. The RX 5700 XT evaluated the learned projections through OpenCL.
 
 ## Bootstrap parameter comparison
 

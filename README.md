@@ -12,10 +12,10 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Verify a full 24-block encrypted prediction with the vocabulary head on the client.
 - [x] Verify that the evaluator carries encrypted state across separate requests through two trained blocks.
 - [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
-- [ ] Feed generated tokens back through the encrypted recurrent state across all 24 blocks.
+- [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests.
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
 
-The measured bootstrap parameters exceed the published 128-bit modulus limit for their secret distribution. Use public inputs for reproduction. [Measured results and parameter comparison](results/radeon-5700xt.md)
+The default 32,768-degree bootstrap parameters exceed the published modulus limit at the 128-bit target for their secret distribution. Use public inputs for reproduction. [Measured results and parameter comparison](results/radeon-5700xt.md)
 
 ## Reproduce the two-block check
 
