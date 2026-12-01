@@ -215,6 +215,8 @@ func run() error {
 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
+	blockLogN := defaultBlockProfile
+	flag.Var(&blockLogN, "block-log-n", "base-2 logarithm of the block circuit ring degree (15 or experimental 16)")
 	flag.Parse()
 	if *parameters {
 		return writeBlockParameters(os.Stdout)
@@ -230,14 +232,14 @@ func run() error {
 		}
 		reply := os.Stdout
 		os.Stdout = os.Stderr
-		return evaluateSplit(modelPaths, *device, os.Stdin, reply)
+		return evaluateSplit(modelPaths, blockLogN, *device, os.Stdin, reply)
 	}
 	if *generate != 0 {
 		if *generate < 0 || len(modelPaths) != checkpointLayers || *head == "" || len(blockPaths) != 0 ||
 			*channelOnly || *gpuNTT {
 			return fmt.Errorf("-generate requires a positive count, %d model blocks and a client head", checkpointLayers)
 		}
-		return generateSplit(modelPaths, *device, *head, *generate, os.Stdin, os.Stdout)
+		return generateSplit(modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
 	}
 	if *head != "" && len(modelPaths) != checkpointLayers {
 		return fmt.Errorf("-head requires %d weights-only -model blocks", checkpointLayers)
@@ -245,9 +247,9 @@ func run() error {
 	if len(modelPaths) > 0 {
 		endpoints := min(2, len(modelPaths))
 		if len(blockPaths) != endpoints || *channelOnly || *gpuNTT {
-			return fmt.Errorf("split verification takes %d endpoint -block fixtures and uses the default block circuit", endpoints)
+			return fmt.Errorf("split verification takes %d endpoint -block fixtures and the full block circuit", endpoints)
 		}
-		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, *device, *report, *head, *count)
+		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, blockLogN, *device, *report, *head, *count)
 	}
 	if len(blockPaths) > 0 {
 		fixtures := make([]blockFixture, len(blockPaths))
@@ -257,14 +259,17 @@ func run() error {
 				return err
 			}
 		}
-		return exerciseBlocks(fixtures, *device, *report, *count, *channelOnly, *gpuNTT)
+		return exerciseBlocks(fixtures, blockLogN, *device, *report, *count, *channelOnly, *gpuNTT)
 	}
 	if *norm != "" {
 		f, err := readBlockFixture(*norm)
 		if err != nil {
 			return err
 		}
-		return exerciseNormalization(f, *report, *skipRefresh, *count)
+		return exerciseNormalization(f, blockLogN, *report, *skipRefresh, *count)
+	}
+	if blockLogN != defaultBlockProfile {
+		return fmt.Errorf("-block-log-n applies only to block, normalization, split and generation runs")
 	}
 	if *timeMix != "" {
 		return exerciseTimeMix(*timeMix, *device, *report)

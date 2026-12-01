@@ -73,12 +73,12 @@ func readBlockCiphertext(r *bufio.Reader, params ckks.Parameters) (*rlwe.Ciphert
 	return ct, nil
 }
 
-func evaluateSplit(models []string, device string, stream io.Reader, reply io.Writer) error {
+func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
 	weights, err := readBlockWeights(models[0])
 	if err != nil {
 		return fmt.Errorf("read model block 0: %w", err)
 	}
-	params, err := blockParameters()
+	params, err := profile.parameters()
 	if err != nil {
 		return err
 	}
@@ -228,12 +228,12 @@ type splitProcess struct {
 	output io.ReadCloser
 }
 
-func startSplitProcess(models []string, device string) (*splitProcess, error) {
+func startSplitProcess(models []string, profile blockProfile, device string) (*splitProcess, error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"-evaluate", "-gpu", device}
+	args := []string{"-evaluate", "-block-log-n", profile.String(), "-gpu", device}
 	for _, path := range models {
 		args = append(args, "-model", path)
 	}
@@ -265,7 +265,7 @@ func (p *splitProcess) close() {
 	p.output.Close()
 }
 
-func exerciseSplit(firstPath, lastPath string, models []string, device, report, headPath string, count int) error {
+func exerciseSplit(firstPath, lastPath string, models []string, profile blockProfile, device, report, headPath string, count int) error {
 	first, err := readBlockFixture(firstPath)
 	if err != nil {
 		return err
@@ -299,13 +299,13 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report, 
 		}
 		predicted = make([]greedyChoice, count)
 	}
-	params, err := blockParameters()
+	params, err := profile.parameters()
 	if err != nil {
 		return err
 	}
 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
 	started := time.Now()
-	process, err := startSplitProcess(models, device)
+	process, err := startSplitProcess(models, profile, device)
 	if err != nil {
 		return err
 	}

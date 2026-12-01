@@ -90,6 +90,21 @@ printf '%s\n' '[510]' | ckks/radeon-ckks "${blocks[@]}" \
 
 The client writes one JSON record per generated token. The evaluator writes progress to standard error. Use public prompt tokens with the current parameters.
 
+## Experimental 65,536-degree profile
+
+The block circuit uses ring degree 32,768 by default. Pass `-block-log-n 16` to select the experimental 65,536-degree profile for `-block`, `-normalization`, `-model`, or `-generate` runs. The client passes the selected value to its evaluator subprocess.
+
+```bash
+printf '%s\n' '[510]' | ckks/radeon-ckks -block-log-n 16 "${blocks[@]}" \
+  -head pretrained/work/full/client-head.bin -generate 2
+```
+
+Set `RADEON_BLOCK_LOG_N=16` to run the two-request session test with this profile. The client and the evaluator subprocess both use it.
+
+The larger profile restored the full modulus chain during refresh of a trained activation. One trained block passed a one-token check with a 15 GiB Go memory target. A two-request test carried encrypted state through two trained blocks. A local build with this profile generated two tokens through all 24 blocks and matched the native checkpoint at each step.
+
+The larger profile's moduli fall below the published limits for its ring degree and secret weights at the 128-bit target. Use public inputs with either profile. [Measured results and parameter comparison](results/radeon-5700xt.md)
+
 ## Verify the Radeon NTT
 
 Use the same fixtures to verify the GPU NTT against Lattigo. The `-gpu-ntt` option enables the experimental device transforms in the block verifier.

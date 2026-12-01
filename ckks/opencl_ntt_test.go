@@ -19,7 +19,7 @@ func TestRadeonDecomposition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	params, err := blockParameters()
+	params, err := defaultBlockProfile.parameters()
 	if err != nil {
 		t.Fatal(err)
 	}

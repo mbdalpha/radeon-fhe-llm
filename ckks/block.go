@@ -276,7 +276,7 @@ func blockGaloisElements(params ckks.Parameters) []uint64 {
 	return slices.Compact(galois)
 }
 
-func exerciseBlocks(fixtures []blockFixture, device, report string, count int, channelOnly, gpuTransforms bool) error {
+func exerciseBlocks(fixtures []blockFixture, profile blockProfile, device, report string, count int, channelOnly, gpuTransforms bool) error {
 	f := fixtures[0]
 	if channelOnly && len(fixtures) != 1 {
 		return fmt.Errorf("channel-only verification takes one block fixture")
@@ -298,7 +298,7 @@ func exerciseBlocks(fixtures []blockFixture, device, report string, count int, c
 			}
 		}
 	}
-	params, err := blockParameters()
+	params, err := profile.parameters()
 	if err != nil {
 		return err
 	}

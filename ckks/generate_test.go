@@ -33,12 +33,18 @@ func TestSplitSessionCarriesState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	params, err := blockParameters()
+	profile := defaultBlockProfile
+	if logN := os.Getenv("RADEON_BLOCK_LOG_N"); logN != "" {
+		if err := profile.Set(logN); err != nil {
+			t.Fatalf("RADEON_BLOCK_LOG_N: %v", err)
+		}
+	}
+	params, err := profile.parameters()
 	if err != nil {
 		t.Fatal(err)
 	}
 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
-	process, err := startSplitProcess([]string{firstModel, lastModel}, device)
+	process, err := startSplitProcess([]string{firstModel, lastModel}, profile, device)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+	"strconv"
 	"time"
 
 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
@@ -57,8 +58,26 @@ func rmsNormalize(eval *ckks.Evaluator, ct *rlwe.Ciphertext, gain []float64, app
 	return multiplyRescale(eval, weighted, factor)
 }
 
-func blockParameters() (ckks.Parameters, error) {
-	return blockParametersAtLogN(15)
+// blockProfile is the log2 ring degree of the block circuit.
+type blockProfile int
+
+const defaultBlockProfile blockProfile = 15
+
+func (p blockProfile) String() string {
+	return strconv.Itoa(int(p))
+}
+
+func (p *blockProfile) Set(value string) error {
+	logN, err := strconv.Atoi(value)
+	if err != nil || logN < 15 || logN > 16 {
+		return fmt.Errorf("choose 15 or 16")
+	}
+	*p = blockProfile(logN)
+	return nil
+}
+
+func (p blockProfile) parameters() (ckks.Parameters, error) {
+	return blockParametersAtLogN(int(p))
 }
 
 func blockParametersAtLogN(logN int) (ckks.Parameters, error) {
@@ -162,14 +181,14 @@ func checkValues(observed, expected []float64, maxAbsolute, maxRelative float64)
 	return result, nil
 }
 
-func exerciseNormalization(f blockFixture, report string, skipRefresh bool, count int) error {
+func exerciseNormalization(f blockFixture, profile blockProfile, report string, skipRefresh bool, count int) error {
 	if count < 0 || count > len(f.samples) {
 		return fmt.Errorf("sample count must be between 0 and %d", len(f.samples))
 	}
 	if count == 0 {
 		count = len(f.samples)
 	}
-	params, err := blockParameters()
+	params, err := profile.parameters()
 	if err != nil {
 		return err
 	}
