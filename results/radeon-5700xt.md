@@ -89,6 +89,18 @@ These timings include packing the weight diagonals. The encrypted evaluation run
 
 The compact encoder also passed the two-request session test at ring degree 65,536. A separate evaluator carried encrypted state through two trained blocks and returned each response as ciphertext. The client checked all 2,048 output values. Maximum absolute error was 1.39 × 10⁻⁵ on the first request and 1.36 × 10⁻⁵ on the second.
 
+## Radeon key-switch multiplication
+
+The Radeon evaluated the key-switch dot product used by CKKS bootstrap rotations at degree 65,536. Each device run matched 3,801,088 RNS words against Lattigo modulo the corresponding prime. The input came from a trained checkpoint activation.
+
+| Path | Median over five runs | Range |
+|---|---:|---:|
+| Lattigo on CPU | 26.557 ms | 26.422–26.915 ms |
+| Radeon with key transfer per run | 19.202 ms | 19.119–19.885 ms |
+| Radeon with key already on device | 12.609 ms | 11.924–12.736 ms |
+
+The device timings include the transfers for each path. The timed operands were already decomposed and packed. Performance for a complete refresh remains under test.
+
 ## First-layer compression
 
 On three held-out plaintext prompts, a rank-256 output basis for the first learned projection preserved all 18 greedy token choices. The Radeon then evaluated the compressed projection on 33 encrypted activations. All 33,792 output slots matched the compressed plaintext reference within 7.3 × 10⁻⁹. The projection used 256 diagonals and 30 rotation keys. The token comparison covers those three prompts.
