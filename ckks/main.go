@@ -210,6 +210,7 @@ func run() error {
 		return nil
 	})
 	evaluate := flag.Bool("evaluate", false, "evaluate an encrypted request on stdin and write ciphertexts to stdout")
+	head := flag.String("head", "", "RCH1 client readout for 24-block split verification")
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
 	flag.Parse()
@@ -219,19 +220,22 @@ func run() error {
 	}
 	defer stopProfile()
 	if *evaluate {
-		if len(modelPaths) == 0 || len(blockPaths) != 0 {
+		if len(modelPaths) == 0 || len(blockPaths) != 0 || *head != "" {
 			return fmt.Errorf("-evaluate takes only weights-only -model blocks")
 		}
 		reply := os.Stdout
 		os.Stdout = os.Stderr
 		return evaluateSplit(modelPaths, *device, os.Stdin, reply)
 	}
+	if *head != "" && len(modelPaths) != checkpointLayers {
+		return fmt.Errorf("-head requires %d weights-only -model blocks", checkpointLayers)
+	}
 	if len(modelPaths) > 0 {
 		endpoints := min(2, len(modelPaths))
 		if len(blockPaths) != endpoints || *channelOnly || *gpuNTT {
 			return fmt.Errorf("split verification takes %d endpoint -block fixtures and uses the default block circuit", endpoints)
 		}
-		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, *device, *report, *count)
+		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, *device, *report, *head, *count)
 	}
 	if len(blockPaths) > 0 {
 		fixtures := make([]blockFixture, len(blockPaths))

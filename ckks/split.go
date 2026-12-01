@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"time"
 
 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
@@ -147,7 +148,7 @@ func evaluateSplit(models []string, device string, stream io.Reader, reply io.Wr
 	return w.Flush()
 }
 
-func exerciseSplit(firstPath, lastPath string, models []string, device, report string, count int) error {
+func exerciseSplit(firstPath, lastPath string, models []string, device, report, headPath string, count int) error {
 	first, err := readBlockFixture(firstPath)
 	if err != nil {
 		return err
@@ -167,6 +168,19 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report s
 	}
 	if count == 0 {
 		count = len(first.samples)
+	}
+	var head clientHead
+	var reference, predicted []greedyChoice
+	if headPath != "" {
+		reference, err = readGreedyReference(lastPath, last)
+		if err != nil {
+			return err
+		}
+		head, err = readClientHead(headPath)
+		if err != nil {
+			return err
+		}
+		predicted = make([]greedyChoice, count)
 	}
 	params, err := blockParameters()
 	if err != nil {
@@ -193,6 +207,7 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report s
 		return err
 	}
 	defer stdout.Close()
+	started := time.Now()
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -212,17 +227,31 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report s
 	r := bufio.NewReaderSize(stdout, 1<<20)
 	encoder, decryptor := ckks.NewEncoder(params), rlwe.NewDecryptor(params, secret)
 	var worst valueError
+	observed := make([]float64, blockWidth)
 	for i, sample := range last.samples[:count] {
 		out, err := readBlockCiphertext(r, params)
 		if err != nil {
 			return fmt.Errorf("read encrypted result %d: %w", i, err)
 		}
-		gap, err := checkBlockValues(encoder, decryptor, out, sample.output, 2e-3, 0.02)
+		if err := encoder.Decode(decryptor.DecryptNew(out), observed); err != nil {
+			return fmt.Errorf("decode encrypted result %d: %w", i, err)
+		}
+		gap, err := checkValues(observed, sample.output, 2e-3, 0.02)
 		if err != nil {
 			return fmt.Errorf("client verification %d: %w", i, err)
 		}
 		worst.MaxAbsolute = math.Max(worst.MaxAbsolute, gap.MaxAbsolute)
 		worst.RelativeRMS = math.Max(worst.RelativeRMS, gap.RelativeRMS)
+		if headPath != "" {
+			choice, err := head.greedy(observed)
+			if err != nil {
+				return err
+			}
+			if choice.TokenID != reference[i].TokenID {
+				return fmt.Errorf("client token %d: got %d, want %d", i, choice.TokenID, reference[i].TokenID)
+			}
+			predicted[i] = choice
+		}
 	}
 	if _, err := r.ReadByte(); err != io.EOF {
 		return fmt.Errorf("unexpected trailing evaluator reply data or read failure: %v", err)
@@ -230,9 +259,14 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report s
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("evaluator process: %w", err)
 	}
-	return writeJSONReport(report, map[string]any{
+	result := map[string]any{
 		"layers": len(models), "steps": count, "values_checked": count * blockWidth,
 		"first_fixture_sha256": first.digest, "last_fixture_sha256": last.digest,
 		"error": worst, "separate_evaluator_process": true,
-	})
+		"client_wall_seconds_including_key_setup": time.Since(started).Seconds(),
+	}
+	if headPath != "" {
+		result["client_greedy_choices"] = predicted
+	}
+	return writeJSONReport(report, result)
 }

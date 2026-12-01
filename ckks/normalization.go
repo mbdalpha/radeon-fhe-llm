@@ -122,11 +122,15 @@ type valueError struct {
 }
 
 func checkBlockValues(encoder *ckks.Encoder, client *rlwe.Decryptor, ct *rlwe.Ciphertext, expected []float64, maxAbsolute, maxRelative float64) (valueError, error) {
-	var result valueError
 	observed := make([]float64, len(expected))
 	if err := encoder.Decode(client.DecryptNew(ct), observed); err != nil {
-		return result, err
+		return valueError{}, err
 	}
+	return checkValues(observed, expected, maxAbsolute, maxRelative)
+}
+
+func checkValues(observed, expected []float64, maxAbsolute, maxRelative float64) (valueError, error) {
+	var result valueError
 	var errorSquared, targetSquared float64
 	for i, value := range observed {
 		gap := math.Abs(value - expected[i])

@@ -79,6 +79,17 @@ def write_array(stream, values):
     stream.write(np.asarray(values, dtype='<f8').tobytes())
 
 
+def write_head(path, gain, weights):
+    vocabulary, width = weights.shape
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix('.tmp')
+    with temporary.open('wb') as stream:
+        stream.write(struct.pack('<4sII', b'RCH1', width, vocabulary))
+        for array in (gain, weights):
+            stream.write(np.asarray(array, dtype='<f4').tobytes())
+    temporary.replace(path)
+
+
 def write_block(path, config, tm, cm, norms, tag, sequences, steps, examples=()):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix('.tmp')
@@ -118,17 +129,23 @@ def main():
     parser.add_argument('--out', type=Path, default=ROOT / 'work' / 'pbd430a-block.bin')
     parser.add_argument('--layers', type=int, default=1, help='export this many leading, consecutive blocks')
     parser.add_argument('--model-dir', type=Path, help='also write weights-only blocks to this directory')
+    parser.add_argument('--head-out', type=Path, help='write the client readout; use --layers 0 for just the readout')
     args = parser.parse_args()
     if args.model_dir is not None and args.model_dir.resolve() == args.out.parent.resolve():
         parser.error('--model-dir and --out must use different directories')
     root = ROOT / 'inputs'
     config = json.loads((root / 'pbd430a_config.json').read_text())
-    if not 1 <= args.layers <= config['n_layer']:
-        parser.error(f"--layers must be between 1 and {config['n_layer']}")
+    if not 0 <= args.layers <= config['n_layer'] or (args.layers == 0 and args.head_out is None):
+        parser.error(f"--layers must be between 1 and {config['n_layer']}, or 0 with --head-out")
     weights = root / 'pbd430a_weights.npz'
     with weights.open('rb') as stream:
         if hashlib.file_digest(stream, 'sha256').hexdigest() != WEIGHTS_SHA256:
             raise ValueError('The model archive differs from the pinned HE checkpoint')
+    if args.head_out is not None:
+        with np.load(weights, allow_pickle=False) as archive:
+            write_head(args.head_out, archive['g_out'], archive['head.weight'])
+    if args.layers == 0:
+        return
     tokenizer = Tokenizer.from_file(str(root / 'tokenizer.json'))
     corpus = (ROOT.parent / 'radeon' / 'tinyshakespeare.txt').read_bytes()
     calibration_ids = tokenizer.encode(corpus.decode()[:6000]).ids[:1024]
