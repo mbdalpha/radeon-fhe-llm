@@ -26,6 +26,8 @@ The 65,536-degree profile restored the full residual modulus chain for a trained
 
 A two-token block trial generated projection weights and evaluation keys with a 13 GiB Go memory target. The trial reached its nine-minute timeout before the first block verification result.
 
+A one-token retry with a 15 GiB Go memory target passed 5,120 checks across the two normalization sites, recurrent scan, time-mix residual, and block output. The final output's maximum absolute error was 2.36 × 10⁻⁵. The block step took 82.59 seconds, including 39.90 seconds for three CPU refreshes. Weight encoding took 10.37 seconds and key setup took 32.00 seconds. The retry changed both the memory target and the sample count, so the cause of the earlier timeout remains open.
+
 ```bash
 RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-chain.bin" \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestLargerRingRefreshControl$' .
