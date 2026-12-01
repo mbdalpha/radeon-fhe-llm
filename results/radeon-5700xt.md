@@ -68,7 +68,9 @@ The benchmark ran five interleaved pairs in fresh processes on the Radeon. Each 
 | 5 | 64.75 s | 52.12 s |
 | Median | 15.48 s | 14.48 s |
 
-The largest absolute errors were 3.53 × 10⁻⁶ and 3.51 × 10⁻⁶, respectively. Timing varied more than the median difference, so the speed comparison is inconclusive.
+The largest absolute errors were 3.53 × 10⁻⁶ and 3.51 × 10⁻⁶, respectively. Timing varied more than the median difference, so the cold speed comparison is inconclusive.
+
+The follow-up alternated the two circuits in one process with the same ciphertext, keys, and OpenCL context. Across five pairs after warm-up, the median fell from 55.56 s to 44.17 s. The ranges were 51.06–60.76 s and 42.41–51.91 s. The change was faster in every pair, with paired savings of 7.17–13.15 s. All 10,240 timed output checks passed within 3.52 × 10⁻⁶ maximum absolute error. This measures the channel mix of one trained block. A full-block check is pending.
 
 ## First-layer compression
 
