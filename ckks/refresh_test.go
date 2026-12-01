@@ -10,6 +10,15 @@ import (
 )
 
 func TestRefreshControl(t *testing.T) {
+	testRefreshControl(t, 15)
+}
+
+func TestLargerRingRefreshControl(t *testing.T) {
+	testRefreshControl(t, 16)
+}
+
+func testRefreshControl(t *testing.T, logN int) {
+	t.Helper()
 	fixture := os.Getenv("RADEON_BLOCK_FIXTURE")
 	if fixture == "" {
 		t.Skip("set RADEON_BLOCK_FIXTURE to replay a checkpoint activation")
@@ -20,7 +29,7 @@ func TestRefreshControl(t *testing.T) {
 	}
 	control := f.samples[0].timeNorm
 	logSlots := bits.Len(uint(len(control))) - 1
-	params, err := blockParameters()
+	params, err := blockParametersAtLogN(logN)
 	if err != nil {
 		t.Fatal(err)
 	}

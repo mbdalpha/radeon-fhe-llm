@@ -20,7 +20,14 @@ Run `ckks/radeon-ckks -parameters` to print the exact primes and secret weights 
 | Bootstrap, weight 192 | 1,367.00 | 1,436 |
 | Encapsulation, weight 32 | 104.00 | 265 |
 
-These are comparisons against the pinned estimates for Gaussian error with standard deviation 3.2 and unlimited samples. The candidate still needs encrypted accuracy and performance measurements.
+These are comparisons against the pinned estimates for Gaussian error with standard deviation 3.2 and unlimited samples.
+
+The 65,536-degree profile restored the full residual modulus chain for a trained block's 1,024-value activation at level zero, at level one, and at level one with a scale 1.017 times the default. The largest absolute error across the three refreshes was 1.38 × 10⁻⁶. The complete trained-block check remains pending.
+
+```bash
+RADEON_BLOCK_FIXTURE="$PWD/pretrained/work/pbd430a-chain.bin" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestLargerRingRefreshControl$' .
+```
 
 ## Two consecutive blocks and two tokens
 
