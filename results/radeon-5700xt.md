@@ -12,6 +12,16 @@ The cold run took 25 minutes 45 seconds from subprocess launch to client verific
 
 The measured bootstrap uses ring degree 32,768 and an extended modulus of about 1,245 bits. Lattigo extends the client's weight-192 ternary secret into that modulus to create bootstrap evaluation keys. The published estimate sets a 712-bit modulus limit for this ring degree and secret distribution at the 128-bit target. The measured profile exceeds that limit. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Published parameter estimates](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md)
 
+Run `ckks/radeon-ckks -parameters` to print the exact primes and secret weights for both profiles. The 65,536-degree candidate keeps all 12 residual modulus primes and uses four auxiliary primes for residual keys and six for bootstrap keys. This reduces the number of RNS decomposition digits from six to three for residual keys and from six to four for bootstrap keys.
+
+| Key exposure | Candidate modulus bits | Published limit at the 128-bit target |
+|---|---:|---:|
+| Residual, weight 192 | 647.00 | 1,436 |
+| Bootstrap, weight 192 | 1,367.00 | 1,436 |
+| Encapsulation, weight 32 | 104.00 | 265 |
+
+These are comparisons against the pinned estimates for Gaussian error with standard deviation 3.2 and unlimited samples. The candidate still needs encrypted accuracy and performance measurements.
+
 ## Two consecutive blocks and two tokens
 
 Both blocks carried encrypted recurrent state into the second token. The second block used the first block's ciphertext directly. All 20,480 checked values passed across the two normalization sites, recurrent scan, time-mix residual, and block output. The final hidden state's maximum absolute error was 9.74 × 10⁻⁶.

@@ -58,7 +58,15 @@ func rmsNormalize(eval *ckks.Evaluator, ct *rlwe.Ciphertext, gain []float64, app
 }
 
 func blockParameters() (ckks.Parameters, error) {
+	return blockParametersAtLogN(15)
+}
+
+func blockParametersAtLogN(logN int) (ckks.Parameters, error) {
 	p := bootstrapping.N15QP768H192H32.SchemeParams
+	p.LogN = logN
+	if logN == 16 {
+		p.LogP = []int{51, 51, 51, 51}
+	}
 	// At this ring degree, 25-bit NTT primes depart enough from 2^25
 	// that successive rescalings skew the learned residual additions.
 	p.LogDefaultScale = 35
@@ -73,6 +81,10 @@ func bootstrapParameters(params ckks.Parameters, logSlots int) (bootstrapping.Pa
 	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
 	literal.LogN = utils.Pointy(params.LogN())
 	literal.LogSlots = utils.Pointy(logSlots)
+	if params.LogN() == 16 {
+		// More auxiliary primes reduce the number of key-switching digits.
+		literal.LogP = []int{61, 61, 61, 61, 61, 61}
+	}
 	return bootstrapping.NewParametersFromLiteral(params, literal)
 }
 

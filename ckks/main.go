@@ -195,6 +195,7 @@ func run() error {
 	fixture := flag.String("fixture", "", "RCK1 or RCK2 pretrained projection fixture")
 	device := flag.String("gpu", "RX 5700 XT", "unique substring of the target OpenCL GPU name")
 	report := flag.String("report", "projection.json", "write verification results to this path")
+	parameters := flag.Bool("parameters", false, "print block CKKS parameters without generating keys")
 	profile := flag.String("cpuprofile", "", "record a Go CPU profile to this path")
 	count := flag.Int("count", 0, "verify this many fixture vectors; zero verifies all")
 	timeMix := flag.String("time-mix", "", "RCS1 recurrent time-mix fixture")
@@ -214,6 +215,9 @@ func run() error {
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
 	flag.Parse()
+	if *parameters {
+		return writeBlockParameters(os.Stdout)
+	}
 	stopProfile, err := startCPUProfile(*profile)
 	if err != nil {
 		return err
