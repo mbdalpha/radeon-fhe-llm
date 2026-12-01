@@ -22,6 +22,7 @@
 !/ckks/include/CL/LICENSE
 !/pretrained/
 /pretrained/*
+!/pretrained/distill_depth.py
 !/pretrained/export_block.py
 !/pretrained/export_projection.py
 !/pretrained/fetch.sh

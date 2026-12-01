@@ -21,3 +21,13 @@ The experimental device transform path also ran the encrypted 4,096-wide channel
 ## First-layer compression
 
 On three held-out plaintext prompts, a rank-256 output basis for the first learned projection preserved all 18 greedy token choices. The Radeon then evaluated the compressed projection on 33 encrypted activations. All 33,792 output slots matched the compressed plaintext reference within 7.3 × 10⁻⁹. The projection used 256 diagonals and 30 rotation keys. The token comparison covers those three prompts.
+
+## Reduced-depth readout
+
+The plaintext probe fit an affine map from an earlier block's normalized hidden state to the full 24-block teacher's final normalized hidden state. It used 2,048 positions for fitting and 512 held-out positions from a disjoint section of Tiny Shakespeare. A successful map could run as part of the client readout and save encrypted blocks. Halo's teacher distillation motivated the probe. [Halo teacher distillation](https://github.com/whitecircle/halo/blob/main/agent-docs/reference/configuration-reference.md#teacherdistillationconfig)
+
+The best variant kept 20 blocks and matched 285 of 512 teacher choices. Its perplexity was 145.6, compared with 59.4 for the full checkpoint on the same tokens. This result leaves the full checkpoint as the reference for encrypted evaluation.
+
+```bash
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 .venv/bin/python pretrained/distill_depth.py
+```
