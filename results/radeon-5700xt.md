@@ -157,3 +157,9 @@ python pretrained/probe_chat.py pretrained pretrained/work/long-replay --confirm
 ```
 
 The 3,200-step checkpoint has weight archive SHA-256 `5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719`.
+
+### Encrypted first-block verification
+
+The RX 5700 XT evaluated the first block of the 400-step checkpoint at ring degree 65,536. The verifier compared five internal and output states across two consecutive inputs, for 10,240 decrypted values. Every comparison passed. The largest final-output difference was 2.26 × 10⁻⁵. Both inputs used three CPU refreshes and Radeon projections.
+
+The verified weight archive has SHA-256 `c31b2d6d1229f014e2e97a1a892dfdac3d7bb23528d00a8eb6ee58fffd1d5ff7`. The exported block fixture has SHA-256 `2b7b7df548e20a979ec9e0b683336a63fc4a1051abcd6bb9706ff054aeed799f`. Full encrypted generation results above use the pretrained checkpoint.
