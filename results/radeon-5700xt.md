@@ -160,6 +160,6 @@ The 3,200-step checkpoint has weight archive SHA-256 `5c9fabe1b3fbaab3c9f670b626
 
 ### Encrypted first-block verification
 
-The RX 5700 XT evaluated the first block of the 400-step checkpoint at ring degree 65,536. The verifier compared five internal and output states across two consecutive inputs, for 10,240 decrypted values. Every comparison passed. The largest final-output difference was 2.26 × 10⁻⁵. Both inputs used three CPU refreshes and Radeon projections.
+The RX 5700 XT evaluated the first block of the 400-step and 3,200-step checkpoints at ring degree 65,536. For each checkpoint, the verifier compared five internal and output states across two consecutive inputs. All 10,240 decrypted values passed for each checkpoint. The largest final-output differences were 2.26 × 10⁻⁵ and 2.41 × 10⁻⁵, respectively. Each input used three CPU refreshes and Radeon projections.
 
-The verified weight archive has SHA-256 `c31b2d6d1229f014e2e97a1a892dfdac3d7bb23528d00a8eb6ee58fffd1d5ff7`. The exported block fixture has SHA-256 `2b7b7df548e20a979ec9e0b683336a63fc4a1051abcd6bb9706ff054aeed799f`. Full encrypted generation results above use the pretrained checkpoint.
+The 400-step weight archive has SHA-256 `c31b2d6d1229f014e2e97a1a892dfdac3d7bb23528d00a8eb6ee58fffd1d5ff7`. The exported block fixture hashes are `2b7b7df548e20a979ec9e0b683336a63fc4a1051abcd6bb9706ff054aeed799f` for 400 steps and `2e740252ed9581e24795b6be7a94bac108ca00ace52dc25be1c56c3ebebdb446` for 3,200 steps. Full encrypted generation results above use the pretrained checkpoint.
