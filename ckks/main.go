@@ -211,7 +211,8 @@ func run() error {
 		return nil
 	})
 	evaluate := flag.Bool("evaluate", false, "evaluate an encrypted request on stdin and write ciphertexts to stdout")
-	head := flag.String("head", "", "RCH1 client readout for 24-block split verification")
+	head := flag.String("head", "", "RCH1 client vocabulary weights for split evaluation")
+	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
 	flag.Parse()
@@ -224,12 +225,19 @@ func run() error {
 	}
 	defer stopProfile()
 	if *evaluate {
-		if len(modelPaths) == 0 || len(blockPaths) != 0 || *head != "" {
+		if len(modelPaths) == 0 || len(blockPaths) != 0 || *head != "" || *generate != 0 {
 			return fmt.Errorf("-evaluate takes only weights-only -model blocks")
 		}
 		reply := os.Stdout
 		os.Stdout = os.Stderr
 		return evaluateSplit(modelPaths, *device, os.Stdin, reply)
+	}
+	if *generate != 0 {
+		if *generate < 0 || len(modelPaths) != checkpointLayers || *head == "" || len(blockPaths) != 0 ||
+			*channelOnly || *gpuNTT {
+			return fmt.Errorf("-generate requires a positive count, %d model blocks and a client head", checkpointLayers)
+		}
+		return generateSplit(modelPaths, *device, *head, *generate, os.Stdin, os.Stdout)
 	}
 	if *head != "" && len(modelPaths) != checkpointLayers {
 		return fmt.Errorf("-head requires %d weights-only -model blocks", checkpointLayers)

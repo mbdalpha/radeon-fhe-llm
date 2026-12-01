@@ -21,11 +21,15 @@ type splitRequest struct {
 	Count, Steps uint32
 }
 
-var splitTag = [4]byte{'R', 'C', 'E', '1'}
+var (
+	splitTag   = [4]byte{'R', 'C', 'E', '1'}
+	sessionTag = [4]byte{'R', 'C', 'E', '2'}
+)
 
-func writeSplitRequest(stream io.Writer, params ckks.Parameters, secret *rlwe.SecretKey, samples []blockSample, steps int) error {
-	w := bufio.NewWriterSize(stream, 1<<20)
-	if err := binary.Write(w, binary.LittleEndian, splitRequest{splitTag, uint32(len(samples)), uint32(steps)}); err != nil {
+const maxPromptTokens = 32
+
+func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
 		return err
 	}
 	keygen := rlwe.NewKeyGenerator(params)
@@ -45,8 +49,8 @@ func writeSplitRequest(stream io.Writer, params ckks.Parameters, secret *rlwe.Se
 		return fmt.Errorf("send refresh evaluation keys: %w", err)
 	}
 	encoder, encryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret)
-	for _, sample := range samples {
-		ct, err := encryptBlockInput(params, encoder, encryptor, sample.input)
+	for _, input := range inputs {
+		ct, err := encryptBlockInput(params, encoder, encryptor, input)
 		if err != nil {
 			return err
 		}
@@ -87,8 +91,16 @@ func evaluateSplit(models []string, device string, stream io.Reader, reply io.Wr
 	if err := binary.Read(r, binary.LittleEndian, &request); err != nil {
 		return err
 	}
-	if request.Tag != splitTag || request.Steps < 1 || request.Steps > 3 ||
-		request.Count < 1 || request.Count > 8*request.Steps {
+	switch request.Tag {
+	case splitTag:
+		if request.Steps < 1 || request.Steps > 3 || request.Count < 1 || request.Count > 8*request.Steps {
+			return fmt.Errorf("invalid fixed-prefix request dimensions")
+		}
+	case sessionTag:
+		if request.Steps != request.Count || request.Count < 1 || request.Count > maxPromptTokens {
+			return fmt.Errorf("invalid generation prompt length")
+		}
+	default:
 		return fmt.Errorf("invalid encrypted evaluation request header")
 	}
 	var keys rlwe.MemEvaluationKeySet
@@ -106,8 +118,10 @@ func evaluateSplit(models []string, device string, stream io.Reader, reply io.Wr
 			return fmt.Errorf("read encrypted input %d: %w", i, err)
 		}
 	}
-	if _, err := r.ReadByte(); err != io.EOF {
-		return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+	if request.Tag == splitTag {
+		if _, err := r.ReadByte(); err != io.EOF {
+			return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+		}
 	}
 	eval := ckks.NewEvaluator(params, &keys)
 	boot, err := bootstrapping.NewEvaluator(settings, &bootstrapKeys)
@@ -119,33 +133,136 @@ func evaluateSplit(models []string, device string, stream io.Reader, reply io.Wr
 		return err
 	}
 	defer closeGPUs()
-	for i, path := range models {
-		if i > 0 {
-			weights, err = readBlockWeights(path)
-			if err != nil {
-				return fmt.Errorf("read model block %d: %w", i, err)
-			}
-		}
-		block, err := prepareBlock(params, weights, gpus)
-		if err != nil {
-			return fmt.Errorf("prepare model block %d: %w", i, err)
-		}
-		block.eval, block.timeMix.eval, block.boot = eval, eval, boot
-		run, err := block.run(inputs, int(request.Steps), i)
-		if err != nil {
-			return err
-		}
-		for j := range inputs {
-			inputs[j] = run.results[j].output
-		}
+	model := splitModel{
+		paths: models, params: params, eval: eval, boot: boot, gpus: gpus,
+		states: make([]timeMixState, len(models)),
+	}
+	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+		return err
 	}
 	w := bufio.NewWriterSize(reply, 1<<20)
+	if request.Tag == sessionTag {
+		return model.continueSession(r, w, inputs[len(inputs)-1])
+	}
 	for i, ct := range inputs {
 		if _, err := ct.WriteTo(w); err != nil {
 			return fmt.Errorf("write encrypted output %d: %w", i, err)
 		}
 	}
 	return w.Flush()
+}
+
+type splitModel struct {
+	paths  []string
+	params ckks.Parameters
+	eval   *ckks.Evaluator
+	boot   *bootstrapping.Evaluator
+	gpus   map[int]*gpuProjection
+	states []timeMixState
+}
+
+func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
+	for i, path := range m.paths {
+		var weights blockWeights
+		if i == 0 && firstWeights != nil {
+			weights = *firstWeights
+		} else {
+			var err error
+			weights, err = readBlockWeights(path)
+			if err != nil {
+				return fmt.Errorf("read model block %d: %w", i, err)
+			}
+		}
+		block, err := prepareBlock(m.params, weights, m.gpus)
+		if err != nil {
+			return fmt.Errorf("prepare model block %d: %w", i, err)
+		}
+		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
+		state := m.states[i]
+		for j, input := range inputs {
+			if j > 0 && j%steps == 0 {
+				state = timeMixState{}
+			}
+			previous := block.refreshCount
+			result, err := block.step(input, state)
+			if err != nil {
+				return fmt.Errorf("block %d sample %d: %w", i, j, err)
+			}
+			state, inputs[j] = result.state, result.output
+			fmt.Printf("Evaluated encrypted block %d for sample %d/%d (%d refreshes)\n", i, j+1, len(inputs), block.refreshCount-previous)
+		}
+		m.states[i] = state
+	}
+	return nil
+}
+
+func (m *splitModel) continueSession(r *bufio.Reader, w *bufio.Writer, output *rlwe.Ciphertext) error {
+	frame := []*rlwe.Ciphertext{output}
+	for {
+		if _, err := frame[0].WriteTo(w); err != nil {
+			return fmt.Errorf("write session output: %w", err)
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if _, err := r.Peek(1); err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+		input, err := readBlockCiphertext(r, m.params)
+		if err != nil {
+			return fmt.Errorf("read session input: %w", err)
+		}
+		frame[0] = input
+		if err := m.apply(frame, 1, nil); err != nil {
+			return err
+		}
+	}
+}
+
+type splitProcess struct {
+	cmd    *exec.Cmd
+	input  io.WriteCloser
+	output io.ReadCloser
+}
+
+func startSplitProcess(models []string, device string) (*splitProcess, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"-evaluate", "-gpu", device}
+	for _, path := range models {
+		args = append(args, "-model", path)
+	}
+	cmd := exec.Command(executable, args...)
+	cmd.Stderr = os.Stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		stdin.Close()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		stdin.Close()
+		stdout.Close()
+		return nil, err
+	}
+	return &splitProcess{cmd: cmd, input: stdin, output: stdout}, nil
+}
+
+func (p *splitProcess) close() {
+	if p.cmd.ProcessState == nil {
+		p.cmd.Process.Kill()
+		p.cmd.Wait()
+	}
+	p.input.Close()
+	p.output.Close()
 }
 
 func exerciseSplit(firstPath, lastPath string, models []string, device, report, headPath string, count int) error {
@@ -187,44 +304,26 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report, 
 		return err
 	}
 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	args := []string{"-evaluate", "-gpu", device}
-	for _, path := range models {
-		args = append(args, "-model", path)
-	}
-	cmd := exec.Command(executable, args...)
-	cmd.Stderr = os.Stderr
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	defer stdin.Close()
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	defer stdout.Close()
 	started := time.Now()
-	if err := cmd.Start(); err != nil {
+	process, err := startSplitProcess(models, device)
+	if err != nil {
 		return err
 	}
-	defer func() {
-		if cmd.ProcessState == nil {
-			cmd.Process.Kill()
-			cmd.Wait()
-		}
-	}()
-	if err := writeSplitRequest(stdin, params, secret, first.samples[:count], first.steps); err != nil {
+	defer process.close()
+	inputs := make([][]float64, count)
+	for i := range inputs {
+		inputs[i] = first.samples[i].input
+	}
+	w := bufio.NewWriterSize(process.input, 1<<20)
+	request := splitRequest{splitTag, uint32(count), uint32(first.steps)}
+	if err := writeSplitRequest(w, params, secret, request, inputs); err != nil {
 		return err
 	}
-	if err := stdin.Close(); err != nil {
+	if err := process.input.Close(); err != nil {
 		return err
 	}
 	debug.FreeOSMemory()
-	r := bufio.NewReaderSize(stdout, 1<<20)
+	r := bufio.NewReaderSize(process.output, 1<<20)
 	encoder, decryptor := ckks.NewEncoder(params), rlwe.NewDecryptor(params, secret)
 	var worst valueError
 	observed := make([]float64, blockWidth)
@@ -256,7 +355,7 @@ func exerciseSplit(firstPath, lastPath string, models []string, device, report, 
 	if _, err := r.ReadByte(); err != io.EOF {
 		return fmt.Errorf("unexpected trailing evaluator reply data or read failure: %v", err)
 	}
-	if err := cmd.Wait(); err != nil {
+	if err := process.cmd.Wait(); err != nil {
 		return fmt.Errorf("evaluator process: %w", err)
 	}
 	result := map[string]any{

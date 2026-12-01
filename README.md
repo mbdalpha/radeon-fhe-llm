@@ -10,6 +10,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Export all 24 blocks with layer-specific RMS normalization.
 - [x] Run a two-block encrypted prefix with a separate evaluator and a client-held secret key.
 - [x] Verify a full 24-block encrypted prediction with the vocabulary head on the client.
+- [x] Verify that the evaluator carries encrypted state across separate requests through two trained blocks.
 - [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
 - [ ] Feed generated tokens back through the encrypted recurrent state across all 24 blocks.
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
@@ -77,6 +78,17 @@ ckks/radeon-ckks "${blocks[@]}" -count 1 \
 ```
 
 The client checks the decrypted hidden vector and uses the head to predict one token. The final fixture's JSON file supplies the expected token ID. Keep the fixtures and the head on the client.
+
+## Generate from encrypted prompt embeddings
+
+Use the 24 weights-only blocks and client head from the previous section. Pass the prompt as a JSON array of checkpoint token IDs. The client embeds the prompt, decrypts each reply, and selects the next token. It sends a new encrypted embedding to the same evaluator, which retains the encrypted recurrent state between requests.
+
+```bash
+printf '%s\n' '[510]' | ckks/radeon-ckks "${blocks[@]}" \
+  -head pretrained/work/full/client-head.bin -generate 2
+```
+
+The client writes one JSON record per generated token. The evaluator writes progress to standard error. Use public prompt tokens with the current parameters.
 
 ## Verify the Radeon NTT
 

@@ -61,6 +61,15 @@ type greedyChoice struct {
 	LogitMargin float64 `json:"logit_margin"`
 }
 
+func (h clientHead) embed(token int) []float64 {
+	row := h.weights[token*blockWidth : (token+1)*blockWidth]
+	hidden := make([]float64, blockWidth)
+	for i, weight := range row {
+		hidden[i] = float64(weight)
+	}
+	return hidden
+}
+
 func (h clientHead) greedy(hidden []float64) (greedyChoice, error) {
 	var squareSum float64
 	for _, value := range hidden {

@@ -143,7 +143,10 @@ def main():
             raise ValueError('The model archive differs from the pinned HE checkpoint')
     if args.head_out is not None:
         with np.load(weights, allow_pickle=False) as archive:
-            write_head(args.head_out, archive['g_out'], archive['head.weight'])
+            head = archive['head.weight']
+            if not np.array_equal(head, archive['emb.weight']):
+                raise ValueError('The client vocabulary matrix must be tied to the input embedding')
+            write_head(args.head_out, archive['g_out'], head)
     if args.layers == 0:
         return
     tokenizer = Tokenizer.from_file(str(root / 'tokenizer.json'))

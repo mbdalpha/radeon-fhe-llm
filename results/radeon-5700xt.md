@@ -32,6 +32,12 @@ The single profiled run took 207.8 seconds for four encrypted block steps. CPU r
 
 A subprocess evaluated two encrypted tokens through the first two trained blocks. It loaded weights-only files and received evaluation keys and encrypted embeddings over a pipe. The client decrypted the two final hidden vectors and checked all 2,048 values. The maximum absolute error was 8.85 × 10⁻⁶. The evaluator also rejected a fixture containing plaintext reference activations when passed as model weights.
 
+## Encrypted state across separate requests
+
+The client sent two encrypted embeddings in separate requests to the same evaluator subprocess. The evaluator kept the encrypted state across both requests and ran each through the first two trained blocks. The client checked all 1,024 final hidden values per request. The maximum absolute errors were 9.59 × 10⁻⁶ and 7.04 × 10⁻⁶, respectively.
+
+Run `TestSplitSessionCarriesState` with the two endpoint fixtures from the two-block check. Set `RADEON_FIRST_FIXTURE`, `RADEON_FINAL_FIXTURE`, `RADEON_FIRST_MODEL`, `RADEON_FINAL_MODEL`, and `RADEON_TEST_GPU` to the corresponding absolute paths and device name.
+
 ## Radeon NTT
 
 The device comparison matched 8,126,464 RNS coefficients against Lattigo across three active modulus levels. The resulting six rotations of encrypted model activations matched the CPU ciphertexts exactly.
