@@ -28,12 +28,35 @@ var (
 
 const maxPromptTokens = 32
 
-func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+func splitEvaluationKeys(params ckks.Parameters, secret *rlwe.SecretKey, packing channelPacking) *rlwe.MemEvaluationKeySet {
+	keygen := rlwe.NewKeyGenerator(params)
+	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(blockGaloisElements(params), secret)...)
+	if packing == wideChannelPacking {
+		pairLevel := channelProjectionLevel
+		for _, element := range projectionElements(params, blockWidth, int(packing), 1) {
+			if _, exists := keys.GaloisKeys[element]; !exists {
+				keys.GaloisKeys[element] = keygen.GenGaloisKeyNew(element, secret, rlwe.EvaluationKeyParameters{LevelQ: &pairLevel})
+			}
+		}
+	}
+	return keys
+}
+
+func packingForSplitKeys(params ckks.Parameters, keys *rlwe.MemEvaluationKeySet) channelPacking {
+	for _, element := range projectionElements(params, blockWidth, int(wideChannelPacking), 1) {
+		key := keys.GaloisKeys[element]
+		if key == nil || key.LevelQ() < channelProjectionLevel || key.LevelP() != params.MaxLevelP() {
+			return standardChannelPacking
+		}
+	}
+	return wideChannelPacking
+}
+
+func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, packing channelPacking, request splitRequest, inputs [][]float64) error {
 	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
 		return err
 	}
-	keygen := rlwe.NewKeyGenerator(params)
-	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(blockGaloisElements(params), secret)...)
+	keys := splitEvaluationKeys(params, secret, packing)
 	if _, err := keys.WriteTo(w); err != nil {
 		return fmt.Errorf("send residual evaluation keys: %w", err)
 	}
@@ -99,6 +122,7 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream 
 	if _, err := keys.ReadFrom(r); err != nil {
 		return fmt.Errorf("read residual evaluation keys: %w", err)
 	}
+	packing := packingForSplitKeys(params, &keys)
 	var bootstrapKeys bootstrapping.EvaluationKeys
 	if _, err := bootstrapKeys.ReadFrom(r); err != nil {
 		return fmt.Errorf("read refresh evaluation keys: %w", err)
@@ -120,11 +144,12 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream 
 	if err != nil {
 		return err
 	}
-	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
+	gpus, closeGPUs, err := openBlockProjections(params, device, nil, packing)
 	if err != nil {
 		return err
 	}
 	defer closeGPUs()
+	fmt.Fprintf(os.Stderr, "Using %d baby steps for paired channel projections\n", packing)
 	model := splitModel{
 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus,
 		states: make([]timeMixState, len(models)),
@@ -262,7 +287,7 @@ func (p *splitProcess) close() {
 	p.output.Close()
 }
 
-func exerciseSplit(firstPath, lastPath string, models []string, profile blockProfile, device, report, headPath string, count int) error {
+func exerciseSplit(firstPath, lastPath string, models []string, profile blockProfile, packing channelPacking, device, report, headPath string, count int) error {
 	first, err := readBlockFixture(firstPath)
 	if err != nil {
 		return err
@@ -313,7 +338,7 @@ func exerciseSplit(firstPath, lastPath string, models []string, profile blockPro
 	}
 	w := bufio.NewWriterSize(process.input, 1<<20)
 	request := splitRequest{splitTag, uint32(count), uint32(first.steps)}
-	if err := writeSplitRequest(w, params, secret, request, inputs); err != nil {
+	if err := writeSplitRequest(w, params, secret, packing, request, inputs); err != nil {
 		return err
 	}
 	if err := process.input.Close(); err != nil {

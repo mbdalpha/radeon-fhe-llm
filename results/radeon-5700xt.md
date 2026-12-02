@@ -109,7 +109,7 @@ The [complete-block experiment](radeon-channel-pack64.patch) ran at ring degree 
 
 The residual evaluation keys have a serialized size of 3.99 GB with the new packing. The original keys account for 3.27 GB and the 31 additional keys account for 715 MB. At the original key level, those 31 keys would add 1.56 GB, calculated from the full-level key size and Lattigo's per-entry overhead. Restricting them to level 6 cuts that increment by 54%. The run measured one block with a local client-side verifier. Full-model latency and key transmission time still need measurement. [Complete-block measurements](radeon-channel-pack64-block.json)
 
-Apply the patch in a separate checkout for the standalone `-block` experiment. The split client still uses the original key setup. Build with the OpenCL loader and use the same trained checkpoint fixture as the shared-rotation block check.
+Start from revision `f077b91f6fac8fa6ae3dde94b967a23433440209` for the standalone `-block` experiment. Save the patch from this page and build with the OpenCL loader. Use the same trained checkpoint fixture as the shared-rotation block check.
 
 ```bash
 git apply results/radeon-channel-pack64.patch
@@ -118,6 +118,12 @@ RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin -count 2 \
   -block-log-n 16 -gpu 'RX 5700 XT' -report channel-pack64-block.json
 ```
+
+The split client can request the wider packing with `-wide-channel-packing`. It appends the scoped rotation keys to the existing evaluation key set and uses the same ciphertext framing. The separate evaluator reads the key set and uses 64 steps if it has all the required rotations at the appropriate levels. Existing clients send the original keys and select 32 steps.
+
+On the RX 5700 XT at ring degree 65,536, each packing mode passed a two-request test through the first two trained blocks. In each session the client kept the secret key and checked 2,048 output values against the reference. These sessions check correctness and compatibility. Full-model latency for the option still needs measurement. [Split-session results](radeon-channel-packing-split.json)
+
+To reproduce either session, use the fixture and model settings from [the two-request test](#encrypted-state-across-separate-requests). Set `RADEON_BLOCK_LOG_N=16`, and set `RADEON_WIDE_CHANNEL_PACKING=1` for the wider session.
 
 ## Compact encoding of weight diagonals
 

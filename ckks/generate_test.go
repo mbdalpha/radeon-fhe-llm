@@ -56,7 +56,11 @@ func TestSplitSessionCarriesState(t *testing.T) {
 	defer process.close()
 	w := bufio.NewWriterSize(process.input, 1<<20)
 	r := bufio.NewReaderSize(process.output, 1<<20)
-	if err := writeSplitRequest(w, params, secret, splitRequest{sessionTag, 1, 1}, [][]float64{first.samples[0].input}); err != nil {
+	packing := standardChannelPacking
+	if os.Getenv("RADEON_WIDE_CHANNEL_PACKING") == "1" {
+		packing = wideChannelPacking
+	}
+	if err := writeSplitRequest(w, params, secret, packing, splitRequest{sessionTag, 1, 1}, [][]float64{first.samples[0].input}); err != nil {
 		t.Fatal(err)
 	}
 	debug.FreeOSMemory()
@@ -94,6 +98,19 @@ func TestSplitSessionCarriesState(t *testing.T) {
 	}
 	if err := process.cmd.Wait(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWideChannelPackingRequiresClient(t *testing.T) {
+	for _, mode := range []string{"-evaluate", "-parameters", "-block=unused.bin"} {
+		t.Run(mode, func(t *testing.T) {
+			cmd := exec.Command(os.Args[0], mode, "-wide-channel-packing")
+			cmd.Env = append(os.Environ(), "RADEON_CKKS_MAIN=1")
+			output, err := cmd.CombinedOutput()
+			if err == nil || !bytes.Contains(output, []byte("-wide-channel-packing applies only to split evaluation or generation clients")) {
+				t.Fatalf("expected the CLI to reject packing for %s, got %v\n%s", mode, err, output)
+			}
+		})
 	}
 }
 

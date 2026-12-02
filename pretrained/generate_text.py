@@ -28,6 +28,7 @@ def arguments():
     evaluator.add_argument("--model-dir", type=Path, help="directory of the 24 weights-only blocks")
     evaluator.add_argument("--evaluator-launcher", type=Path, help="path to an executable launcher")
     parser.add_argument("--block-log-n", type=int, choices=(15, 16), default=15)
+    parser.add_argument("--wide-channel-packing", action="store_true", help="send extra keys for 64-step paired projections")
     parser.add_argument("--gpu", default="RX 5700 XT")
     parser.add_argument("--tokens", type=int, default=2, help="number of tokens to generate (default: 2)")
     args = parser.parse_args()
@@ -41,6 +42,8 @@ def client_command(args):
         str(args.client.absolute()), "-generate", str(args.tokens), "-head", str(args.head),
         "-block-log-n", str(args.block_log_n),
     ]
+    if args.wide_channel_packing:
+        command.append("-wide-channel-packing")
     if args.evaluator_launcher is not None:
         return command + ["-evaluator-launcher", str(args.evaluator_launcher.absolute())]
 

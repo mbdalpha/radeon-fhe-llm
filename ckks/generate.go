@@ -35,7 +35,7 @@ func readPrompt(source io.Reader) ([]int, error) {
 	return tokens, nil
 }
 
-func generateSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, prompt io.Reader, replies io.Writer) error {
+func generateSplit(launcher string, models []string, profile blockProfile, packing channelPacking, device, headPath string, count int, prompt io.Reader, replies io.Writer) error {
 	tokens, err := readPrompt(prompt)
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func generateSplit(launcher string, models []string, profile blockProfile, devic
 	w := bufio.NewWriterSize(process.input, 1<<20)
 	r := bufio.NewReaderSize(process.output, 1<<20)
 	request := splitRequest{sessionTag, uint32(len(inputs)), uint32(len(inputs))}
-	if err := writeSplitRequest(w, params, secret, request, inputs); err != nil {
+	if err := writeSplitRequest(w, params, secret, packing, request, inputs); err != nil {
 		return err
 	}
 	debug.FreeOSMemory()

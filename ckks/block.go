@@ -22,6 +22,13 @@ const (
 	channelOutputLevel     = 2
 )
 
+type channelPacking int
+
+const (
+	standardChannelPacking channelPacking = blockBaby
+	wideChannelPacking     channelPacking = 64
+)
+
 type channelTile struct {
 	pair, output *projection
 	q, r         [][]float64
@@ -237,7 +244,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
 	for i := range tiles {
 		first, last := i*f.width, (i+1)*f.width
 		kr, err := preparePairedProjection(params, f.wk[first*f.width:last*f.width], f.wr[first*f.width:last*f.width],
-			f.width, blockBaby, channelProjectionLevel)
+			f.width, gpus[channelProjectionLevel].babies, channelProjectionLevel)
 		if err != nil {
 			return b, err
 		}
@@ -272,7 +279,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
 	return b, nil
 }
 
-func openBlockProjections(params ckks.Parameters, device string, ntt *gpuNTT) (map[int]*gpuProjection, func(), error) {
+func openBlockProjections(params ckks.Parameters, device string, ntt *gpuNTT, packing channelPacking) (map[int]*gpuProjection, func(), error) {
 	gpus := make(map[int]*gpuProjection)
 	closeAll := func() {
 		for _, gpu := range gpus {
@@ -280,7 +287,11 @@ func openBlockProjections(params ckks.Parameters, device string, ntt *gpuNTT) (m
 		}
 	}
 	for _, level := range []int{timeProjectionLevel, timeOutputLevel, channelProjectionLevel} {
-		gpu, err := openGPU(device, params.N(), level+1, blockBaby, 2*blockWidth)
+		baby := blockBaby
+		if level == channelProjectionLevel {
+			baby = int(packing)
+		}
+		gpu, err := openGPU(device, params.N(), level+1, baby, 2*blockWidth)
 		if err != nil {
 			closeAll()
 			return nil, nil, err
@@ -334,7 +345,7 @@ func exerciseBlocks(fixtures []blockFixture, profile blockProfile, device, repor
 		}
 		defer ntt.close()
 	}
-	gpus, closeGPUs, err := openBlockProjections(params, device, ntt)
+	gpus, closeGPUs, err := openBlockProjections(params, device, ntt, standardChannelPacking)
 	if err != nil {
 		return err
 	}

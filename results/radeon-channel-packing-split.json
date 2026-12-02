@@ -1,0 +1,64 @@
+{
+  "gpu": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "layers": 2,
+  "separate_evaluator_process": true,
+  "fixture_sha256": [
+    "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+    "174f499d5c8f0c8c79c1964e96b795457ca831c41e016b9392e5108396198a65"
+  ],
+  "cases": [
+    {
+      "packing": 32,
+      "wide_keys_requested": false,
+      "frames": [
+        {
+          "frame": 1,
+          "values_checked": 1024,
+          "approx_max_absolute_error": 1.42e-05
+        },
+        {
+          "frame": 2,
+          "values_checked": 1024,
+          "approx_max_absolute_error": 1.39e-05
+        }
+      ],
+      "refresh_counts_by_frame_and_layer": [
+        [
+          3,
+          4
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    },
+    {
+      "packing": 64,
+      "wide_keys_requested": true,
+      "frames": [
+        {
+          "frame": 1,
+          "values_checked": 1024,
+          "approx_max_absolute_error": 1.41e-05
+        },
+        {
+          "frame": 2,
+          "values_checked": 1024,
+          "approx_max_absolute_error": 1.42e-05
+        }
+      ],
+      "refresh_counts_by_frame_and_layer": [
+        [
+          3,
+          4
+        ],
+        [
+          3,
+          4
+        ]
+      ]
+    }
+  ]
+}

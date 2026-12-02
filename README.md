@@ -100,6 +100,8 @@ printf '%s\n' '[510]' | ckks/radeon-ckks "${blocks[@]}" \
 
 The Go client writes one JSON record per generated token. The evaluator writes progress to standard error.
 
+For the experimental 64-step paired projection, add `--wide-channel-packing` to the Python text client or `-wide-channel-packing` to the Go client. The option also works with the Go client's split verification command. The client sends extra evaluation keys scoped to the paired projection's CKKS modulus level. The evaluator chooses the packing from the keys it receives and prints its choice on standard error. Ring profiles must still match. [Packing experiment](results/radeon-5700xt.md#packing-the-paired-input-projections)
+
 ## Run the evaluator on another machine
 
 Pass `-evaluator-launcher` to run a separate evaluator. The client starts the executable directly and exchanges evaluation keys and ciphertexts over standard input and output. The prompt, token IDs, vocabulary head, and secret key stay on the client.

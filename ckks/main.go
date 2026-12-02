@@ -213,6 +213,7 @@ func run() error {
 	evaluate := flag.Bool("evaluate", false, "evaluate an encrypted request on stdin and write ciphertexts to stdout")
 	head := flag.String("head", "", "RCH1 client vocabulary weights for split evaluation")
 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+	widePacking := flag.Bool("wide-channel-packing", false, "send extra rotation keys for 64-step paired projections in split evaluation or generation")
 	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
@@ -221,6 +222,13 @@ func run() error {
 	flag.Parse()
 	if *launcher != "" && (*generate <= 0 || *parameters || *evaluate) {
 		return fmt.Errorf("-evaluator-launcher applies only to -generate")
+	}
+	packing := standardChannelPacking
+	if *widePacking {
+		if *parameters || *evaluate || *generate == 0 && len(modelPaths) == 0 {
+			return fmt.Errorf("-wide-channel-packing applies only to split evaluation or generation clients")
+		}
+		packing = wideChannelPacking
 	}
 	if *parameters {
 		return writeBlockParameters(os.Stdout)
@@ -247,7 +255,7 @@ func run() error {
 			*channelOnly || *gpuNTT {
 			return fmt.Errorf("-generate requires a positive count, a client head, and either %d model blocks or -evaluator-launcher", checkpointLayers)
 		}
-		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+		return generateSplit(*launcher, modelPaths, blockLogN, packing, *device, *head, *generate, os.Stdin, os.Stdout)
 	}
 	if *head != "" && len(modelPaths) != checkpointLayers {
 		return fmt.Errorf("-head requires %d weights-only -model blocks", checkpointLayers)
@@ -257,7 +265,7 @@ func run() error {
 		if len(blockPaths) != endpoints || *channelOnly || *gpuNTT {
 			return fmt.Errorf("split verification takes %d endpoint -block fixtures and the full block circuit", endpoints)
 		}
-		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, blockLogN, *device, *report, *head, *count)
+		return exerciseSplit(blockPaths[0], blockPaths[len(blockPaths)-1], modelPaths, blockLogN, packing, *device, *report, *head, *count)
 	}
 	if len(blockPaths) > 0 {
 		fixtures := make([]blockFixture, len(blockPaths))
