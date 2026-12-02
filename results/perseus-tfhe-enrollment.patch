@@ -1,0 +1,633 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 5500790..ec8a5ee 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -110,6 +110,7 @@ name = "pc-client"
+ version = "0.1.0"
+ dependencies = [
+  "pc-core",
++ "pc-tfhe",
+  "rayon",
+  "serde",
+  "serde_json",
+diff --git a/crates/pc-client-py/src/client.rs b/crates/pc-client-py/src/client.rs
+index a99c8f4..6453d25 100644
+--- a/crates/pc-client-py/src/client.rs
++++ b/crates/pc-client-py/src/client.rs
+@@ -465,6 +465,7 @@ fn bundle_info<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound
+             pc_client::Entry::SpruCs { .. } => "spru_cs",
+             pc_client::Entry::Pcmm { .. } => "pcmm",
+             pc_client::Entry::Ccmm { .. } => "ccmm",
++            pc_client::Entry::Tfhe { .. } => "tfhe",
+             pc_client::Entry::PublicKey { .. } => "public_key",
+             pc_client::Entry::PackKsk { .. } => "pack_ksk",
+         };
+diff --git a/crates/pc-client-py/src/manifest.rs b/crates/pc-client-py/src/manifest.rs
+index 1880c00..14979ea 100644
+--- a/crates/pc-client-py/src/manifest.rs
++++ b/crates/pc-client-py/src/manifest.rs
+@@ -114,6 +114,7 @@ pub fn eager_spec(cfg: &Config, ks: &PyKeySource) -> PyResult<KeySpec> {
+         spru: None,
+         pcmm_t: vec![],
+         ccmm: false,
++        tfhe: false,
+         public_key: lean.is_none(),
+     })
+ }
+diff --git a/crates/pc-client/Cargo.toml b/crates/pc-client/Cargo.toml
+index efdbe75..b7f9dd0 100644
+--- a/crates/pc-client/Cargo.toml
++++ b/crates/pc-client/Cargo.toml
+@@ -7,6 +7,7 @@ description = "perseus client: CUDA-free key generation, encryption and decrypti
+
+ [dependencies]
+ pc-core = { path = "../pc-core" }
++pc-tfhe = { path = "../pc-tfhe" }
+ rayon = { workspace = true }
+ serde = { workspace = true }
+ serde_json = { workspace = true }
+diff --git a/crates/pc-client/src/client.rs b/crates/pc-client/src/client.rs
+index 76cab0b..59d5d15 100644
+--- a/crates/pc-client/src/client.rs
++++ b/crates/pc-client/src/client.rs
+@@ -326,6 +326,14 @@ impl Client {
+             st.ccmm_bytes += 4 * words as u64;
+         }
+         st.ccmm_s = tc.elapsed().as_secs_f64();
++        if spec.tfhe {
++            let secret: Vec<_> = self.secret.sk.s.iter().map(|&v| i64::from(v)).collect();
++            let params = pc_tfhe::params::Params::new(n)?;
++            let keys = pc_tfhe::switch::Switcher::generate(params, &secret, chain.q[0], chain.q[1], prng)?;
++            let words = keys.to_bundle_words()?;
++            st.other_bytes += 4 * words.len() as u64;
++            small.push((Entry::Tfhe { words: words.len() }, words));
++        }
+         let ts = Instant::now();
+         self.spru_block = None;
+         if let Some(sp) = &spec.spru {
+@@ -1105,7 +1113,7 @@ mod tests {
+                 KeyReq { role: Role::RelinLevel { top }, shape: KeyShape { q_top, ndig: dg.len(), nq: chain.q.len(), kp: chain.p.len() } }
+             })
+             .collect();
+-        let spec = KeySpec { chain: name.into(), params_hash: c.params_hash.clone(), contract: "test".into(), keys, spru: None, pcmm_t: vec![], ccmm: false, public_key: false };
++        let spec = KeySpec { chain: name.into(), params_hash: c.params_hash.clone(), contract: "test".into(), keys, spru: None, pcmm_t: vec![], ccmm: false, tfhe: false, public_key: false };
+         spec.check(&chain).unwrap();
+         let mut bad = spec.clone();
+         bad.keys[0].shape = KeyShape::full(&chain);
+@@ -1160,6 +1168,7 @@ mod tests {
+             spru: Some(crate::spec::SpruReq { h: 64, n: 2, cs_level: 0, cs_nf: c.fresh_meta(0, 1).unwrap().nf }),
+             pcmm_t: vec![],
+             ccmm: false,
++            tfhe: false,
+             public_key: true,
+         };
+         if chain.p_sparse < chain.p.len() {
+@@ -1363,7 +1372,7 @@ mod tests {
+             KeyReq { role: Role::rot(7, n).unwrap(), shape: KeyShape::full(&chain) },
+             KeyReq { role: Role::rot(-3, n).unwrap(), shape: KeyShape::banded(&chain, 3).unwrap() },
+         ];
+-        let spec = KeySpec { chain: "n32".into(), params_hash: c.params_hash.clone(), contract: "test".into(), keys, spru: None, pcmm_t: vec![], ccmm: false, public_key: false };
++        let spec = KeySpec { chain: "n32".into(), params_hash: c.params_hash.clone(), contract: "test".into(), keys, spru: None, pcmm_t: vec![], ccmm: false, tfhe: false, public_key: false };
+         let dir = std::env::temp_dir().join(format!("pc_client_test_entry_{}", std::process::id()));
+         std::fs::create_dir_all(&dir).unwrap();
+         let path = dir.join("b.pckb");
+diff --git a/crates/pc-client/src/error.rs b/crates/pc-client/src/error.rs
+index 5047524..cdd6265 100644
+--- a/crates/pc-client/src/error.rs
++++ b/crates/pc-client/src/error.rs
+@@ -9,6 +9,8 @@ pub enum Error {
+     Wire(String),
+     #[error("{0}")]
+     Core(#[from] pc_core::error::Error),
++    #[error(transparent)]
++    Tfhe(#[from] pc_tfhe::Error),
+     #[error("io: {0}")]
+     Io(#[from] std::io::Error),
+     #[error("json: {0}")]
+diff --git a/crates/pc-client/src/spec.rs b/crates/pc-client/src/spec.rs
+index d2e0213..225d2cf 100644
+--- a/crates/pc-client/src/spec.rs
++++ b/crates/pc-client/src/spec.rs
+@@ -179,6 +179,9 @@ pub struct KeySpec {
+     /// PCMM token-lane shapes t (one key set per distinct t).
+     pub pcmm_t: Vec<usize>,
+     pub ccmm: bool,
++    /// Ask for the default seeded CKKS/TFHE evaluation keys.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub tfhe: bool,
+     /// A public key, for the server's encryptions of public values.
+     pub public_key: bool,
+ }
+@@ -193,6 +196,12 @@ impl KeySpec {
+
+     /// Shapes valid for the chain, roles unique, SPRU keys present iff SPRU is asked for.
+     pub fn check(&self, chain: &Chain) -> Result<()> {
++        if self.tfhe {
++            pc_tfhe::switch::Switcher::bundle_words(chain.n)?;
++            if chain.q.len() < 2 || chain.q[..2].iter().any(|&p| p >= 1u64 << 32) {
++                return Err(Error::Spec("TFHE evaluation keys require two bottom primes below 2^32".into()));
++            }
++        }
+         let mut seen = std::collections::BTreeSet::new();
+         for k in &self.keys {
+             match k.role {
+diff --git a/crates/pc-client/src/wire.rs b/crates/pc-client/src/wire.rs
+index 707bddd..b241625 100644
+--- a/crates/pc-client/src/wire.rs
++++ b/crates/pc-client/src/wire.rs
+@@ -90,6 +90,7 @@ pub enum Entry {
+     Pcmm { t: usize, primes: [u64; 3], split: [u64; 4], fwd: usize, back: usize, pack: usize, words: usize },
+     /// CCMM keys (coefficient form, `pc_core::ccmm_keys` layout): fwd, back, autos, rlk back to back.
+     Ccmm { primes: [u64; 5], fwd: usize, back: usize, autos: usize, rlk: usize, words: usize },
++    Tfhe { words: usize },
+     /// Public key `(-a s + e, a)`: `[part][rows][N]`, eval form over Q ids `0..rows`.
+     PublicKey { rows: usize, words: usize },
+     /// A pack key (`Client::pack_keygen`): `b`, `[sub][row][N]` u32 words (dense, eval form; rows = the bottom
+@@ -104,6 +105,7 @@ impl Entry {
+             | Entry::SpruCs { words, .. }
+             | Entry::Pcmm { words, .. }
+             | Entry::Ccmm { words, .. }
++            | Entry::Tfhe { words }
+             | Entry::PublicKey { words, .. }
+             | Entry::PackKsk { words, .. } => *words,
+         }
+diff --git a/crates/pc-client/tests/key_secrets.rs b/crates/pc-client/tests/key_secrets.rs
+index 4a45990..5c20f47 100644
+--- a/crates/pc-client/tests/key_secrets.rs
++++ b/crates/pc-client/tests/key_secrets.rs
+@@ -79,7 +79,7 @@ fn new_roles_are_samples_under_the_declared_secret() {
+         let (dg, _, q_top) = chain.level_relin_layout(t, LEVEL_RELIN_CAP).unwrap();
+         keys.push(KeyReq { role: Role::RelinLevel { top: t }, shape: KeyShape { q_top, ndig: dg.len(), nq, kp: chain.p.len() } });
+     }
+-    let spec = KeySpec { chain: "n32a4".into(), params_hash: params_hash(&chain), contract: "test".into(), keys, spru: None, pcmm_t: vec![], ccmm: false, public_key: false };
++    let spec = KeySpec { chain: "n32a4".into(), params_hash: params_hash(&chain), contract: "test".into(), keys, spru: None, pcmm_t: vec![], ccmm: false, tfhe: false, public_key: false };
+     let dir = std::env::temp_dir().join(format!("pc_client_key_secrets_{}", std::process::id()));
+     std::fs::create_dir_all(&dir).unwrap();
+     let path = dir.join("b.pckb");
+diff --git a/crates/pc-client/tests/tfhe_bundle.rs b/crates/pc-client/tests/tfhe_bundle.rs
+new file mode 100644
+index 0000000..0cfb0b3
+--- /dev/null
++++ b/crates/pc-client/tests/tfhe_bundle.rs
+@@ -0,0 +1,38 @@
++use pc_client::spec::{chain_of, params_hash};
++use pc_client::{BundleReader, Client, ClientSecret, Entry, KeySpec};
++use pc_core::keys::Prng;
++use pc_tfhe::switch::Switcher;
++use std::io::Cursor;
++
++#[test]
++fn client_bundles_only_tfhe_evaluation_material() {
++    let chain = chain_of("n32sph").unwrap();
++    let secret = ClientSecret::generate(&mut Prng::from_seed([9; 8], 0), chain.n).unwrap();
++    let mut client = Client::new("n32sph", secret).unwrap();
++    let mut spec = KeySpec {
++        chain: "n32sph".into(),
++        params_hash: params_hash(&chain),
++        contract: "tfhe-test".into(),
++        keys: vec![],
++        spru: None,
++        pcmm_t: vec![],
++        ccmm: false,
++        tfhe: false,
++        public_key: false,
++    };
++    let legacy = spec.to_json().unwrap();
++    assert!(!legacy.contains("\"tfhe\""));
++    assert_eq!(KeySpec::from_json(&legacy).unwrap(), spec);
++    spec.tfhe = true;
++    assert_eq!(KeySpec::from_json(&spec.to_json().unwrap()).unwrap(), spec);
++
++    let mut bundle = Vec::new();
++    client.keygen(&spec, &mut bundle, &mut Prng::from_seed([8; 8], 0), 2).unwrap();
++    let mut reader = BundleReader::new(Cursor::new(bundle)).unwrap();
++    let count = Switcher::bundle_words(chain.n).unwrap();
++    assert_eq!(reader.header.entries, [Entry::Tfhe { words: count }]);
++    println!("TFHE evaluation payload: {} bytes", count * 4);
++    let payload = reader.read(0).unwrap();
++    let switch = Switcher::from_bundle_words(chain.n, chain.q[0], chain.q[1], &payload).unwrap();
++    assert_eq!(switch.to_bundle_words().unwrap(), payload);
++}
+diff --git a/crates/pc-py/src/client.rs b/crates/pc-py/src/client.rs
+index 10946d6..7126225 100644
+--- a/crates/pc-py/src/client.rs
++++ b/crates/pc-py/src/client.rs
+@@ -480,6 +480,7 @@ fn bundle_info<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound
+             pc_client::Entry::SpruCs { .. } => "spru_cs",
+             pc_client::Entry::Pcmm { .. } => "pcmm",
+             pc_client::Entry::Ccmm { .. } => "ccmm",
++            pc_client::Entry::Tfhe { .. } => "tfhe",
+             pc_client::Entry::PublicKey { .. } => "public_key",
+             pc_client::Entry::PackKsk { .. } => "pack_ksk",
+         };
+diff --git a/crates/pc-py/src/session.rs b/crates/pc-py/src/session.rs
+index 035e16a..7ac749d 100644
+--- a/crates/pc-py/src/session.rs
++++ b/crates/pc-py/src/session.rs
+@@ -959,8 +959,11 @@ pub(crate) enum Origin {
+
+ /// The key bundle request of a session: every switching key of `Needs` (+ the SPRU route's material), the PCMM
+ /// shapes, the CCMM keys, a public key; chain identity and the plan contract (hash of the load-bearing Config).
+-fn manifest(cfg: &pc_config::Config, chain: &Chain, nd: &Needs, pcmm: &Option<crate::pcmm::PcmmPlan>, ccmm: bool) -> PyResult<pc_client::KeySpec> {
++fn manifest(cfg: &pc_config::Config, chain: &Chain, nd: &Needs, pcmm: &Option<crate::pcmm::PcmmPlan>, ccmm: bool, tfhe: bool) -> PyResult<pc_client::KeySpec> {
+     let e = gerr;
++    if tfhe && crate::tfhe::params(chain.n)? != pc_tfhe::params::Params::new(chain.n).map_err(|err| PyValueError::new_err(err.to_string()))? {
++        return Err(PyValueError::new_err("TFHE evaluation bundles use the default seeded parameters"));
++    }
+     let mut keys: Vec<pc_client::KeyReq> = nd.spec.keys(chain).map_err(e)?.iter().map(|(r, s)| key_req(r, s)).collect();
+     keys.extend(nd.levels.iter().map(|l| pc_client::KeyReq { role: pc_client::Role::RelinLevel { top: l.top }, shape: shape_req(&l.shape) }));
+     keys.extend(nd.extra.keys(chain).map_err(e)?.iter().map(|(r, s)| key_req(r, s)));
+@@ -982,6 +985,7 @@ fn manifest(cfg: &pc_config::Config, chain: &Chain, nd: &Needs, pcmm: &Option<cr
+         spru,
+         pcmm_t: pcmm.as_ref().map(|p| p.ts()).unwrap_or_default(),
+         ccmm,
++        tfhe,
+         public_key: nd.spec.lean.is_none(),
+     })
+ }
+@@ -999,6 +1003,7 @@ pub(crate) struct BundleParts {
+     spru_cs: Option<(usize, usize, f64, Vec<u32>)>,
+     pcmm: Vec<pc_core::pcmm_keys::PcmmKeys>,
+     ccmm: Option<pc_core::ccmm_keys::CcmmKeys>,
++    tfhe: Option<pc_tfhe::switch::Switcher>,
+     pk: Option<Vec<u32>>,
+     bits: u32,
+     row_words: usize,
+@@ -1048,6 +1053,15 @@ fn check_bundle(h: &pc_client::wire::BundleHeader, req: &pc_client::KeySpec, cha
+         let extra: Vec<_> = have.iter().filter(|k| !req.keys.contains(k)).take(4).collect();
+         return Err(PyValueError::new_err(format!("key bundle keys differ from the session's request ({} vs {}): missing {miss:?}, unexpected {extra:?}", have.len(), req.keys.len())));
+     }
++    let tfhe_entries: Vec<_> = h.entries.iter().filter_map(|entry| match entry {
++        Entry::Tfhe { words } => Some(*words),
++        _ => None,
++    }).collect();
++    let requested = req.tfhe.then(|| pc_tfhe::switch::Switcher::bundle_words(chain.n)).transpose()
++        .map_err(|err| PyValueError::new_err(err.to_string()))?;
++    if tfhe_entries.as_slice() != requested.as_slice() {
++        return Err(PyValueError::new_err("key bundle: TFHE evaluation entry does not match the request"));
++    }
+     Ok(())
+ }
+
+@@ -1085,7 +1099,7 @@ fn import_bundle(path: &std::path::Path, req: &pc_client::KeySpec, chain: &Chain
+     let mut rd = pc_client::BundleReader::open(path).map_err(cerr)?;
+     let h = rd.header.clone();
+     check_bundle(&h, req, chain)?;
+-    let mut parts = BundleParts { spru_atob: None, spru_auto: None, spru_cs: None, pcmm: vec![], ccmm: None, pk: None, bits: h.bits, row_words: h.row_words };
++    let mut parts = BundleParts { spru_atob: None, spru_auto: None, spru_cs: None, pcmm: vec![], ccmm: None, tfhe: None, pk: None, bits: h.bits, row_words: h.row_words };
+     let half = (chain.n / 2) as i64;
+     for (i, ent) in h.entries.iter().enumerate() {
+         let words = rd.read(i).map_err(cerr)?;
+@@ -1127,6 +1141,10 @@ fn import_bundle(path: &std::path::Path, req: &pc_client::KeySpec, chain: &Chain
+                 }
+                 parts.ccmm = Some(pc_core::ccmm_keys::CcmmKeys::from_arrays(primes, f.to_vec(), b.to_vec(), au.to_vec(), rl.to_vec()).map_err(|x| e(x.into()))?);
+             }
++            Entry::Tfhe { .. } => {
++                parts.tfhe = Some(pc_tfhe::switch::Switcher::from_bundle_words(chain.n, chain.q[0], chain.q[1], &words)
++                    .map_err(|err| PyValueError::new_err(err.to_string()))?);
++            }
+             Entry::PublicKey { rows, .. } => {
+                 if *rows != chain.q.len() {
+                     return Err(PyValueError::new_err(format!("key bundle: public key of {rows} rows, the chain has {}", chain.q.len())));
+@@ -1268,7 +1286,7 @@ fn setup(cfg: &pc_config::Config, ks: &PyKeySource, origin: &Origin, sizes: Size
+     let nd = key_needs(cfg, ks, &chain, &plan, &pcmm, &ccmm)?;
+     let spec_req = match origin {
+         Origin::Generate => None,
+-        _ => Some(manifest(cfg, &chain, &nd, &pcmm, ccmm.is_some())?),
++        _ => Some(manifest(cfg, &chain, &nd, &pcmm, ccmm.is_some(), tfhe.is_some())?),
+     };
+     let Needs { layout, steps, spec, shapes, needs, splan, dplan, sb_cfgs, spru_cfg, cplans, levels, extra } = nd;
+     let mp = &mut mplan;
+@@ -1643,14 +1661,22 @@ fn setup(cfg: &pc_config::Config, ks: &PyKeySource, origin: &Origin, sizes: Size
+                 }
+                 (None, false) => return Err(PyValueError::new_err("fbs finishes without an StC-first route")),
+             };
+-            // the TFHE switch keys, from the host secret (no client bundle carries them yet)
+             let tf = match tfhe {
+                 Some(tp) => {
+                     if dense.is_none() {
+                         return Err(PyValueError::new_err("Session(tfhe=...): no program has a TFHE finish (no StC-first route)"));
+                     }
+-                    let sk = sk.as_ref().ok_or_else(|| PyRuntimeError::new_err("Session(tfhe=...): TFHE keygen needs the host secret (no key bundle carries TFHE keys)"))?;
+-                    Some(crate::tfhe::TfheRt::build(tp, a, &device, &ex.compute, &ctx, &sk.s, chain.q[0], chain.q[1], &mut prng)?)
++                    let start = std::time::Instant::now();
++                    let host = match bundle.as_mut() {
++                        Some(bundle) => bundle.tfhe.take().ok_or_else(|| PyValueError::new_err("key bundle: no TFHE evaluation keys"))?,
++                        None => {
++                            let sk = sk.as_ref().ok_or_else(|| PyRuntimeError::new_err("TFHE key generation needs a client secret"))?;
++                            let secret: Vec<_> = sk.s.iter().map(|&v| i64::from(v)).collect();
++                            pc_tfhe::switch::Switcher::generate(crate::tfhe::params(chain.n)?, &secret, chain.q[0], chain.q[1], &mut prng)
++                                .map_err(|err| PyValueError::new_err(err.to_string()))?
++                        }
++                    };
++                    Some(crate::tfhe::TfheRt::build(tp, a, &device, &ex.compute, &ctx, host, start)?)
+                 }
+                 None => None,
+             };
+@@ -1886,7 +1912,7 @@ impl PySession {
+         let x = args(config, keys, size, pool, pt_slots, encode_threads, programs, regs, pt_rows, dyn_rot, stc_cache, pcmm, pcmm_cf, check_meta, ccmm, streams, stream_frames, kv, reg_levels, pt_levels, tfhe)?;
+         let chain = crate::shadow::chain_of(&x.cfg)?;
+         let nd = key_needs(&x.cfg, &x.ks, &chain, &x.plan, &x.pp, &x.cp)?;
+-        manifest(&x.cfg, &chain, &nd, &x.pp, x.cp.is_some())?.to_json().map_err(cerr)
++        manifest(&x.cfg, &chain, &nd, &x.pp, x.cp.is_some(), x.tp.is_some())?.to_json().map_err(cerr)
+     }
+
+     /// CCMM service: `nf_ref` / `nf_split` from `token` (a fresh encryption at the bootstrap output level:
+diff --git a/crates/pc-py/src/tfhe.rs b/crates/pc-py/src/tfhe.rs
+index ef36f12..bf13e67 100644
+--- a/crates/pc-py/src/tfhe.rs
++++ b/crates/pc-py/src/tfhe.rs
+@@ -218,17 +218,11 @@ pub(crate) struct TfheRt {
+ }
+
+ impl TfheRt {
+-    /// Setup (before freeze): the host switch keys from the CKKS secret `s` (ternary, degree N) and the chain's
+-    /// (p0, p1), then their device image; the tables; the service ciphertext.
+-    #[allow(clippy::too_many_arguments)]
+-    pub fn build(plan: TfhePlan, arena: &'static pc_cuda::Arena, dev: &pc_cuda::Device, st: &pc_cuda::Stream<pc_cuda::Compute>, ctx: &pc_gpu::Context<'static, W, M>, s: &[i8], p0: u64, p1: u64, prng: &mut pc_core::keys::Prng) -> PyResult<TfheRt> {
++    pub fn build(plan: TfhePlan, arena: &'static pc_cuda::Arena, dev: &pc_cuda::Device, st: &pc_cuda::Stream<pc_cuda::Compute>, ctx: &pc_gpu::Context<'static, W, M>, host: pc_tfhe::switch::Switcher, t0: std::time::Instant) -> PyResult<TfheRt> {
+         let e = crate::session::gerr;
+         let ve = |x: pc_tfhe::Error| PyValueError::new_err(x.to_string());
+-        let n = s.len();
+-        let t0 = std::time::Instant::now();
+-        let params = params(n)?;
+-        let s64: Vec<i64> = s.iter().map(|&v| v as i64).collect();
+-        let host = pc_tfhe::switch::Switcher::generate(params.clone(), &s64, p0, p1, prng).map_err(ve)?;
++        let n = host.n;
++        let params = host.params.clone();
+         let sw = TfheSwitch::new(arena, dev, st, &host, plan.max).map_err(e)?;
+         drop(host);
+         let lt = Box::new(pc_cuda::blas::Lt::new(dev).map_err(|x| e(x.into()))?);
+diff --git a/crates/pc-tfhe/src/bundle.rs b/crates/pc-tfhe/src/bundle.rs
+new file mode 100644
+index 0000000..4e4b427
+--- /dev/null
++++ b/crates/pc-tfhe/src/bundle.rs
+@@ -0,0 +1,219 @@
++//! Seeded evaluation keys for the default CKKS/TFHE switch.
++use super::{RepackKey, RingSwitchKey, Switcher};
++use crate::gadget::Gadget;
++use crate::lwe::{KsMask, LweKsk};
++use crate::modq::Ntt;
++use crate::params::Params;
++use crate::pbs::{BootstrapKey, Ggsw, Rns, RowMask};
++use crate::{Error, Result};
++use pc_core::keys::{tfhe_tag, KskSeed, MaskSeed};
++use std::sync::OnceLock;
++
++const VERSION: u32 = 0x5446_4801;
++
++fn bad(message: &str) -> Error {
++    Error::Params(format!("TFHE evaluation keys: {message}"))
++}
++
++fn word_count(n: usize, p: &Params) -> usize {
++    let bsk_rows = (p.n_lwe / p.pbs_group) * ((1 << p.pbs_group) - 1) * 4 * p.pbs.1;
++    1 + 5 * 8 + n * p.rs.1 + (n / p.rs_factor) * p.ks.1 + bsk_rows * p.n_br
++        + 2 * p.rp.1 * (p.n_br * p.n_br + n)
++}
++
++fn bundle_params(n: usize) -> Result<Params> {
++    if n != 1 << 16 {
++        return Err(bad("the bundled switch requires ring degree 65536"));
++    }
++    Params::new(n)
++}
++
++fn append_body(out: &mut Vec<u32>, body: &[u64]) {
++    out.extend(body.iter().map(|&v| v as u32));
++}
++
++impl Switcher {
++    pub fn bundle_words(n: usize) -> Result<usize> {
++        Ok(word_count(n, &bundle_params(n)?))
++    }
++
++    pub fn to_bundle_words(&self) -> Result<Vec<u32>> {
++        if self.params != bundle_params(self.n)? {
++            return Err(bad("the bundle supports the default seeded parameters only"));
++        }
++        self.encode_seeded()
++    }
++
++    pub fn from_bundle_words(n: usize, p0: u64, p1: u64, words: &[u32]) -> Result<Self> {
++        Self::decode_seeded(n, p0, p1, bundle_params(n)?, words)
++    }
++
++    fn encode_seeded(&self) -> Result<Vec<u32>> {
++        let p = &self.params;
++        let ring = self.rs.seed.ok_or_else(|| bad("missing ring-switch seed"))?;
++        let KsMask::Seeded(lwe) = self.ksk.mask else {
++            return Err(bad("missing LWE switching seed"));
++        };
++        let RowMask::Seeded { seed: bsk, .. } = self.bsk.ggsw[0][0].mask else {
++            return Err(bad("missing bootstrap seed"));
++        };
++        let (cols, back) = self.repack.seeds.ok_or_else(|| bad("missing repack seeds"))?;
++        let mut out = Vec::with_capacity(word_count(self.n, p));
++        out.push(VERSION);
++        for seed in [ring, lwe, bsk, cols, back] {
++            out.extend(seed.seed.0);
++        }
++        for row in &self.rs.c0 {
++            append_body(&mut out, row);
++        }
++        append_body(&mut out, &self.ksk.b);
++        for (index, ggsw) in self.bsk.ggsw.iter().flatten().enumerate() {
++            let expected_lane = (4 * p.pbs.1 * index) as u32;
++            match ggsw.mask {
++                RowMask::Seeded { seed, lane, .. } if seed == bsk && lane == expected_lane => {}
++                _ => return Err(bad("inconsistent bootstrap seed or lane")),
++            }
++            for component in ggsw.seeded_body() {
++                for pair in component {
++                    for row in pair {
++                        append_body(&mut out, row);
++                    }
++                }
++            }
++        }
++        for pair in self.repack.cols_c0.iter().flatten().chain(&self.repack.ring_c0) {
++            for row in pair {
++                append_body(&mut out, row);
++            }
++        }
++        if out.len() != word_count(self.n, p) {
++            return Err(bad("unexpected key geometry"));
++        }
++        Ok(out)
++    }
++
++    fn decode_seeded(n: usize, p0: u64, p1: u64, params: Params, words: &[u32]) -> Result<Self> {
++        if words.len() != word_count(n, &params) || words.first() != Some(&VERSION) {
++            return Err(bad("invalid length or version"));
++        }
++        let ntt_p = vec![Ntt::new(p0, n)?, Ntt::new(p1, n)?];
++        let mut input = Words(&words[1..]);
++        let ring = input.seed(tfhe_tag::RING_SWITCH);
++        let lwe = input.seed(tfhe_tag::LWE_KSK);
++        let bsk_seed = input.seed(tfhe_tag::BSK);
++        let cols = input.seed(tfhe_tag::REPACK_COLS);
++        let back = input.seed(tfhe_tag::REPACK_RING);
++        let rs = RingSwitchKey {
++            gadget: Gadget::new(p0, params.rs, false),
++            factor: params.rs_factor,
++            c0: (0..params.rs.1).map(|_| input.body(n, p0)).collect::<Result<_>>()?,
++            c1: None,
++            seed: Some(ring),
++            cache: OnceLock::new(),
++        };
++        let n_in = n / params.rs_factor;
++        let b = input.body(n_in * params.ks.1, p0)?;
++        let ksk = LweKsk::from_seeded_body(Gadget::new(p0, params.ks, false), n_in, params.n_lwe, b, lwe);
++        let br_mods = [params.br_primes.0, params.br_primes.1];
++        let group = params.pbs_group;
++        let mut lane = 0;
++        let ggsw = (0..params.n_lwe / group).map(|_| {
++            (1..1 << group).map(|_| {
++                let c0 = (0..2).map(|_| input.pairs(params.pbs.1, params.n_br, br_mods)).collect::<Result<_>>()?;
++                let out = Ggsw::from_seeded_body(c0, bsk_seed, lane, br_mods);
++                lane += (4 * params.pbs.1) as u32;
++                Ok(out)
++            }).collect::<Result<_>>()
++        }).collect::<Result<_>>()?;
++        let bsk = BootstrapKey {
++            gadget: Gadget::new(params.q_br, params.pbs, false),
++            rns: Rns::new(br_mods[0], br_mods[1], params.n_br)?,
++            group,
++            ggsw,
++        };
++        let mods = ([p0, params.rp_aux], [p0, p1]);
++        let repack = RepackKey {
++            gadget: Gadget::new(p0, params.rp, true),
++            aux: params.rp_aux,
++            cols_c0: (0..params.n_br).map(|_| input.pairs(params.rp.1, params.n_br, mods.0)).collect::<Result<_>>()?,
++            ring_c0: input.pairs(params.rp.1, n, mods.1)?,
++            c1: None,
++            seeds: Some((cols, back)),
++            mods,
++            cols_cache: OnceLock::new(),
++            ring_cache: OnceLock::new(),
++        };
++        debug_assert!(input.0.is_empty());
++        Ok(Self { params, n, p0, p1, ntt_p, rs, ksk, bsk, bsk_lat: None, bsk_lat2: None, repack, chain: None, pack: None })
++    }
++}
++
++struct Words<'a>(&'a [u32]);
++
++impl Words<'_> {
++    fn seed(&mut self, tag: u32) -> MaskSeed {
++        let words = self.0.split_at(8);
++        self.0 = words.1;
++        MaskSeed { seed: KskSeed(words.0.try_into().expect("eight seed words")), tag }
++    }
++
++    fn body(&mut self, n: usize, modulus: u64) -> Result<Vec<u64>> {
++        let (body, remaining) = self.0.split_at(n);
++        self.0 = remaining;
++        if body.iter().any(|&v| v as u64 >= modulus) {
++            return Err(bad("coefficient outside its modulus"));
++        }
++        Ok(body.iter().map(|&v| v as u64).collect())
++    }
++
++    fn pairs(&mut self, count: usize, n: usize, moduli: [u64; 2]) -> Result<Vec<[Vec<u64>; 2]>> {
++        (0..count).map(|_| Ok([self.body(n, moduli[0])?, self.body(n, moduli[1])?])).collect()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::modq::prime_below;
++    use crate::rlwe::{Rlwe, RnsRlwe};
++    use pc_core::keys::Prng;
++
++    #[test]
++    fn switch_from_bundled_keys_matches_original() -> Result<()> {
++        let n = 256;
++        let p0 = prime_below(28, 2 * n as u64)?;
++        let p1 = prime_below(27, 2 * n as u64)?;
++        let mut p = Params::new(1 << 16)?;
++        p.n_br = 64;
++        p.n_lwe = 24;
++        p.rs_factor = n / p.n_br;
++        let mut prng = Prng::from_seed([71; 8], 0);
++        let secret: Vec<_> = (0..n).map(|i| (i % 3) as i64 - 1).collect();
++        let generated = Switcher::generate(p.clone(), &secret, p0, p1, &mut prng)?;
++        let mut words = generated.encode_seeded()?;
++        let restored = Switcher::decode_seeded(n, p0, p1, p.clone(), &words)?;
++        assert_eq!(restored.encode_seeded()?, words);
++
++        let split = RnsRlwe { limbs: [p0, p1].into_iter().map(|q| {
++            let c0 = (0..n).map(|_| prng.uniform_below(q)).collect();
++            let c1 = (0..n).map(|_| prng.uniform_below(q)).collect();
++            Rlwe { c0, c1 }
++        }).collect() };
++        let table = crate::pbs::test_vector(p.tv_len(), p.q_br, |_| generated.lut_value(1.0 / 8.0));
++        let a = generated.apply(&split, &[0, 3], &table, 0);
++        let b = restored.apply(&split, &[0, 3], &table, 0);
++        for (lhs, rhs) in a.limbs.iter().zip(&b.limbs) {
++            assert_eq!(lhs.c0, rhs.c0);
++            assert_eq!(lhs.c1, rhs.c1);
++        }
++
++        let truncated = &words[..words.len() - 1];
++        assert!(Switcher::decode_seeded(n, p0, p1, p.clone(), truncated).is_err());
++        words[0] = 0;
++        assert!(Switcher::decode_seeded(n, p0, p1, p.clone(), &words).is_err());
++        words[0] = VERSION;
++        words[1 + 5 * 8] = u32::MAX;
++        assert!(Switcher::decode_seeded(n, p0, p1, p, &words).is_err());
++        Ok(())
++    }
++}
+diff --git a/crates/pc-tfhe/src/lwe.rs b/crates/pc-tfhe/src/lwe.rs
+index 07e81f1..4b19bd9 100644
+--- a/crates/pc-tfhe/src/lwe.rs
++++ b/crates/pc-tfhe/src/lwe.rs
+@@ -75,6 +75,10 @@ pub struct LweKsk {
+ }
+
+ impl LweKsk {
++    pub(crate) fn from_seeded_body(gadget: Gadget, n_in: usize, n_out: usize, b: Vec<u64>, seed: MaskSeed) -> Self {
++        Self { gadget, n_in, n_out, b, mask: KsMask::Seeded(seed), cache: OnceLock::new() }
++    }
++
+     /// The stored form: every row's mask drawn from `prng` (row by row, then its error).
+     pub fn generate(s_in: &[i64], s_out: &[i64], gadget: Gadget, dg: &DiscreteGaussian, prng: &mut Prng) -> LweKsk {
+         let q = gadget.q;
+diff --git a/crates/pc-tfhe/src/pbs.rs b/crates/pc-tfhe/src/pbs.rs
+index 1370c09..593e79d 100644
+--- a/crates/pc-tfhe/src/pbs.rs
++++ b/crates/pc-tfhe/src/pbs.rs
+@@ -135,6 +135,14 @@ pub struct Ggsw {
+ }
+
+ impl Ggsw {
++    pub(crate) fn seeded_body(&self) -> &[Vec<[Vec<u64>; 2]>] {
++        &self.c0
++    }
++
++    pub(crate) fn from_seeded_body(c0: Vec<Vec<[Vec<u64>; 2]>>, seed: MaskSeed, lane: u32, q: [u64; 2]) -> Self {
++        Self { c0, mask: RowMask::Seeded { seed, lane, q }, cache: OnceLock::new() }
++    }
++
+     /// The stored form: c1 uniform per prime from `prng` (coefficient form), Z = (e - c1 s, c1), mu g_t added to
+     /// part c at coefficient 0.
+     pub fn encrypt(mu: i64, s: &[i64], gadget: &Gadget, rns: &Rns, dg: &DiscreteGaussian, prng: &mut Prng) -> Ggsw {
+diff --git a/crates/pc-tfhe/src/switch.rs b/crates/pc-tfhe/src/switch.rs
+index d7d583a..e256194 100644
+--- a/crates/pc-tfhe/src/switch.rs
++++ b/crates/pc-tfhe/src/switch.rs
+@@ -480,6 +480,9 @@ pub struct Switcher {
+     pub pack: Option<crate::pack::PackingKey>,
+ }
+
++#[path = "bundle.rs"]
++mod bundle;
++
+ impl Switcher {
+     pub fn generate(params: Params, s: &[i64], p0: u64, p1: u64, prng: &mut Prng) -> Result<Switcher> {
+         Ok(Self::generate_keep(params, s, p0, p1, prng)?.0)

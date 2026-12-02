@@ -584,3 +584,11 @@ STEPS_T=16 CUDA_VISIBLE_DEVICES=0 python "$check" --tokens 6 --device 0 --argmax
 CUDA_VISIBLE_DEVICES=0 python -m perseus.examples.gpt2.tfhe_head --mode argmax \
   --plan bootstrap_placements/gpt2_tfhe_argmax_ship_hyb512 --logits "$logits" --n 32
 ```
+
+## Run the hybrid selector with evaluation keys only
+
+The client now generates the seeded TFHE switching keys and places them in the existing evaluation bundle. The GPU runtime imports them and checks that the bundle matches the requested ring, modulus chain, plan, and key shape. The optional entry covers the default seeded parameters. Existing CKKS-only manifests still leave out the TFHE entry. The CPU test opened a 134,086,820-byte TFHE payload at the production ring degree. A smaller host test reproduced the original switch's ciphertext words after importing the same evaluation keys. [Runtime patch](perseus-tfhe-enrollment.patch)
+
+On one RTX PRO 6000, an unprivileged evaluator imported a fresh client-generated bundle. It used 39 TFHE calls to select three tokens from synthetic public logits. The client decrypted valid one-hots for all three expected token IDs. The evaluator's attempt to decrypt a reply raised a missing-secret error. The full standalone selector bundle occupied 7.88 GB. This check covers the selector and its key boundary on one host. Full generation requires binding the selector to the transformer's packed vocabulary output and returning its encrypted selection to block zero. [Split-process measurements](perseus-tfhe-enrollment.json)
+
+Apply the patch to Perseus at the pinned revision and rebuild the CUDA extension. Run the [split probe](verify-tfhe-enrollment.py) with `evaluator EXCHANGE PLAN` under an unprivileged user and `client EXCHANGE PLAN` as the key holder. Use a fresh shared exchange directory for each run. Give both processes access to the exchange and the `gpt2_tfhe_argmax_ship_hyb512` plan. The exchange carries the evaluator manifest, the evaluation bundle, ciphertexts, and the result report. The client holds its test decryption key in memory.

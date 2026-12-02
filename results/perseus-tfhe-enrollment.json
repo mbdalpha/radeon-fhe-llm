@@ -1,0 +1,48 @@
+{
+  "probe": {
+    "evaluator_has_secret": false,
+    "evaluator_uid": 65534,
+    "tfhe_calls": 39,
+    "reply_frames": 2,
+    "evaluator_decryption_rejected": true,
+    "selector_seconds": [
+      0.7443636588286608,
+      0.7218375559896231,
+      0.721721176058054
+    ],
+    "client_selected": [
+      7,
+      35433,
+      50120
+    ],
+    "expected": [
+      7,
+      35433,
+      50120
+    ],
+    "key_bundle_bytes": 7882147279,
+    "valid_one_hots": 3
+  },
+  "patch_sha256": "e341233272c7a0af9862c0b63a6740bee1c232a136792d72e0379419fa09a887",
+  "probe_sha256": "e20a3d8cbe0b84f4a841d2994bfbf467460b8cfb250f1dc4f8da52c8adf911e4",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07",
+  "cuda_compiler": "Cuda compilation tools, release 13.2, V13.2.86",
+  "original_manifest": {
+    "chain": "n32",
+    "rotation_and_switching_keys": 90,
+    "requested_tfhe": true
+  },
+  "upstream_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "source_plan": "gpt2_tfhe_argmax_ship_hyb512",
+  "cpu_evaluation_payload_bytes": 134086820,
+  "scope": "Standalone GPT-2 hybrid selector with synthetic public logits and fresh client keys. Separate operating-system users on one GPU host.",
+  "verification": {
+    "seeded_switch_replay_bit_exact": true,
+    "legacy_client_manifest_omits_tfhe_when_disabled": true,
+    "cpu_bundle_reopened_at_production_ring_degree": true,
+    "python_client_binding_check_passed": true,
+    "gpu_native_build_exit": 0,
+    "split_selector_exit": 0
+  },
+  "built_patch_sha256": "cc938c7ebf6e07b24b910bdf03b5b2cb0855f22f080afb89707d21d3ed2edebc"
+}
