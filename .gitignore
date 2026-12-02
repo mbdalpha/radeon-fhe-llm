@@ -39,5 +39,6 @@
 !/pretrained/fetch.sh
 !/pretrained/finetune.py
 !/pretrained/fit_variance_normalization.py
+!/pretrained/generate_text.py
 !/pretrained/latent_probe.py
 !/pretrained/probe_chat.py

@@ -79,14 +79,23 @@ The client checks the decrypted hidden vector and uses the head to predict one t
 
 ## Generate from encrypted prompt embeddings
 
-Use the 24 weights-only blocks and client head from the previous section. Pass the prompt as a JSON array of checkpoint token IDs. The client embeds the prompt, decrypts each reply, and selects the next token. It sends a new encrypted embedding to the same evaluator, which retains the encrypted recurrent state between requests.
+Use the 24 weights-only blocks and client head from the previous section. Use public prompts with the current parameters. Send UTF-8 text to the local client on standard input. The client tokenizes the prompt and writes the generated text to standard output as replies arrive.
+
+```bash
+printf '%s' 'The' | .venv/bin/python pretrained/generate_text.py \
+  --head pretrained/work/full/client-head.bin --model-dir pretrained/work/full-model --tokens 2
+```
+
+Use `--block-log-n 16` for the larger ring profile. To use a separate evaluator, replace `--model-dir` with `--evaluator-launcher ./remote-evaluator` and match the evaluator's profile.
+
+To inspect token IDs and logit margins, pass a JSON array of checkpoint token IDs to the Go client. The client embeds the prompt, decrypts each reply, and selects the next token. It sends a new encrypted embedding to the same evaluator, which retains the encrypted recurrent state between requests.
 
 ```bash
 printf '%s\n' '[510]' | ckks/radeon-ckks "${blocks[@]}" \
   -head pretrained/work/full/client-head.bin -generate 2
 ```
 
-The client writes one JSON record per generated token. The evaluator writes progress to standard error. Use public prompt tokens with the current parameters.
+The Go client writes one JSON record per generated token. The evaluator writes progress to standard error.
 
 ## Run the evaluator on another machine
 
