@@ -143,6 +143,20 @@ The same refresh comparison ran with a separate OpenCL process submitting and ve
 
 All 18 refreshes, including warm-ups, agreed residue by residue. The largest decrypted error was 1.22 × 10⁻⁶. The two-worker Radeon path finished faster than the CPU in four of five timed rounds, with a 7.6% lower median. Its measured transfer, kernel, and readback times ranged from 0.341 to 0.349 seconds per refresh. The timings cover one encrypted activation and one set of keys. Full-model generation still uses CPU refreshes.
 
+### Retain refresh keys in Radeon memory
+
+The evaluator cached 36 key buffers across three OpenCL buffer shapes. They occupied 2.78 GiB on the RX 5700 XT. All 180 timed key-switch products hit the cache. The streamed path uploaded 2,850 MiB of keys per timed refresh, and the resident path uploaded zero after warm-up.
+
+The CPU, streamed, and resident paths evaluated the same encrypted activation within each of six rounds. Each round used a different trained activation. The first round warmed each path. All 18 outputs matched residue by residue, with a maximum decrypted error of 1.34 × 10⁻⁶.
+
+| Refresh path | Median over five timed rounds | Range |
+|---|---:|---:|
+| CPU | 16.045 s | 15.037–18.610 s |
+| Radeon with streamed keys | 20.825 s | 13.291–23.153 s |
+| Radeon with resident keys | 21.256 s | 12.416–22.210 s |
+
+Runtime power was uncontrolled. Transfer, kernel, and readback time for the resident path ranged from 0.376 to 8.33 seconds per refresh. The spread exceeded the median difference between the Radeon paths. The benchmark establishes the reduction in uploads. The effect on refresh latency with the Radeon awake remains open.
+
 ### Saving a refresh in channel normalization
 
 A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.
