@@ -737,6 +737,15 @@ Apply the [shared normalization patch](ssm-parallel-branches.patch) after the fu
 
 #### Run the full adapted checkpoint
 
+The RX 5700 XT evaluated all 24 blocks for each of two encrypted replies. Both replies matched the adapted plaintext reference and the earlier sequential checkpoint's token IDs 806 and 369. The evaluator logged shared normalization once in each of the eight adapted blocks per reply. It counted 39 refreshes per reply, 2,808 Radeon key-switch products, and 3,072 packed OpenCL groups across the session. The initial seeded request contained 4,630,078,357 bytes. [Full adapted measurements](tuned-radeon-shared-normalization.json)
+
+| Reply | Sequential branches | Eight shared normalizations | Wall time reduction |
+|---|---:|---:|---:|
+| First, including setup | 22 min 30 s | 19 min 42 s | 12.4% |
+| Second, timed from the first reply | 20 min 31 s | 18 min 44 s | 8.7% |
+
+Each layout ran once on the same RX 5700 XT and public prompt. Both exports used the same base checkpoint. The adapted export changed the projections and normalization schedule in blocks 16 through 23. Refresh time in the second reply was 10 min 32 s. The device reported active in all 1,014 power samples after the keep-awake helper handoff. The launch shell reported an EOF error after the client and evaluator exited and the benchmark wrote its verified report. The standalone verifier checked both tokens, all block records, and the device operation counts from the saved logs. [Sequential packed measurements](tuned-radeon-packed-channel.json)
+
 Run the export from the previous section with `--first-block 0 --last-block 23`. Write it to a new directory and set `adapted` to that directory's absolute path. The export writes `generation-oracle.json` from an independent plaintext computation with the original projections and fitted maps.
 
 ```bash
