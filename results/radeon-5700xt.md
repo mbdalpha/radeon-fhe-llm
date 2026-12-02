@@ -735,6 +735,35 @@ python pretrained/fit_variance_normalization.py --fixtures "$run/export/referenc
 
 Apply the [shared normalization patch](ssm-parallel-branches.patch) after the full packed patch stack. Use the three-block session command above with `RADEON_SEEDED_SESSION=packed`, the fit file from the export, and blocks 15 through 17 as the reference and weights-only models. The `RCW2` weights contain the folded projections and select the shared normalization circuit. The leading `RCW1` block uses sequential branches.
 
+#### Run the full adapted checkpoint
+
+Run the export from the previous section with `--first-block 0 --last-block 23`. Write it to a new directory and set `adapted` to that directory's absolute path. The export writes `generation-oracle.json` from an independent plaintext computation with the original projections and fitted maps.
+
+```bash
+python pretrained/fit_variance_normalization.py --fixtures "$adapted/reference" > "$adapted/fits.json"
+```
+
+Apply the [shared normalization patch](ssm-parallel-branches.patch) after the full packed patch stack and rebuild `ckks/radeon-ckks`. Start the [long Radeon heartbeat](#reproduce-full-tuned-generation-with-radeon-key-switching). Use the same OpenCL loader for both processes.
+
+```bash
+set -euo pipefail
+blocks=(-model "$adapted/model/pbd430a-block.bin")
+for i in $(seq -w 1 23); do blocks+=(-model "$adapted/model/pbd430a-block-$i.bin"); done
+
+jq -c '.prompt_token_ids' "$adapted/generation-oracle.json" | \
+	env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+	RADEON_SEEDED_SESSION=packed RADEON_GPU_REFRESH=1 RADEON_COMPACT_TIME_BRANCH=1 \
+	RADEON_VARIANCE_BIAS_FITS="$adapted/fits.json" \
+	ckks/radeon-ckks -block-log-n 16 -head "$adapted/reference/client-head.bin" \
+	-generate 2 "${blocks[@]}" \
+	> adapted-tokens.jsonl 2> adapted-evaluator.log
+
+python "$patches/verify-full-radeon.py" --exact-time --packed-channel \
+	--parallel-plan "$adapted/generation-oracle.json" adapted-tokens.jsonl adapted-evaluator.log
+```
+
+Measure the first wall interval from client launch through receipt of the first token. Measure the second from receipt of the first token through receipt of the second. The first interval includes setup and seeded key transfer over the local pipe.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
