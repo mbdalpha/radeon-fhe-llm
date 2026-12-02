@@ -117,3 +117,6 @@
 !/results/perseus-heat-position-profile.patch
 !/results/perseus-heat-parallel-screen.json
 !/transformer/screen_parallel_heat.py
+!/transformer/export_parallel_heat.py
+!/results/perseus-heat-parallel.patch
+!/results/perseus-heat-parallel-device.json

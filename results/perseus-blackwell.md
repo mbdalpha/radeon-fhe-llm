@@ -667,3 +667,17 @@ The serial model's perplexity was 64.50. It was 65.38 with the final block paral
 python transformer/screen_parallel_heat.py --base "$base" \
   --checkpoint runs/frozen-heat/all.pt --data "$data" --out parallel-screen.json
 ```
+
+### Export the final parallel block
+
+Apply the [parallel block patch](perseus-heat-parallel.patch) after the folded normalization and lane mask patches. The exporter changes the final block's MLP input projection and records the parallel layer in the configuration. The packed NumPy reference and PyTorch agreed on all eight generated token IDs in two public prompts. The largest logit difference was 4.98 × 10⁻⁵.
+
+```bash
+PYTHONPATH="$perseus/python" python transformer/export_parallel_heat.py \
+  --base "$base" --checkpoint runs/frozen-heat/all.pt --train-data "$data/train.parquet" \
+  --weights "$weights" --configs "$cfg" --out "$decode/parallel"
+```
+
+Capture with the candidate weights and configuration using the hybrid selector recipe above. Copy only blocks 11 and 12 into the graph directory you pass to the block planner. Set `BLOCKS_ENTRY_LEVEL=24` and `BLOCKS_ENTRY_DEG=1` from the measured serial block 10 exit. Copy the new placements for blocks 11 and 12 into a copy of the full serial plan. Regenerate block 13 there with the `argmax` planner stage. Keep the existing feedback programs.
+
+The strict compiler reported five CKKS refreshes for block 11 in each circuit. The tail and selection programs also had equal counts. On one RTX PRO 6000, both models returned 24 correct encrypted token selections across five timed requests and one synchronized diagnostic. The client held the secret key. The follow-up token medians were 1.668 seconds for serial and 1.670 seconds for parallel. The ranges overlapped. Both models used the host position cache. [Measurements](perseus-heat-parallel-device.json)

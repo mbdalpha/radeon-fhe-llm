@@ -1,0 +1,128 @@
+diff --git a/python/perseus/examples/gpt2/block.py b/python/perseus/examples/gpt2/block.py
+index 85780f5..139796c 100644
+--- a/python/perseus/examples/gpt2/block.py
++++ b/python/perseus/examples/gpt2/block.py
+@@ -18,7 +18,7 @@ def folded_norm_input(rt, x):
+                         lambda: active_token_mask(d.N, d.dim, d.t, 0.5))
+
+
+-def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=None):
++def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=None, *, parallel_mlp=False):
+     """``w``: BlockWeights (q,k,v,out,up,down EncodedLinear; shift1/shift2 or the unfolded
+     gamma/beta); ``cfgs``: (ln_1, ln_2, softmax, gelu) configs; ``pos``: token position;
+     ``last``: the model's final block (its exit feeds the tail, not another block). ``cross``: (weights with .q .out
+@@ -26,6 +26,8 @@ def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=No
+     (ln_x folded -> impl.cross_attention.cross_mha -> residual) between the self-attention and the MLP."""
+     ops = rt.ops
+     ln1, ln2, sm, ge = cfgs
++    if parallel_mlp and (ln1.method != "identity" or ln2.method != "identity" or cross is not None):
++        raise ValueError("parallel MLP requires folded normalizations and no cross-attention")
+     skip = x
+     with rt.step("ln_1"):
+         if ln1.method == "identity":
+@@ -34,6 +36,7 @@ def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=No
+             n = norm(rt, x, ln1, pos)
+             x = ln_shift(rt, n, w.shift1, w.tag + "ln_1") if w.shift1 is not None else \
+                 ln_affine(rt, n, w.gamma1, w.beta1, w.tag + "ln_1")
++    branch_input = ops.copy(x) if parallel_mlp else None
+     x = mha(rt, x, w, kv, sm)
+     x = ops.add(x, skip)
+     skip = x
+@@ -45,7 +48,9 @@ def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=No
+             x = ops.add(cross_mha(rt, x, xw, xkv, xsm), skip)
+         skip = x
+     with rt.step("ln_2"):
+-        if ln2.method == "identity":
++        if parallel_mlp:
++            x = branch_input
++        elif ln2.method == "identity":
+             x = folded_norm_input(rt, x)
+         else:
+             n = norm(rt, x, ln2, pos)
+diff --git a/python/perseus/examples/gpt2/model.py b/python/perseus/examples/gpt2/model.py
+index 2c29e78..bd775a7 100644
+--- a/python/perseus/examples/gpt2/model.py
++++ b/python/perseus/examples/gpt2/model.py
+@@ -181,7 +181,8 @@ class Gpt2Model(ImplModel):
+                 with self.rt.step(f"blk{b}"):
+                     x = transformer_block(self.rt, x, self.block_weights(b), self.kv[b],
+                                           self.cfgs.block(b), pos, last=(b == self.n_layers - 1),
+-                                          cross=self.block_cross(b))
++                                          cross=self.block_cross(b),
++                                          parallel_mlp=b in self.cfgs.parallel_mlp_layers)
+                 self.exit_stage(b, cap)
+                 return x
+             return compute
+diff --git a/python/perseus/examples/gpt2/run_generate.py b/python/perseus/examples/gpt2/run_generate.py
+index 281f748..11f06b2 100644
+--- a/python/perseus/examples/gpt2/run_generate.py
++++ b/python/perseus/examples/gpt2/run_generate.py
+@@ -120,7 +120,7 @@ class GenerateRun(PlannedRun):
+         return self.reg[n + 2]["out"][0][1]
+
+
+-def greedy_reference(store, ids, n_tokens):
++def greedy_reference(store, ids, n_tokens, *, parallel_mlp_layers=(), capture_logits=None):
+     """Greedy decoding of the plaintext GPT-2 (float64 numpy, exact GELU / softmax / LayerNorm) from `ids`."""
+     from .weights import LNF, WPE, WTE, block_names
+     t = store.tensor
+@@ -145,6 +145,7 @@ def greedy_reference(store, ids, n_tokens):
+         x = wte[ids] + wpe[:T]
+         for b in range(n_layers):
+             nm = block_names(b)
++            residual = x
+             h = block_norm(x, nm["ln1_w"], nm["ln1_b"])
+             q, k, v = np.split(h @ t(nm["qkv_w"]).T + t(nm["qkv_b"]), 3, axis=-1)
+             q, k, v = (a.reshape(T, H, -1).transpose(1, 0, 2) for a in (q, k, v))
+@@ -153,9 +154,14 @@ def greedy_reference(store, ids, n_tokens):
+             p /= p.sum(-1, keepdims=True)
+             y = (p @ v).transpose(1, 0, 2).reshape(T, -1)
+             x = x + y @ t(nm["out_w"]).T + t(nm["out_b"])
+-            h = block_norm(x, nm["ln2_w"], nm["ln2_b"])
++            h = residual if b in parallel_mlp_layers else block_norm(x, nm["ln2_w"], nm["ln2_b"])
+             x = x + gelu(h @ t(nm["up_w"]).T + t(nm["up_b"])) @ t(nm["down_w"]).T + t(nm["down_b"])
+-        logits = ln(x[-1], t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
++        if capture_logits is None:
++            logits = ln(x[-1], t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
++        else:
++            all_logits = ln(x, t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
++            capture_logits(all_logits)
++            logits = all_logits[-1]
+         out.append(int(np.argmax(logits)))
+         ids.append(out[-1])
+     return out
+@@ -243,7 +249,7 @@ def main(argv=None):
+     os.environ["MULTI_T"] = str(a.prompt + a.tokens)
+     rows = oracle_io.read_teacher_forced_inputs(oracle_io.RunConfig.from_env())[:a.prompt + a.tokens]
+     ids = prompt_ids(store, rows[:a.prompt])
+-    ref = greedy_reference(store, ids, a.tokens) if smp is None else [-1] * a.tokens
++    ref = greedy_reference(store, ids, a.tokens, parallel_mlp_layers=cfgs.parallel_mlp_layers) if smp is None else [-1] * a.tokens
+     print(f"[generate] prompt ids {ids}; plaintext greedy {ref}", flush=True)
+
+     cfg = pcfg.plan_runtime(a.plan, chain, base=pcfg.preset("n32_gpt2_decode"))
+diff --git a/python/perseus/impl/config.py b/python/perseus/impl/config.py
+index e584149..fb0a1b4 100644
+--- a/python/perseus/impl/config.py
++++ b/python/perseus/impl/config.py
+@@ -238,6 +238,7 @@ class Configs:
+     # ln_f folded into the LM head (its gain into the weights, its bias as the normalised input's shift): one product
+     # fewer at the end of the tail, so the logits leave it a level earlier (examples/gpt2 weights.lm_head_matrix)
+     lnf_fold: int = 0
++    parallel_mlp_layers: tuple[int, ...] = ()
+
+     def block(self, b: int):
+         base = f"transformer.h.{b}"
+@@ -368,9 +369,12 @@ def load_configs(path: str) -> Configs:
+     m = j.get("model", {})
+     model = ModelCfg(int(m.get("n_layers", 0)), int(m.get("n_embd", 0)),
+                      int(m.get("n_head", 0)), int(m.get("n_inner", 0)))
++    parallel = tuple(j.get("parallel_mlp_layers", ()))
++    if any(type(layer) is not int or not 0 <= layer < model.n_layers for layer in parallel):
++        raise ValueError("parallel_mlp_layers must contain GPT-2 block indices")
+     return Configs(model=model,
+                    norm={k: parse_norm(v) for k, v in j.get("norm", {}).items()},
+                    softmax={k: parse_softmax(v) for k, v in j.get("softmax", {}).items()},
+                    gelu={k: parse_gelu(v) for k, v in j.get("softgelu", {}).items()},
+                    cutmax=parse_cutmax(j["cutmax"]) if "cutmax" in j else None,
+-                   lnf_fold=int(j.get("lnf_fold", 0)))
++                   lnf_fold=int(j.get("lnf_fold", 0)), parallel_mlp_layers=parallel)
