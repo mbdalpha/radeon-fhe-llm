@@ -127,3 +127,4 @@
 !/results/verify-encrypted-reply-stream.py
 !/results/perseus-heat-selector-precision.json
 !/results/screen-perseus-selector-precision.py
+!/results/radeon-shared-rotation-block.json

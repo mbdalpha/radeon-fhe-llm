@@ -1,0 +1,52 @@
+{
+  "bootstrap_degree": 65536,
+  "bootstrap_key_bytes": 4745936469,
+  "bootstrap_log_qp": 1367.0003460852547,
+  "channel_hidden_width": 4096,
+  "channel_pair_rotation_uploads_per_step": 1,
+  "ckks_output_level": 1,
+  "errors": {
+    "channel_norm": {
+      "max_absolute": 0.00075441561844658,
+      "relative_rms": 0.0003039403216695859
+    },
+    "output": {
+      "max_absolute": 0.000023876270545050704,
+      "relative_rms": 0.0005533435944114723
+    },
+    "scan": {
+      "max_absolute": 7.406040459286695e-8,
+      "relative_rms": 0.0000014772840936375982
+    },
+    "time_norm": {
+      "max_absolute": 0.00000130751601296053,
+      "relative_rms": 0.0000024117395205070753
+    },
+    "time_residual": {
+      "max_absolute": 0.00006205617883842107,
+      "relative_rms": 0.0003413094502517038
+    }
+  },
+  "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+  "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+  "projection_applications_per_step": 10,
+  "refresh_count_per_step": [
+    3,
+    3
+  ],
+  "refresh_seconds_per_step": [
+    47.272024715,
+    47.528043259
+  ],
+  "residual_degree": 65536,
+  "residual_key_bytes": 3271618982,
+  "residual_log_default_scale": 35,
+  "setup_keys_seconds": 35.474587265,
+  "step_seconds": [
+    91.144986869,
+    92.100868948
+  ],
+  "steps": 2,
+  "values_checked_per_site": 2048,
+  "weight_encoding_seconds": 10.64526676
+}

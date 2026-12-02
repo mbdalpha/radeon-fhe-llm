@@ -78,7 +78,15 @@ The benchmark ran five interleaved pairs in fresh processes on the Radeon. Each 
 
 The largest absolute errors were 3.53 × 10⁻⁶ and 3.51 × 10⁻⁶, respectively. Timing varied more than the median difference, so the cold speed comparison is inconclusive.
 
-The follow-up alternated the two circuits in one process with the same ciphertext, keys, and OpenCL context. Across five pairs after warm-up, the median fell from 55.56 s to 44.17 s. The ranges were 51.06–60.76 s and 42.41–51.91 s. The change was faster in every pair, with paired savings of 7.17–13.15 s. All 10,240 timed output checks passed within 3.52 × 10⁻⁶ maximum absolute error. This measures the channel mix of one trained block. A full-block check is pending.
+The follow-up alternated the two circuits in one process with the same ciphertext, keys, and OpenCL context. Across five pairs after warm-up, the median fell from 55.56 s to 44.17 s. The ranges were 51.06–60.76 s and 42.41–51.91 s. The change was faster in every pair, with paired savings of 7.17–13.15 s. All 10,240 timed output checks passed within 3.52 × 10⁻⁶ maximum absolute error. This measures the channel mix of one trained block.
+
+The shared rotations also passed a complete trained-block check at ring degree 65,536. The Radeon ran two consecutive encrypted positions in one sequence. The client checked all 10,240 values at the two normalization sites, recurrent scan, time-mix residual, and block output. The largest absolute error was 2.39 × 10⁻⁵ at the final output and 7.41 × 10⁻⁸ in the recurrent scan. The complete block used three CPU refreshes per position. [Full-block measurements](radeon-shared-rotation-block.json)
+
+```bash
+RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin -count 2 \
+  -block-log-n 16 -gpu 'RX 5700 XT' -report shared-rotation-block.json
+```
 
 ## Compact encoding of weight diagonals
 

@@ -73,7 +73,8 @@ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error
 	if err != nil {
 		return nil, err
 	}
-	var sum *rlwe.Ciphertext
+	outputProjection := b.channelTiles[0].output
+	groups := make([]*rlwe.Ciphertext, len(outputProjection.diagonals))
 	for i, tile := range b.channelTiles {
 		var stats projectionStats
 		kr, err := tile.pair.applyUploaded(uploaded, b.eval, &stats, false)
@@ -131,15 +132,37 @@ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error
 		if err != nil {
 			return nil, err
 		}
-		output, _, err := tile.output.apply(product, b.eval, b.outputGPU, false)
+		rotations, stats, err := tile.output.upload(product, b.eval, b.outputGPU)
 		if err != nil {
 			return nil, fmt.Errorf("W_v tile %d: %w", i, err)
 		}
-		if sum == nil {
-			sum = output
-		} else if err := b.eval.Add(sum, output, sum); err != nil {
+		err = tile.output.forEachGroup(rotations, &stats, false, func(j int, part *rlwe.Ciphertext) error {
+			if groups[j] == nil {
+				groups[j] = part.CopyNew()
+				return nil
+			}
+			if !groups[j].Scale.Equal(part.Scale) {
+				return fmt.Errorf("W_v group %d scale differs between tiles", j)
+			}
+			return b.eval.Add(groups[j], part, groups[j])
+		})
+		if err != nil {
+			return nil, fmt.Errorf("W_v tile %d: %w", i, err)
+		}
+	}
+	// Each giant rotation has the same offset for all four tiles.
+	// Rotate their sum once, then rescale the completed output.
+	sum := groups[0]
+	var stats projectionStats
+	for i := 1; i < len(groups); i++ {
+		var err error
+		sum, err = outputProjection.addGroup(b.eval, sum, groups[i], i, &stats)
+		if err != nil {
 			return nil, err
 		}
+	}
+	if err := b.eval.Rescale(sum, sum); err != nil {
+		return nil, err
 	}
 	return sum, nil
 }
@@ -334,12 +357,15 @@ func exerciseBlocks(fixtures []blockFixture, profile blockProfile, device, repor
 	client := rlwe.NewDecryptor(params, secret)
 	if channelOnly {
 		var worst valueError
+		channelSeconds := make([]float64, count)
 		for i, sample := range f.samples[:count] {
 			in, err := encryptBlockInput(params, encoder, encryptor, sample.channelNorm)
 			if err != nil {
 				return err
 			}
+			start := time.Now()
 			out, err := b.channelMix(in)
+			channelSeconds[i] = time.Since(start).Seconds()
 			if err != nil {
 				return fmt.Errorf("channel-mix sample %d: %w", i, err)
 			}
@@ -357,7 +383,8 @@ func exerciseBlocks(fixtures []blockFixture, profile blockProfile, device, repor
 		}
 		payload := map[string]any{"fixture_sha256": f.digest, "gpu": b.pairGPU.name,
 			"samples": count, "values_checked": count * f.width, "error": worst, "channel_hidden_width": f.hidden,
-			"paired_projection_tiles": len(b.channelTiles), "channel_pair_rotation_uploads_per_step": 1}
+			"paired_projection_tiles": len(b.channelTiles), "channel_pair_rotation_uploads_per_step": 1,
+			"channel_wall_seconds": channelSeconds}
 		if ntt != nil {
 			payload["device_ntt"] = ntt.statistics()
 		}

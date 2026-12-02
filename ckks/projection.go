@@ -208,9 +208,25 @@ func (p *projection) apply(input *rlwe.Ciphertext, eval *ckks.Evaluator, gpu *gp
 }
 
 func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evaluator, stats *projectionStats, check bool) (*rlwe.Ciphertext, error) {
+	var sum *rlwe.Ciphertext
+	err := p.forEachGroup(uploaded, stats, check, func(i int, group *rlwe.Ciphertext) error {
+		var err error
+		sum, err = p.addGroup(eval, sum, group, i, stats)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := eval.Rescale(sum, sum); err != nil {
+		return nil, err
+	}
+	return sum, nil
+}
+
+func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionStats, check bool, visit func(int, *rlwe.Ciphertext) error) error {
 	s := uploaded.shape
 	if p.slots != s.slots || p.stride != s.stride || p.baby != s.baby || p.level != s.level || !p.params.Equal(&s.params) {
-		return nil, fmt.Errorf("projection shape differs from uploaded rotations")
+		return fmt.Errorf("projection shape differs from uploaded rotations")
 	}
 	degree := p.params.N()
 	poly := len(uploaded.moduli) * degree
@@ -218,16 +234,15 @@ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evalua
 	group := ckks.NewCiphertext(p.params, 1, p.level)
 	*group.MetaData = *uploaded.ciphertext.MetaData
 	group.Scale = uploaded.ciphertext.Scale.Mul(p.params.DefaultScale())
-	var sum *rlwe.Ciphertext
 	for i, diagonal := range p.diagonals {
 		started := time.Now()
 		if err := uploaded.gpu.group(diagonal, buf); err != nil {
-			return nil, err
+			return err
 		}
 		stats.GroupSeconds = append(stats.GroupSeconds, time.Since(started).Seconds())
 		if check {
 			if err := coefficientReference(uploaded.rotations, diagonal, uploaded.moduli, uploaded.inverses, buf, p.baby, degree, 2*p.slots); err != nil {
-				return nil, fmt.Errorf("group %d: %w", i, err)
+				return fmt.Errorf("group %d: %w", i, err)
 			}
 			stats.Coefficients += len(buf)
 		}
@@ -236,22 +251,22 @@ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evalua
 				copy(coeffs, buf[component*poly+limb*degree:])
 			}
 		}
-		if sum == nil {
-			sum = group.CopyNew()
-			continue
-		}
-		started = time.Now()
-		shifted, err := eval.RotateNew(group, i*p.baby*p.stride)
-		stats.RotationSeconds += time.Since(started).Seconds()
-		if err != nil {
-			return nil, err
-		}
-		if err := eval.Add(sum, shifted, sum); err != nil {
-			return nil, err
+		if err := visit(i, group); err != nil {
+			return err
 		}
 	}
-	if err := eval.Rescale(sum, sum); err != nil {
+	return nil
+}
+
+func (p *projection) addGroup(eval *ckks.Evaluator, sum, group *rlwe.Ciphertext, index int, stats *projectionStats) (*rlwe.Ciphertext, error) {
+	if sum == nil {
+		return group.CopyNew(), nil
+	}
+	started := time.Now()
+	shifted, err := eval.RotateNew(group, index*p.baby*p.stride)
+	stats.RotationSeconds += time.Since(started).Seconds()
+	if err != nil {
 		return nil, err
 	}
-	return sum, nil
+	return sum, eval.Add(sum, shifted, sum)
 }
