@@ -656,3 +656,14 @@ The host cache added 6.30 seconds to setup. The GPU cache left 3.27 GB less free
 The evaluator CLI with `--cache-positions` also returned all four expected tokens for the three-token public development prompt. It completed the request in 10.67 seconds after setup and exited cleanly.
 
 To reproduce the timings, apply the [benchmark patch](perseus-heat-position-profile.patch) to the driver in a separate checkout. Start a fresh evaluator and client session per mode. Give the evaluator `--position-cache none`, `--position-cache host`, or `--position-cache device`. Use the same public fixture and send `--repeats 5` to the client. The client runs a sixth request with stage synchronization for the diagnostic.
+
+### Fit a parallel attention and MLP block
+
+The plaintext screen fits an affine map from each block's input to the input its MLP would receive after serial attention. The parallel version folds that map into the MLP input projection and feeds the same residual input to attention and the MLP. It uses 32 public WikiText-2 training windows for the fit and 2,048 disjoint validation tokens for scoring.
+
+The serial model's perplexity was 64.50. It was 65.38 with the final block parallel and calibrated, 67.47 with the final three, and 236.06 with all 12. The final block retained 92.58% of the serial model's top-1 choices on that slice. The result measures plaintext quality. An encrypted run still needs a new placement plan and a measured refresh count. [Screen results](perseus-heat-parallel-screen.json)
+
+```bash
+python transformer/screen_parallel_heat.py --base "$base" \
+  --checkpoint runs/frozen-heat/all.pt --data "$data" --out parallel-screen.json
+```

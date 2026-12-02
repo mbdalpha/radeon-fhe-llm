@@ -1,0 +1,67 @@
+{
+  "model": "12-layer folded HEAT GPT-2 small",
+  "scope": "Plaintext CPU quality only.",
+  "training_windows": 32,
+  "validation_window_indices": [
+    32,
+    63
+  ],
+  "context": 64,
+  "seed": 877,
+  "input_sha256": {
+    "checkpoint": "ea49638529a053a160b877961bbd73dfed1a4f74f4811b400fdd6a7f54f49a8f",
+    "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+    "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+    "screen": "25044c4c23fce7e55c789e15c542f13d45057fdf267b86d983740f43425abd37"
+  },
+  "metrics": {
+    "serial": {
+      "tokens": 2048,
+      "nll": 4.166739046573639,
+      "perplexity": 64.50476174454876,
+      "top1": 0.32666015625
+    },
+    "1-parallel-direct": {
+      "tokens": 2048,
+      "nll": 4.259404897689819,
+      "perplexity": 70.7678568056153,
+      "top1": 0.31689453125,
+      "serial_top1_agreement": 0.81591796875
+    },
+    "1-parallel-affine": {
+      "tokens": 2048,
+      "nll": 4.180266857147217,
+      "perplexity": 65.3832988867717,
+      "top1": 0.3203125,
+      "serial_top1_agreement": 0.92578125
+    },
+    "3-parallel-direct": {
+      "tokens": 2048,
+      "nll": 4.324876815080643,
+      "perplexity": 75.5562049014306,
+      "top1": 0.31787109375,
+      "serial_top1_agreement": 0.771484375
+    },
+    "3-parallel-affine": {
+      "tokens": 2048,
+      "nll": 4.211702615022659,
+      "perplexity": 67.47131975197034,
+      "top1": 0.31787109375,
+      "serial_top1_agreement": 0.86865234375
+    },
+    "12-parallel-direct": {
+      "tokens": 2048,
+      "nll": 10.572597861289978,
+      "perplexity": 39049.98852016649,
+      "top1": 0.00927734375,
+      "serial_top1_agreement": 0.015625
+    },
+    "12-parallel-affine": {
+      "tokens": 2048,
+      "nll": 5.464065790176392,
+      "perplexity": 236.05522695647633,
+      "top1": 0.2216796875,
+      "serial_top1_agreement": 0.47021484375
+    }
+  }
+}

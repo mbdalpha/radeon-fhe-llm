@@ -115,3 +115,5 @@
 !/results/perseus-heat-hybrid-generation.json
 !/results/perseus-heat-position-cache.json
 !/results/perseus-heat-position-profile.patch
+!/results/perseus-heat-parallel-screen.json
+!/transformer/screen_parallel_heat.py
