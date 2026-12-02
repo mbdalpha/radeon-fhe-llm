@@ -1,9 +1,13 @@
 """Send one encrypted prompt and return an encrypted GPT-2 continuation."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 import hashlib
 import json
 from pathlib import Path
+from queue import SimpleQueue
+import sys
 import time
 from types import SimpleNamespace
 
@@ -21,12 +25,12 @@ def sha256(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def evaluate_request(run, rows, prompt_frames, tokens, import_frame, export_z):
+def evaluate_request(run, rows, prompt_frames, tokens, import_frame, export_z, emit):
     """The only prompt inputs are ciphertexts. Feedback stays in GPU registers."""
     for pos, frame in enumerate(prompt_frames):
         run.inputs[pos] = import_frame(frame)
         run.token(pos, rows, argmax=True)
-    frames, token_seconds = [], []
+    token_seconds = []
     pos = len(prompt_frames) - 1
     for step in range(tokens):
         start = time.perf_counter()
@@ -34,9 +38,42 @@ def evaluate_request(run, rows, prompt_frames, tokens, import_frame, export_z):
             entry = run.feedback(pos)
             pos += 1
             run.token(pos, rows, argmax=True, entry=entry, variant=run.FB_VARIANT)
-        frames.append(export_z(run.argmax(pos)))
+        frame = export_z(run.argmax(pos))
         token_seconds.append(time.perf_counter() - start)
-    return frames, token_seconds
+        emit(frame)
+    return token_seconds
+
+
+def receive_stream(remote, frames, tokens, receive_token):
+    from perseus.serve import ProtocolError
+
+    arrivals = SimpleQueue()
+
+    def read():
+        try:
+            remote.conn.send('run', blobs=frames, stream=True)
+            for index in range(tokens):
+                _, header, output = remote.conn.recv('token')
+                sequence = header.get('index')
+                if type(sequence) is not int or sequence != index or len(output) != 1 or not output[0]:
+                    raise ProtocolError(f'Invalid encrypted reply at token index {index}')
+                arrivals.put((output[0], time.perf_counter()))
+            _, stats, extra = remote.conn.recv('result')
+            count = stats.get('generated_tokens')
+            if extra or type(count) is not int or count != tokens:
+                raise ProtocolError('The evaluator returned an invalid final token count')
+            return stats, time.perf_counter()
+        finally:
+            # Finish the wire session regardless of what the client decrypts.
+            with suppress(OSError):
+                remote.close()
+            arrivals.put(None)
+
+    with ThreadPoolExecutor(max_workers=1) as receiver:
+        received = receiver.submit(read)
+        for frame, arrival in iter(arrivals.get, None):
+            receive_token(frame, arrival)
+        return received.result()
 
 
 def generation_model(args):
@@ -101,7 +138,10 @@ def serve(args, cfg, fingerprint):
             spec = _pc.Session.key_manifest(cfg, keys, **run.session_kwargs())
             if json.loads(spec)['contract'] != hello['contract']:
                 raise ValueError('The client and evaluator disagree on the plan contract')
-            return {'spec': spec, 'level': int(run.progs[run.labels[0]].inputs[0][1])}
+            manifest = {'spec': spec, 'level': int(run.progs[run.labels[0]].inputs[0][1])}
+            if args.stream:
+                manifest['generation_stream'] = True
+            return manifest
 
         def load(self, bundle):
             run = self.program
@@ -114,23 +154,28 @@ def serve(args, cfg, fingerprint):
                 run.fhe.device_sync()
             return {'has_secret': False, 'model': fingerprint}
 
-        def run(self, _metadata, frames):
+        def run(self, metadata, frames):
+            output = []
+            return self.run_stream(metadata, frames, output.append), output
+
+        def run_stream(self, _metadata, frames, emit):
             if self.generated or len(frames) != self.prompt:
                 raise ValueError('This session accepts one complete encrypted prompt')
             self.generated = True
             run = self.program
             start = time.perf_counter()
-            output, token_seconds = evaluate_request(
+            token_seconds = evaluate_request(
                 run, self.rows, frames, self.tokens, lambda buf: _pc.import_ct(run.sess, buf),
-                lambda reg: export_frame(run.sess, run.ct(reg), bound=4.0),
+                lambda reg: export_frame(run.sess, run.ct(reg), bound=4.0), emit,
             )
             counters = run.sess.tfhe_stats() if run.tfhe_chunk else {}
             return {'token_seconds': token_seconds, 'evaluation_seconds': time.perf_counter() - start,
-                    'generated_tokens': len(output), 'tfhe_calls': counters.get('calls', 0)}, output
+                    'generated_tokens': len(token_seconds), 'tfhe_calls': counters.get('calls', 0)}
 
     handler = Handler()
     try:
-        serve_one(args.addr, handler, str(args.work / 'server'))
+        options = {'stream': True} if args.stream else {}
+        serve_one(args.addr, handler, str(args.work / 'server'), **options)
     finally:
         run = getattr(handler, 'program', None)
         if run is not None and getattr(run, 'sess', None) is not None:
@@ -165,10 +210,32 @@ def client(args, cfg, reference):
     chain = cfg['chain.preset'] or 'n32'
     secret = ClientSecret.generate(chain=chain)
     crypto = Client(secret, chain=chain, complex=True)
-    remote = Remote(args.addr, crypto, str(args.work / 'client'))
+    log = (lambda message: print(message, file=sys.stderr)) if args.stream else print
+    remote = Remote(args.addr, crypto, str(args.work / 'client'), log=log)
+    generated, reply_received_seconds = [], []
+    received_bytes = 0
+    decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]), dims=dims)
+
+    def receive_token(frame, arrival=None):
+        nonlocal received_bytes
+        if arrival is not None:
+            reply_received_seconds.append(arrival - start)
+        received_bytes += len(frame)
+        vector = decode_z(decoder, [frame], vocab, dims.N)
+        if not np.isfinite(vector).all():
+            raise RuntimeError('The decrypted token payload contains non-finite values')
+        generated.append(int(np.argmax(vector)))
+        if args.stream:
+            event = {'index': len(generated) - 1, 'token_id': generated[-1]}
+            if tokenizer:
+                event['continuation'] = tokenizer.decode(generated)
+            print(json.dumps(event), flush=True)
+
     try:
         manifest = remote.handshake(contract_hash(cfg), prompt=len(ids), tokens=args.tokens,
                                     model=reference['packed_weights_sha256'])
+        if args.stream and manifest.get('generation_stream') is not True:
+            raise RuntimeError('The evaluator does not offer encrypted reply streaming')
         started = time.perf_counter()
         keys = remote.provide_keys(threads=2)
         if keys['ready']['has_secret'] or keys['ready']['model'] != reference['packed_weights_sha256']:
@@ -177,17 +244,19 @@ def client(args, cfg, reference):
         frames = [crypto.encrypt(pack_token_rows([row], dims.N, dims.hid, dims.dim),
                                  manifest['level'], seeded=True) for row in rows]
         start = time.perf_counter()
-        stats, outputs = remote.run(frames)
-        request_seconds = time.perf_counter() - start
-        if len(outputs) != args.tokens:
-            raise RuntimeError(f'Expected {args.tokens} encrypted replies, received {len(outputs)}')
-        decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]), dims=dims)
-        vectors = [decode_z(decoder, [frame], vocab, dims.N) for frame in outputs]
-        if any(not np.isfinite(vector).all() for vector in vectors):
-            raise RuntimeError('The decrypted token payload contains non-finite values')
-        generated = [int(np.argmax(vector)) for vector in vectors]
+        if args.stream:
+            stats, finished = receive_stream(remote, frames, args.tokens, receive_token)
+            request_seconds = finished - start
+        else:
+            stats, outputs = remote.run(frames)
+            request_seconds = time.perf_counter() - start
+            if len(outputs) != args.tokens:
+                raise RuntimeError(f'Expected {args.tokens} encrypted replies, received {len(outputs)}')
+            for frame in outputs:
+                receive_token(frame)
     finally:
-        remote.close()
+        with suppress(OSError):
+            remote.close()
     expected = next((case['greedy_ids'][:args.tokens] for case in reference['cases'].values()
                      if case['prompt_ids'] == ids and len(case['greedy_ids']) >= args.tokens), None)
     report = {
@@ -195,12 +264,15 @@ def client(args, cfg, reference):
         'exact_parity': None if expected is None else generated == expected,
         'continuation': tokenizer.decode(generated) if tokenizer else None, 'setup_seconds': setup_seconds,
         'evaluation_bundle_bytes': keys['info']['bytes'], 'evaluator_has_secret': keys['ready']['has_secret'],
-        'request_seconds': request_seconds, 'request_frames': len(frames), 'response_frames': len(outputs),
-        'sent_ciphertext_bytes': sum(map(len, frames)), 'received_ciphertext_bytes': sum(map(len, outputs)),
+        'request_seconds': request_seconds, 'request_frames': len(frames), 'response_frames': len(generated),
+        'sent_ciphertext_bytes': sum(map(len, frames)), 'received_ciphertext_bytes': received_bytes,
         'server': stats,
     }
+    if args.stream:
+        report['reply_received_seconds'] = reply_received_seconds
     args.output.write_text(json.dumps(report, indent=2) + '\n')
-    print(report['continuation'] if tokenizer else generated, flush=True)
+    if not args.stream:
+        print(report['continuation'] if tokenizer else generated, flush=True)
     return 1 if report['exact_parity'] is False else 0
 
 
@@ -217,6 +289,8 @@ def main():
     parser.add_argument('--device', type=int, default=0)
     parser.add_argument('--cache-positions', action='store_true',
                         help='Precompute public position data during evaluator setup')
+    parser.add_argument('--stream', action='store_true',
+                        help='Send encrypted replies as each token is selected')
     parser.add_argument('--tokenizer', type=Path)
     parser.add_argument('--embeddings', type=Path)
     prompt = parser.add_mutually_exclusive_group()

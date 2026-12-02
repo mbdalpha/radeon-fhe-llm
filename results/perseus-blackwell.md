@@ -639,6 +639,19 @@ CUDA_VISIBLE_DEVICES='' python -u "$driver" client \
   --tokens 4 --output "$client_work/report.json"
 ```
 
+### Stream encrypted replies
+
+Apply the [encrypted reply patch](perseus-encrypted-reply-stream.patch) in the pinned Perseus checkout. Pass `--stream` to both generation commands. The client checks for streaming support before it generates the evaluation bundle.
+
+The evaluator sends a ciphertext after each token selection. A separate sender writes those frames while the model continues computing with encrypted feedback. The client receives the frames on a separate thread and decrypts them locally. It prints one JSON line per token and writes `reply_received_seconds` in the final report. The receive times start when the client sends the prompt. The client sends one generation request and closes the session after the final response.
+
+The [transport check](verify-encrypted-reply-stream.py) used real CPU-generated CKKS ciphertexts and a synthetic evaluator. It verified that the client decrypted the first reply before evaluation finished and observed the same four client messages in batch mode, streaming mode, and streaming mode with a local consumer error. GPU generation with streaming still needs a measured run.
+
+```bash
+git -C "$perseus" apply "$rad/results/perseus-encrypted-reply-stream.patch"
+PYTHONPATH="$perseus/python" python "$rad/results/verify-encrypted-reply-stream.py"
+```
+
 ### Cache the public position data
 
 Pass `--cache-positions` to the evaluator to prepare its public masks and position embeddings during setup. In the synchronized diagnostic, caching reduced the number of plaintexts the evaluator staged per follow-up token from 474 to 69.
@@ -655,7 +668,7 @@ The host cache added 6.30 seconds to setup. The GPU cache left 3.27 GB less free
 
 The evaluator CLI with `--cache-positions` also returned all four expected tokens for the three-token public development prompt. It completed the request in 10.67 seconds after setup and exited cleanly.
 
-To reproduce the timings, apply the [benchmark patch](perseus-heat-position-profile.patch) to the driver in a separate checkout. Start a fresh evaluator and client session per mode. Give the evaluator `--position-cache none`, `--position-cache host`, or `--position-cache device`. Use the same public fixture and send `--repeats 5` to the client. The client runs a sixth request with stage synchronization for the diagnostic.
+To reproduce the timings, check out revision `813fcc3eed31512c7dac93cddb36075d9f4e5f32` and apply the [benchmark patch](perseus-heat-position-profile.patch). Start a fresh evaluator and client session per mode. Give the evaluator `--position-cache none`, `--position-cache host`, or `--position-cache device`. Use the same public fixture and send `--repeats 5` to the client. The client runs a sixth request with stage synchronization for the diagnostic.
 
 ### Fit a parallel attention and MLP block
 
@@ -701,4 +714,4 @@ Both selectors returned 30 valid one-hots. The alternative first diverged at the
 
 To reproduce the comparison, start with the working folded hybrid plan described above. Copy the full plan directory. Set `GPT2_SAMPLER` to `gpt2_tfhe_argmax_h512`, capture with the same folded weights, and regenerate only block 13 with the `argmax` planner stage. Keep the weights, prefill, and feedback circuits fixed.
 
-From the run directory, use the [fixture generator](perseus-heat-selector-feedback-fixtures.py) to prepare `selector-reference.json` and the client embeddings. It expects `folded/weights.bin.zip` in that directory. Apply the [benchmark patch](perseus-heat-selector-feedback-benchmark.patch) in a separate checkout. Start one client and evaluator per selector with `--position-cache host` on the evaluator and `--tokens 6` on the client. The timed requests omit the diagnostic ciphertexts.
+From the run directory, use the [fixture generator](perseus-heat-selector-feedback-fixtures.py) to prepare `selector-reference.json` and the client embeddings. It expects `folded/weights.bin.zip` in that directory. Check out revision `813fcc3eed31512c7dac93cddb36075d9f4e5f32` and apply the [benchmark patch](perseus-heat-selector-feedback-benchmark.patch). Start one client and evaluator per selector with `--position-cache host` on the evaluator and `--tokens 6` on the client. The timed requests omit the diagnostic ciphertexts.

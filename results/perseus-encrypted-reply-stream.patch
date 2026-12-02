@@ -1,0 +1,50 @@
+--- a/python/perseus/serve/server.py
++++ b/python/perseus/serve/server.py
+@@ -6,11 +6,13 @@
+     bye
+
+ A `Handler` supplies the model: `manifest(hello) -> dict` (with "spec"), `load(bundle_path) -> dict`,
+-`run(header, frames) -> (dict, frames)`. There is no request back to the client: a value the client derived from
++`run(header, frames) -> (dict, frames)`, or `run_stream(header, frames, emit) -> dict` for streaming.
++There is no request back to the client: a value the client derived from
+ decrypting ciphertexts the server chose would be a decryption oracle (the server calibrates on its own keys).
+ """
+ from __future__ import annotations
+
++from concurrent.futures import ThreadPoolExecutor
+ import os
+ import time
+ import traceback
+@@ -18,7 +20,7 @@
+ from . import accept, listen, private_dir
+
+
+-def serve_one(addr: str, handler, work_dir: str, log=print) -> dict:
++def serve_one(addr: str, handler, work_dir: str, log=print, *, stream=False) -> dict:
+     """Serve one client session on `addr` to its bye; returns the transport counters."""
+     private_dir(work_dir)
+     srv = listen(addr)
+@@ -46,8 +48,21 @@
+                 break
+             if kind != "run":
+                 raise RuntimeError(f"unexpected '{kind}' message")
+-            rh, rb = handler.run(h, blobs)
+-            conn.send("result", blobs=list(rb), **rh)
++            if stream and h.get("stream") is True:
++                # One sender owns the socket while evaluation advances independently.
++                with ThreadPoolExecutor(max_workers=1) as sender:
++                    writes = []
++
++                    def emit(frame):
++                        writes.append(sender.submit(conn.send, "token", (frame,), index=len(writes)))
++
++                    rh = handler.run_stream(h, blobs, emit)
++                    for write in writes:
++                        write.result()
++                conn.send("result", **rh)
++            else:
++                rh, rb = handler.run(h, blobs)
++                conn.send("result", blobs=list(rb), **rh)
+         return {"sent": conn.sent, "received": conn.received}
+     except Exception as e:
+         try:

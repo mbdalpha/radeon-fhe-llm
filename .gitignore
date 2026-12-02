@@ -123,3 +123,5 @@
 !/results/perseus-heat-selector-feedback.json
 !/results/perseus-heat-selector-feedback-benchmark.patch
 !/results/perseus-heat-selector-feedback-fixtures.py
+!/results/perseus-encrypted-reply-stream.patch
+!/results/verify-encrypted-reply-stream.py
