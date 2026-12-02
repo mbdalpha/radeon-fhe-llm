@@ -78,3 +78,6 @@
 !/results/perseus-heat-bounded-softmax.json
 !/results/verify-heat-softmax.py
 !/transformer/fit_bounded_heat.py
+!/results/perseus-heat-folded-compact.patch
+!/results/perseus-heat-scoped-keys.json
+!/transformer/serve_scoped_probe.py

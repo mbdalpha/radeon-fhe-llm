@@ -1,0 +1,165 @@
+{
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "hardware": {
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "memory_mib": 97887,
+    "driver": "595.112.07"
+  },
+  "artifacts": {
+    "original_block0_sha256": "b0b75bf65d31b59449099bd7d8be87b4a3a10ffc1217855e2bf77ed65c32c0f3",
+    "bounded_config_sha256": "536118c9a23f33776f7c93f5df9b34ecc2dd748c9c0f6c4fe093ac2d02dee697",
+    "weights_sha256": "3535bd5237d14a9287b16ddd969c9226ea77816c891f33080a521ffb697a0756",
+    "client_embeddings_sha256": "f5e8a33ca814408265888534461dc9c9b4ae3595308cbd3d11f96c39640a34a5"
+  },
+  "compact_ingress": {
+    "compiled_programs": 13,
+    "input_level": 50,
+    "ingress_output_level": 24,
+    "repinned_compiler_levels": 164,
+    "bootstraps_per_position": 80
+  },
+  "keys": {
+    "original_bundle_bytes": 8303072283,
+    "original_switching_keys": 188,
+    "scoped_bundle_bytes": 6771646605,
+    "scoped_switching_keys": 167,
+    "static_rotation_groups_examined": 1310,
+    "full_regular_rotation_keys_before": 114,
+    "full_regular_rotation_keys_after": 83,
+    "removed_unused_rotation_keys": 21,
+    "banded_rotation_steps": [
+      31,
+      62,
+      93,
+      124,
+      155,
+      186,
+      217,
+      248,
+      496,
+      744
+    ],
+    "banded_q_top": 28,
+    "dynamic_rotation_steps": [
+      -7,
+      -6,
+      -5,
+      -4,
+      -3,
+      -2,
+      -1,
+      0,
+      1
+    ]
+  },
+  "checks": {
+    "transport": "same-host Unix socket with separate users",
+    "requests": 2,
+    "positions": 14,
+    "output_tokens_matching_reference": 8,
+    "evaluator_uid": 65534,
+    "evaluator_secret": false,
+    "repeat_key_bytes": 0
+  },
+  "evaluator_ready": {
+    "session_s": 5.93,
+    "import_s": 1.83,
+    "keys": 163,
+    "has_secret": false,
+    "bundle_recv_s": 25.7,
+    "load_s": 8.81
+  },
+  "server_stream_totals": {
+    "sent": 29385727,
+    "received": 6790002684,
+    "requests": 2
+  },
+  "requests": [
+    {
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 47.734463853994384,
+      "generation_seconds": 10.19688977592159,
+      "position_seconds": [
+        2.3139215300325304,
+        1.1430519670248032,
+        1.126651483005844,
+        1.1212178389541805,
+        1.1245509530417621,
+        1.1220808030338958,
+        1.1230531770270318,
+        1.1223035039147362
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413
+      ],
+      "key_bundle_bytes": 6771646605,
+      "request": 1,
+      "request_wire_bytes": 10488992,
+      "reply_wire_bytes": 16781555
+    },
+    {
+      "generated_ids": [
+        345,
+        460,
+        466,
+        326
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 0,
+      "generation_seconds": 7.744095830945298,
+      "position_seconds": [
+        2.1433421410620213,
+        1.1157420839881524,
+        1.1213801000267267,
+        1.1217555509647354,
+        1.120919986977242,
+        1.1209466879954562
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413
+      ],
+      "key_bundle_bytes": 0,
+      "request": 2,
+      "request_wire_bytes": 7866761,
+      "reply_wire_bytes": 12586176
+    }
+  ]
+}

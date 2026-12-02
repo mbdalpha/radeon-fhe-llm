@@ -398,3 +398,22 @@ python -m perseus.examples.gpt2.run_decode --tokens 8 --device 0 --check --plan 
 The split client then generated four tokens for each of two public prompts. The evaluator ran under a separate OS user on the same Blackwell host and reported that it had no secret key. All eight generated token IDs matched exact decoding with the same weights. The first request took 77.07 seconds to set up and sent 8,303,072,283 bytes of evaluation keys. The second reused the keys and sent zero evaluation-key bytes. The two requests took 11.80 and 8.83 seconds after setup, including all 14 input positions. [Split generation measurements](perseus-heat-bounded-softmax.json)
 
 To replay the split check, use the same plan and weights with `transformer/serve_greedy.py` and `transformer/client_greedy.py` as in the key reuse example. Pass `"$decode/folded/client.npz"` for the embeddings and send the France and development prompts in that order. The setup and latency measurements cover a Unix socket on the GPU host. The remote connection and compact ingress experiments above used the original HEAT model.
+
+## Reduce the folded decoder's evaluation bundle
+
+The compact folded decoder accepts a 1,311,052-byte seeded input at level 50. Its first bootstrap lands at level 24. The strict compiler accepted all 12 blocks and the vocabulary head after updating 164 level pins in block 0. The ingress adds one bootstrap, bringing the position total to 80. [Folded placement patch](perseus-heat-folded-compact.patch)
+
+The evaluator records the rotations it uses at each position in the session. For an eight-position session, it removed 21 unused rotation keys and stored 10 others at a lower top modulus. The latter rotations use no higher modulus in the compiled circuit and share key groups with rotations at the same top modulus. Rotations required by bootstrapping keep their original keys. The bundle fell from 8.30 GB to 6.77 GB, an 18.4% byte reduction. [Key counts and measurements](perseus-heat-scoped-keys.json)
+
+One split session on an RTX PRO 6000 tested the smaller bundle through a Unix socket. The evaluator ran under a separate OS user and reported `has_secret: false`. All eight generated token IDs matched the plaintext reference across two public prompts. The second prompt reused the evaluator's keys. Use this experiment with public inputs.
+
+Copy the folded plan from the bounded softmax run. The original `block_0_placement.json` has SHA-256 `b0b75bf65d31b59449099bd7d8be87b4a3a10ffc1217855e2bf77ed65c32c0f3`. Apply the patch and start the scoped evaluator. Use `client_greedy.py` with the patched plan, the folded embeddings, and `--session-positions 8` as in the split check above.
+
+```bash
+compact="$run/folded-compact-plan"
+cp -a "$plan" "$compact"
+patch --directory "$compact" -p1 < "$radeon_repo/results/perseus-heat-folded-compact.patch"
+CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_scoped_probe.py" \
+  --socket "$run/folded-compact.sock" --plan "$compact" --weights "$decode/folded/weights.bin.zip" \
+  --work-dir "$run/folded-compact-server"
+```
