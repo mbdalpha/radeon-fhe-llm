@@ -13,6 +13,7 @@ from export_block import (
     time_mix, write_block, write_fixture, write_head,
 )
 from export_projection import PROMPTS
+from fit_variance_normalization import inspect_norm
 from screen_ssm_parallel_branches import sha256
 
 
@@ -63,6 +64,11 @@ def check_fold(rows, tm, cm, time, channel, mapping, bias=None):
     for actual, reference in ((state, original_state), (residual, original_residual), (output, expected)):
         np.testing.assert_allclose(actual, reference, rtol=3e-12, atol=3e-12)
     return float(np.max(np.abs(output - expected)))
+
+
+def has_variance_fit(normalizer):
+    interval, coefficients, _ = normalizer
+    return inspect_norm({'mean_square_plus_epsilon_interval': interval, 'degree': len(coefficients) - 1})['fits']
 
 
 def reference_reply(ids, archive, maps, config, candidate):
@@ -136,8 +142,12 @@ def main():
             calibrated = states(calibration, tm, cm, parallel)
             samples = [states(rows, tm, cm, parallel) for rows in prompts]
             if layer >= args.first_block:
-                norm_data = (calibration, calibration if parallel else calibrated[3])
-                norms = tuple(fit_inverse_sqrt(rows) for rows in norm_data)
+                time_norm = fit_inverse_sqrt(calibration)
+                channel_uses_time_interval = parallel and has_variance_fit(time_norm)
+                channel_norm = time_norm if channel_uses_time_interval else fit_inverse_sqrt(calibrated[3])
+                if parallel and not channel_uses_time_interval and not has_variance_fit(channel_norm):
+                    raise ValueError(f'block {layer} has no compatible fit for its unused channel normalization record')
+                norms = (time_norm, channel_norm)
                 filename = 'pbd430a-block.bin' if layer == 0 else f'pbd430a-block-{layer:02d}.bin'
                 public = args.out/'model'/filename
                 reference = args.out/'reference'/filename
@@ -145,12 +155,17 @@ def main():
                 info = {**metadata, 'block_index': layer, 'parallel_branches': parallel, 'max_fold_absolute_error': fold_error}
                 write_fixture(reference, config, tm, cm, norms, samples, info)
                 details = json.loads(reference.with_suffix('.json').read_text())
-                if parallel:
+                if channel_uses_time_interval:
                     variances = np.concatenate([(mean_square(x[0]).ravel() + EPSILON) for x in samples])
                     details['norms'][1]['held_out_mean_square_plus_epsilon'] = variances.tolist()
+                elif parallel:
+                    details['norms'][1]['inactive_calibration_input'] = 'time_residual'
                 reference.with_suffix('.json').write_text(json.dumps(details, indent=2, allow_nan=False) + '\n')
-                exported.append({'block': layer, 'parallel_branches': parallel, 'max_fold_absolute_error': fold_error,
-                                 'model_sha256': sha256(public), 'fixture_sha256': details['fixture_sha256']})
+                block_report = {'block': layer, 'parallel_branches': parallel, 'max_fold_absolute_error': fold_error,
+                                'model_sha256': sha256(public), 'fixture_sha256': details['fixture_sha256']}
+                if parallel and not channel_uses_time_interval:
+                    block_report['inactive_channel_calibration_input'] = 'time_residual'
+                exported.append(block_report)
             calibration = calibrated[-1]
             prompts = [sample[-1] for sample in samples]
         write_head(args.out/'reference'/'client-head.bin', archive['g_out'], archive['head.weight'])

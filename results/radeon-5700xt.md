@@ -787,6 +787,8 @@ The test used 5,120 scored WikiText-2 tokens in fresh windows. Perplexity was 30
 
 A separate evaluator ran checkpoint blocks 13 through 15 on the RX 5700 XT. Blocks 14 and 15 used the affine fits. The exporter reproduced the explicit affine calculation on the reference prompts within 2.43 × 10⁻¹⁷ absolute error. The encrypted session carried recurrent state through two requests and used three refreshes per request. All 2,048 checked output values agreed with the adapted plaintext reference within 1.77 × 10⁻⁶.
 
+The evaluator validates both normalization records in each export. A shared block evaluates the time normalization once. If that interval cannot supply a valid fit for the unused channel record, the exporter calibrates the unused record on the post-time residual. This changed only block 5's unused record in the full 12-block export. The active normalization and packed weights matched the first export byte for byte. The plaintext continuation also matched the first export.
+
 Use the same checkpoint, tokenizer, and WikiText files as the eight-block experiment. The measured replay used Python 3.12.13, NumPy 1.26.4, PyArrow 20.0.0, and Tokenizers 0.22.2. Set `previous_maps` to the eight-block experiment's fitted `maps.npz`. The replay checks the source file digests and sampled windows, then rebuilds the selected map. Omit `--validation-report` to repeat all five recorded validation layouts.
 
 ```bash
