@@ -1,0 +1,210 @@
+--- /dev/null
++++ b/ckks/opencl_gadget.go
+@@ -0,0 +1,139 @@
++package main
++
++import (
++	"fmt"
++	"slices"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type gadgetGPUState struct {
++	gpu                 *gpuProjection
++	ringQP              ringqp.Ring
++	coefficients        ring.Poly
++	moduli, inverses    []uint64
++	digits              []ringqp.Poly
++	keys, input, output []uint64
++}
++
++type gadgetGPUEvaluator struct {
++	*ckks.Evaluator
++	device              string
++	shapes              map[[2]int]*gadgetGPUState
++	parallelDecomposing bool
++
++	calls, parallelCalls                      int
++	decomposition, pack, keyUpload, groupTime time.Duration
++}
++
++func (e *gadgetGPUEvaluator) close() {
++	for _, shape := range e.shapes {
++		shape.gpu.close()
++	}
++}
++
++func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error) {
++	shape := [2]int{levelQ, levelP}
++	if state, ok := e.shapes[shape]; ok {
++		return state, nil
++	}
++	p := e.GetRLWEParameters()
++	moduli := slices.Concat(p.Q()[:levelQ+1], p.P()[:levelP+1])
++	degree, count := p.N(), p.BaseRNSDecompositionVectorSize(levelQ, levelP)
++	gpu, err := openGPU(e.device, degree, len(moduli), count, degree)
++	if err != nil {
++		return nil, err
++	}
++	words := degree * len(moduli)
++	ringQP := p.RingQP().AtLevel(levelQ, levelP)
++	state := &gadgetGPUState{
++		gpu: gpu, moduli: moduli, inverses: make([]uint64, len(moduli)),
++		ringQP: ringQP, coefficients: ringQP.RingQ.NewPoly(),
++		digits: make([]ringqp.Poly, count), keys: make([]uint64, 2*count*words),
++		input: make([]uint64, count*words), output: make([]uint64, 2*words),
++	}
++	for i := range state.digits {
++		state.digits[i] = ringQP.NewPoly()
++	}
++	for i, q := range moduli {
++		state.inverses[i] = ring.GenMRedConstant(q)
++	}
++	e.shapes[shape] = state
++	return state, nil
++}
++
++func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key *rlwe.GadgetCiphertext, output *rlwe.Element[ringqp.Poly]) error {
++	levelP := key.LevelP()
++	if !output.IsNTT || key.BaseTwoDecomposition != 0 || levelP < 1 ||
++		output.LevelP() < levelP || key.LevelQ() < levelQ {
++		return e.Evaluator.GadgetProductLazy(levelQ, input, key, output)
++	}
++	state, err := e.shape(levelQ, levelP)
++	if err != nil {
++		return err
++	}
++	degree := e.GetRLWEParameters().N()
++	words := degree * len(state.moduli)
++	start := time.Now()
++	digits := state.digits
++	if e.parallelDecomposing {
++		decomposeTwoWay(e.Evaluator, state.ringQP, input, state.coefficients, digits)
++		e.parallelCalls++
++	} else {
++		e.Evaluator.DecomposeNTT(levelQ, levelP, levelP+1, input, true, digits)
++	}
++	e.decomposition += time.Since(start)
++	start = time.Now()
++	for i, digit := range digits {
++		packGadgetPolynomial(state.input[i*words:], digit, levelQ, levelP, state.moduli)
++		for component, poly := range key.Value[i][0] {
++			packGadgetPolynomial(state.keys[(2*i+component)*words:], poly, levelQ, levelP, state.moduli)
++		}
++	}
++	e.pack += time.Since(start)
++	start = time.Now()
++	if err := state.gpu.upload(state.keys, state.moduli, state.inverses); err != nil {
++		return fmt.Errorf("upload gadget key: %w", err)
++	}
++	e.keyUpload += time.Since(start)
++	start = time.Now()
++	if err := state.gpu.group(state.input, state.output); err != nil {
++		return fmt.Errorf("multiply gadget digits: %w", err)
++	}
++	e.groupTime += time.Since(start)
++	start = time.Now()
++	for i, component := range output.Value {
++		src := state.output[i*words:]
++		for limb, row := range component.Q.Coeffs[:levelQ+1] {
++			copy(row, src[limb*degree:])
++		}
++		for limb, row := range component.P.Coeffs[:levelP+1] {
++			copy(row, src[(levelQ+1+limb)*degree:])
++		}
++	}
++	e.pack += time.Since(start)
++	e.calls++
++	return nil
++}
++
++func packGadgetPolynomial(dst []uint64, poly ringqp.Poly, q, p int, moduli []uint64) {
++	for i, row := range poly.Q.Coeffs[:q+1] {
++		packGadgetLimb(dst[i*len(row):], row, moduli[i])
++	}
++	for i, row := range poly.P.Coeffs[:p+1] {
++		packGadgetLimb(dst[(q+1+i)*len(row):], row, moduli[q+1+i])
++	}
++}
++
++func packGadgetLimb(dst, src []uint64, modulus uint64) {
++	for i, word := range src {
++		if word >= modulus {
++			word %= modulus
++		}
++		dst[i] = word
++	}
++}
+--- /dev/null
++++ b/ckks/parallel_decomposition.go
+@@ -0,0 +1,35 @@
++package main
++
++import (
++	"sync"
++
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func decomposeTwoWay(eval *ckks.Evaluator, shape ringqp.Ring, input, coefficients ring.Poly, digits []ringqp.Poly) {
++	q, p := shape.RingQ.Level(), shape.RingP.Level()
++	withTwoWorkers(func(worker int) {
++		for i := worker; i <= q; i += 2 {
++			shape.RingQ.SubRings[i].INTT(input.Coeffs[i], coefficients.Coeffs[i])
++		}
++	})
++	withTwoWorkers(func(worker int) {
++		for i := worker; i < len(digits); i += 2 {
++			digit := digits[i]
++			eval.DecomposeSingleNTT(q, p, p+1, i, input, coefficients, digit.Q, digit.P)
++		}
++	})
++}
++
++func withTwoWorkers(work func(worker int)) {
++	var done sync.WaitGroup
++	done.Add(1)
++	go func() {
++		defer done.Done()
++		work(1)
++	}()
++	work(0)
++	done.Wait()
++}
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -13,6 +13,7 @@
+ 	"time"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+@@ -191,6 +192,19 @@
+ 	boot, err := bootstrapping.NewEvaluator(settings, &bootstrapKeys)
+ 	if err != nil {
+ 		return err
++	}
++	if os.Getenv("RADEON_GPU_REFRESH") == "1" {
++		refresh := &gadgetGPUEvaluator{
++			Evaluator: boot.Evaluator, device: device, shapes: make(map[[2]int]*gadgetGPUState),
++			parallelDecomposing: true,
++		}
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(refresh)
++		defer func() {
++			refresh.close()
++			fmt.Fprintf(os.Stderr, "Radeon refresh products: %d total, %d two-worker; decomposition %s, packing %s, key upload %s, input transfer, kernel and readback %s\n",
++				refresh.calls, refresh.parallelCalls, refresh.decomposition.Round(time.Millisecond),
++				refresh.pack.Round(time.Millisecond), refresh.keyUpload.Round(time.Millisecond), refresh.groupTime.Round(time.Millisecond))
++		}()
+ 	}
+ 	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
+ 	if err != nil {

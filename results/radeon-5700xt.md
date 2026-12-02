@@ -291,6 +291,28 @@ export RADEON_SEEDED_SESSION=1
 
 In the same shell, run the two-request check under [Smaller residual rotation keys](#smaller-residual-rotation-keys), starting at the `reference=` assignment. The environment variable also enables seeded startup for `-generate` when the client and evaluator both use the seeded-session patch.
 
+### Radeon key switching in tuned generation
+
+The evaluator used two CPU workers for decomposition and the RX 5700 XT for 360 key-switch products across 10 refreshes. The two replies matched all 2,048 reference values across the first two trained blocks. Maximum absolute error was 1.40 × 10⁻⁵ on the first reply and 1.37 × 10⁻⁵ on the second. The Radeon was active at every one of 2,235 power-state samples.
+
+The session took 557.27 seconds including setup, and the 10 refreshes accounted for 197.60 seconds. In an earlier trial with CPU refreshes, the same two-request check took 619.25 seconds, with 210.50 seconds in refreshes. These are separate trials. The 24-block generation times above still come from the CPU-refresh path.
+
+Apply the [Radeon refresh patch](radeon-refresh.patch) after the scale-aligned and seeded-session patches. Use `RADEON_GPU_REFRESH=1` on the evaluator to enable Radeon key switching. The two-request check inherits this setting when it starts the evaluator.
+
+```bash
+git apply --check results/radeon-refresh.patch
+git apply results/radeon-refresh.patch
+export RADEON_GPU_REFRESH=1 RADEON_SEEDED_SESSION=1
+```
+
+For the awake comparison, build the [OpenCL heartbeat](radeon-heartbeat.c) with the same OpenCL headers and library as the evaluator. Run it in the foreground in a separate terminal. It verifies a GPU result every two seconds for up to 24 minutes. Run the two-request check after the first tick prints, then stop the heartbeat.
+
+```bash
+cc -std=c11 -O2 -Ickks -Ickks/include results/radeon-heartbeat.c ckks/opencl.c \
+  -lOpenCL -o radeon-heartbeat
+RUSTICL_ENABLE=radeonsi ./radeon-heartbeat 'RX 5700 XT'
+```
+
 ### Reproduce the scale-aligned profile
 
 Apply the [experimental patch](scale-aligned-14-prime.patch) in a separate checkout. It reconstructs the measured circuit from the published source at revision `fd86db86638dfc3772551df224c586a64d0f7295`. Then build with the OpenCL environment described in the README.
