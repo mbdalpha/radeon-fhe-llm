@@ -1,0 +1,146 @@
+{
+  "base_revision": "296ab019acc960f673202507f0ecfe2ac005d456",
+  "baseline_rotation_keys": 64,
+  "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+  "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+  "output_baby_steps": 32,
+  "public_fixture_positions": 1,
+  "ring_degree": 32768,
+  "union_rotation_keys": 95,
+  "values_checked": 12288,
+  "values_checked_per_result": 1024,
+  "warm_pairs": [
+    [
+      {
+        "error": {
+          "max_absolute": 3.499799365869194e-06,
+          "relative_rms": 2.859946427595187e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 64,
+        "wall_seconds": 5.66958411
+      },
+      {
+        "error": {
+          "max_absolute": 3.5111637886331426e-06,
+          "relative_rms": 2.864845760477082e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 32,
+        "wall_seconds": 7.408192118
+      }
+    ],
+    [
+      {
+        "error": {
+          "max_absolute": 3.5111637886331426e-06,
+          "relative_rms": 2.864845760477082e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 32,
+        "wall_seconds": 7.310541724
+      },
+      {
+        "error": {
+          "max_absolute": 3.499799365869194e-06,
+          "relative_rms": 2.859946427595187e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 64,
+        "wall_seconds": 5.65306915
+      }
+    ],
+    [
+      {
+        "error": {
+          "max_absolute": 3.499799365869194e-06,
+          "relative_rms": 2.859946427595187e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 64,
+        "wall_seconds": 6.411861454
+      },
+      {
+        "error": {
+          "max_absolute": 3.5111637886331426e-06,
+          "relative_rms": 2.864845760477082e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 32,
+        "wall_seconds": 8.034766002
+      }
+    ],
+    [
+      {
+        "error": {
+          "max_absolute": 3.5111637886331426e-06,
+          "relative_rms": 2.864845760477082e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 32,
+        "wall_seconds": 8.169319407
+      },
+      {
+        "error": {
+          "max_absolute": 3.499799365869194e-06,
+          "relative_rms": 2.859946427595187e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 64,
+        "wall_seconds": 6.100565935
+      }
+    ],
+    [
+      {
+        "error": {
+          "max_absolute": 3.499799365869194e-06,
+          "relative_rms": 2.859946427595187e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 64,
+        "wall_seconds": 6.369659347
+      },
+      {
+        "error": {
+          "max_absolute": 3.5111637886331426e-06,
+          "relative_rms": 2.864845760477082e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 32,
+        "wall_seconds": 7.919146544
+      }
+    ]
+  ],
+  "warm_summary": {
+    "32": {
+      "max_seconds": 8.169319407,
+      "median_seconds": 7.919146544,
+      "min_seconds": 7.310541724
+    },
+    "64": {
+      "max_seconds": 6.411861454,
+      "median_seconds": 6.100565935,
+      "min_seconds": 5.65306915
+    }
+  },
+  "warmup": [
+    {
+      "error": {
+        "max_absolute": 3.5111637886331426e-06,
+        "relative_rms": 2.864845760477082e-05
+      },
+      "output_level": 1,
+      "paired_baby_steps": 32,
+      "wall_seconds": 14.771246537
+    },
+    {
+      "error": {
+        "max_absolute": 3.499799365869194e-06,
+        "relative_rms": 2.859946427595187e-05
+      },
+      "output_level": 1,
+      "paired_baby_steps": 64,
+      "wall_seconds": 5.7990682620000005
+    }
+  ]
+}

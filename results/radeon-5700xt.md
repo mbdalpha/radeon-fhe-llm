@@ -88,6 +88,21 @@ RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   -block-log-n 16 -gpu 'RX 5700 XT' -report shared-rotation-block.json
 ```
 
+### Packing the paired input projections
+
+The paired key and receptance projections share baby-step rotations across all four channel tiles. Increasing only their packing from 32 to 64 baby steps reduces their key-switched rotations from 155 to 123 and halves their OpenCL group launches from 128 to 64. The output projections keep 32 baby steps. The candidate adds 31 distinct Galois keys to the block's 64-key set and doubles the paired upload buffer from 112 MiB to 224 MiB at degree 32,768.
+
+On the RX 5700 XT, the median for the full channel-mix branch fell from 7.92 s to 6.10 s across five alternating pairs after warm-up. The candidate saved 1.55–2.07 s in each pair. The two variants used the same encrypted activation, evaluation key set and checkpoint weights. Each variant used an OpenCL context sized for its paired projection and both shared the output projection context. The timer covered evaluation and device transfers. Setup and the client-side reference checks ran outside the timer. The client checked all 10,240 timed output values with maximum absolute error below 3.52 × 10⁻⁶. The result covers one activation of one trained block. Full-model latency and the effect on key transfer remain unmeasured. [Paired measurements](radeon-channel-packing.json)
+
+With the checkpoint fixture exported and OpenCL configured, run the opt-in test from the repository root.
+
+```bash
+RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=12GiB \
+  RADEON_PACKING_FIXTURE="$PWD/pretrained/work/full/pbd430a-block.bin" \
+  RADEON_PACKING_REPORT="$PWD/radeon-channel-packing.json" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonPairPacking$' .
+```
+
 ## Compact encoding of weight diagonals
 
 The evaluator encodes each 1,024-slot weight diagonal at degree 2,048 with the ciphertext's active modulus primes and scale. The OpenCL kernel uses these compact coefficients at the original ciphertext degree.
