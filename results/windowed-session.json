@@ -1,0 +1,85 @@
+{
+  "scope": "Two separate five-reply encrypted sessions through the first two trained blocks.",
+  "windowed": {
+    "refreshes_per_reply": [
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ]
+    ],
+    "total_refreshes": 25,
+    "radeon_key_switch_products": 900,
+    "max_reply_errors": [
+      3.38e-05,
+      1.77e-05,
+      2.19e-05,
+      3.6e-05,
+      1.13e-05
+    ],
+    "saved_checkpoints": [
+      [
+        4,
+        0,
+        8
+      ],
+      [
+        4,
+        1,
+        8
+      ]
+    ],
+    "hidden_values_checked": 5120
+  },
+  "streaming": {
+    "refreshes_per_reply": [
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        3,
+        4
+      ],
+      [
+        2,
+        3
+      ]
+    ],
+    "total_refreshes": 27,
+    "radeon_key_switch_products": 972,
+    "max_reply_errors": [
+      1.48e-05,
+      1.38e-05,
+      2.83e-05,
+      1.94e-05,
+      1.3e-05
+    ],
+    "saved_checkpoints": [],
+    "hidden_values_checked": 5120
+  },
+  "active_power_samples": 2573
+}

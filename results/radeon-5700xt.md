@@ -393,6 +393,61 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonWindowedScan$' .
 ```
 
+### Five-reply windowed session
+
+The RX 5700 XT ran two sessions through the first two trained blocks at ring degree 65,536. Both schedules matched all 5,120 decrypted output values. The windowed schedule saved both scan checkpoints at the fourth reply and used them at the fifth. The comparison used one session per schedule.
+
+| Schedule | Refreshes over five replies | Radeon key-switch products | Largest reply error |
+|---|---:|---:|---:|
+| Streaming | 27 | 972 | 2.83 × 10⁻⁵ |
+| Four-token window | 25 | 900 | 3.60 × 10⁻⁵ |
+
+The fourth reply accounted for both saved refreshes. All 2,573 sampled power states were active. [Verified session results](windowed-session.json)
+
+To reproduce the sessions, apply the scale-aligned, seeded-session, and Radeon refresh patches in a separate checkout. Then apply the [windowed-session patch](windowed-session.patch) and export five reference tokens for each prompt.
+
+```bash
+git apply --check results/windowed-session.patch
+git apply results/windowed-session.patch
+reference="$PWD/pretrained/work/windowed-reference"
+model="$PWD/pretrained/work/windowed-model"
+OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 python pretrained/export_block.py \
+  --candidate pretrained/work/candidate --layers 24 --steps 5 \
+  --out "$reference/pbd430a-block.bin" --model-dir "$model"
+python pretrained/fit_variance_normalization.py --fixtures "$reference" \
+  > "$reference/variance-fits.json"
+```
+
+Start the [long heartbeat](#reproduce-full-tuned-generation-with-radeon-key-switching) in a separate terminal. In the following command, set `power` to the Radeon device's runtime status file. Use the same OpenCL loader for both sessions.
+
+```bash
+(
+  set -e
+  mkdir -p run
+  power=/sys/class/drm/card0/device/power/runtime_status
+  while [ -r "$power" ]; do
+    printf '%s %s\n' "$(date +%s)" "$(<"$power")"
+    sleep 1
+  done > run/power-samples.tsv &
+  sampler=$!
+  trap 'kill "$sampler" 2>/dev/null || true' EXIT
+
+  export RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB
+  export RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_LOG_N=16 RADEON_TEST_FIVE_REPLIES=1
+  export RADEON_SEEDED_SESSION=1 RADEON_GPU_REFRESH=1
+  export RADEON_VARIANCE_BIAS_FITS="$reference/variance-fits.json"
+  export RADEON_FIRST_FIXTURE="$reference/pbd430a-block.bin"
+  export RADEON_FINAL_FIXTURE="$reference/pbd430a-block-01.bin"
+  export RADEON_FIRST_MODEL="$model/pbd430a-block.bin"
+  export RADEON_FINAL_MODEL="$model/pbd430a-block-01.bin"
+  RADEON_SCAN_WINDOW=4 go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 1920s \
+    -run '^TestSplitSessionCarriesState$' . > run/windowed.log 2>&1
+  RADEON_SCAN_WINDOW='' go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 1920s \
+    -run '^TestSplitSessionCarriesState$' . > run/streaming.log 2>&1
+)
+python3 results/verify-windowed-session.py run
+```
+
 ### Compact time-mix branch
 
 The compact branch folds the previous token's contribution into a complex input projection. The four-token scan and two-level cubic gate then leave enough levels for the output projection. Both normalization paths deliver the canonical CKKS scale at level 6.

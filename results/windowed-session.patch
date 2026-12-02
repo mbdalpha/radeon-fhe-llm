@@ -1,0 +1,393 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index 85c43b3..51f9081 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -178,9 +178,9 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 		return out, fmt.Errorf("time-mix input refresh: %w", err)
+ 	}
+ 	b.eval.DropLevel(out.timeNorm, out.timeNorm.Level()-(timeProjectionLevel+1))
+-	if state.scan != nil {
++	if b.timeMix.window == nil && state.scan.checkpoint != nil {
+ 		// The scan and readout each drop a level, followed by the cubic gate.
+-		state.scan, err = b.refreshTo(state.scan, timeOutputLevel+5)
++		state.scan.checkpoint, err = b.refreshTo(state.scan.checkpoint, timeOutputLevel+5)
+ 		if err != nil {
+ 			return out, fmt.Errorf("scan state refresh: %w", err)
+ 		}
+@@ -480,7 +480,7 @@ func (r blockRun) verify(f blockFixture, encoder *ckks.Encoder, client *rlwe.Dec
+ 			tolerance float64
+ 		}{
+ 			{"time_norm", result.timeNorm, s.timeNorm, 3e-3},
+-			{"scan", result.state.scan, s.scan, 5e-4},
++			{"scan", result.state.scan.checkpoint, s.scan, 5e-4},
+ 			{"time_residual", result.timeResidual, s.timeResidual, 1e-3},
+ 			{"channel_norm", result.channelNorm, s.channelNorm, 5e-3},
+ 			{"output", result.output, s.output, 2e-3},
+diff --git a/ckks/block_fixture.go b/ckks/block_fixture.go
+index a643348..46c4e29 100644
+--- a/ckks/block_fixture.go
++++ b/ckks/block_fixture.go
+@@ -75,7 +75,7 @@ func readBlock(path, tag string) (blockFixture, error) {
+ 		if header.Sequences != 0 || header.Steps != 0 {
+ 			return f, fmt.Errorf("RCW1 must contain only public model weights")
+ 		}
+-	} else if header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 3 {
++	} else if header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 5 {
+ 		return f, fmt.Errorf("invalid RCB1 sequence dimensions")
+ 	}
+ 	f.width, f.hidden, f.sequences, f.steps = int(header.Width), int(header.Hidden), int(header.Sequences), int(header.Steps)
+diff --git a/ckks/generate_test.go b/ckks/generate_test.go
+index cde5c93..8279b30 100644
+--- a/ckks/generate_test.go
++++ b/ckks/generate_test.go
+@@ -9,6 +9,7 @@ import (
+ 	"os/exec"
+ 	"path/filepath"
+ 	"runtime/debug"
++	"slices"
+ 	"testing"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+@@ -38,6 +39,18 @@ func TestSplitSessionCarriesState(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	frames := 2
++	if os.Getenv("RADEON_TEST_FIVE_REPLIES") == "1" {
++		frames = 5
++	}
++	if first.steps < frames || last.steps < frames {
++		t.Fatalf("the consecutive reference fixtures must cover at least %d frames", frames)
++	}
++	for step := range frames {
++		if !slices.Equal(first.samples[step].output, last.samples[step].input) {
++			t.Fatalf("step %d fixtures are not from consecutive blocks", step+1)
++		}
++	}
+ 	profile := defaultBlockProfile
+ 	if logN := os.Getenv("RADEON_BLOCK_LOG_N"); logN != "" {
+ 		if err := profile.Set(logN); err != nil {
+@@ -63,7 +76,7 @@ func TestSplitSessionCarriesState(t *testing.T) {
+ 	encoder := ckks.NewEncoder(params)
+ 	encryptor := rlwe.NewEncryptor(params, secret)
+ 	decryptor := rlwe.NewDecryptor(params, secret)
+-	for step := range 2 {
++	for step := range frames {
+ 		if step > 0 {
+ 			in, err := encryptBlockInput(params, encoder, encryptor, first.samples[step].input)
+ 			if err != nil {
+diff --git a/ckks/scan_window.go b/ckks/scan_window.go
+new file mode 100644
+index 0000000..8c23747
+--- /dev/null
++++ b/ckks/scan_window.go
+@@ -0,0 +1,138 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type windowWeights struct {
++	projected, checkpoint [][]float64
++}
++
++type scanPlan struct {
++	scan, readout windowWeights
++}
++
++func newScanPlan(decay, gain, direct []float64, size int) scanPlan {
++	weights := func() windowWeights {
++		return windowWeights{projected: make([][]float64, size), checkpoint: make([][]float64, size+1)}
++	}
++	p := scanPlan{scan: weights(), readout: weights()}
++	for lag := 0; lag < size; lag++ {
++		p.scan.projected[lag] = make([]float64, len(decay))
++		p.readout.projected[lag] = make([]float64, len(decay))
++		p.scan.checkpoint[lag+1] = make([]float64, len(decay))
++		p.readout.checkpoint[lag+1] = make([]float64, len(decay))
++	}
++	for i, a := range decay {
++		power := 1.0
++		for lag := 0; lag < size; lag++ {
++			weight := power * (1 - a)
++			p.scan.projected[lag][i] = weight
++			p.readout.projected[lag][i] = gain[i] * weight
++			power *= a
++			p.scan.checkpoint[lag+1][i] = power
++			p.readout.checkpoint[lag+1][i] = gain[i] * power
++		}
++		p.readout.projected[0][i] += direct[i]
++	}
++	return p
++}
++
++type scanWindow struct {
++	checkpoint *rlwe.Ciphertext
++	pending    []*rlwe.Ciphertext
++}
++
++type scanAdvance struct {
++	signal, savedScan *rlwe.Ciphertext
++}
++
++func (s *scanWindow) step(eval *ckks.Evaluator, plan scanPlan, x *rlwe.Ciphertext, requiredSignalLevel int, refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (scanAdvance, error) {
++	var out scanAdvance
++	checkpoint := s.checkpoint
++	if checkpoint != nil && len(s.pending) == 0 && checkpoint.Level() <= requiredSignalLevel {
++		var err error
++		checkpoint, err = refresh(checkpoint)
++		if err != nil {
++			return out, err
++		}
++	}
++	pending := append(s.pending, x)
++	var err error
++	if out.signal, err = windowWeightedSum(eval, pending, checkpoint, plan.readout); err != nil {
++		return out, err
++	}
++	if out.signal.Level() < requiredSignalLevel {
++		return out, fmt.Errorf("scan readout at level %d needs level %d", out.signal.Level(), requiredSignalLevel)
++	}
++	if len(pending) == len(plan.scan.projected) {
++		if out.savedScan, err = windowWeightedSum(eval, pending, checkpoint, plan.scan); err != nil {
++			return out, err
++		}
++		s.checkpoint = out.savedScan
++		s.pending = nil
++	} else {
++		s.checkpoint = checkpoint
++		s.pending = pending
++	}
++	return out, nil
++}
++
++func windowWeightedSum(eval *ckks.Evaluator, inputs []*rlwe.Ciphertext, checkpoint *rlwe.Ciphertext, weights windowWeights) (*rlwe.Ciphertext, error) {
++	level := inputs[0].Level()
++	for _, input := range inputs[1:] {
++		level = min(level, input.Level())
++	}
++	if checkpoint != nil {
++		level = min(level, checkpoint.Level())
++	}
++	if level <= 0 {
++		return nil, fmt.Errorf("windowed scan has no rescale prime")
++	}
++	params := eval.GetParameters()
++	canonical := params.DefaultScale()
++	target := canonical.Mul(rlwe.NewScale(params.Q()[level]))
++	encoded := ckks.NewPlaintext(*params, level)
++	encoded.LogDimensions = inputs[0].LogDimensions
++	var sum *rlwe.Ciphertext
++	add := func(input *rlwe.Ciphertext, coefficient []float64) error {
++		encoded.Scale = target.Div(input.Scale)
++		if err := eval.Encoder.Encode(coefficient, encoded); err != nil {
++			return err
++		}
++		product, err := eval.MulNew(input, encoded)
++		if err != nil {
++			return err
++		}
++		if !product.Scale.InDelta(target, 45) {
++			return fmt.Errorf("windowed scan product scale differs from target")
++		}
++		product.Scale = target
++		if sum == nil {
++			sum = product
++			return nil
++		}
++		return eval.Add(sum, product, sum)
++	}
++	for i, input := range inputs {
++		if err := add(input, weights.projected[len(inputs)-i-1]); err != nil {
++			return nil, err
++		}
++	}
++	if checkpoint != nil {
++		if err := add(checkpoint, weights.checkpoint[len(inputs)]); err != nil {
++			return nil, err
++		}
++	}
++	if err := eval.Rescale(sum, sum); err != nil {
++		return nil, err
++	}
++	if sum.Level() != level-1 || !sum.Scale.InDelta(canonical, 45) {
++		return nil, fmt.Errorf("windowed scan rescale did not produce level %d at canonical scale", level-1)
++	}
++	sum.Scale = canonical
++	return sum, nil
++}
+diff --git a/ckks/split.go b/ckks/split.go
+index ac58b8f..b62ef98 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -108,6 +108,10 @@ func readBlockCiphertext(r *bufio.Reader, params ckks.Parameters) (*rlwe.Ciphert
+ }
+ 
+ func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
++	scanMode := os.Getenv("RADEON_SCAN_WINDOW")
++	if scanMode != "" && (scanMode != "4" || profile != 16) {
++		return fmt.Errorf("RADEON_SCAN_WINDOW requires 4 and the experimental degree-65,536 profile")
++	}
+ 	var biases []varianceBiasFit
+ 	if path := os.Getenv("RADEON_VARIANCE_BIAS_FITS"); path != "" {
+ 		if profile != 16 {
+@@ -205,7 +209,7 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	defer closeGPUs()
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus,
+-		states: make([]timeMixState, len(models)), biases: biases,
++		states: make([]timeMixState, len(models)), biases: biases, windowedScan: scanMode == "4",
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+ 		return err
+@@ -223,13 +227,14 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ }
+ 
+ type splitModel struct {
+-	paths  []string
+-	params ckks.Parameters
+-	eval   *ckks.Evaluator
+-	boot   *bootstrapping.Evaluator
+-	gpus   map[int]*gpuProjection
+-	states []timeMixState
+-	biases []varianceBiasFit
++	paths        []string
++	params       ckks.Parameters
++	eval         *ckks.Evaluator
++	boot         *bootstrapping.Evaluator
++	gpus         map[int]*gpuProjection
++	states       []timeMixState
++	biases       []varianceBiasFit
++	windowedScan bool
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
+@@ -253,6 +258,14 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 			return fmt.Errorf("prepare model block %d: %w", i, err)
+ 		}
+ 		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
++		if m.windowedScan {
++			block.timeMix.window = &windowedTimeMix{
++				plan: newScanPlan(weights.time.decay, weights.time.c, weights.time.direct, 4),
++				refresh: func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					return block.refreshTo(ct, timeOutputLevel+4)
++				},
++			}
++		}
+ 		// Keep the original polynomial when it already leaves enough levels
+ 		// for the channel projection after refresh.
+ 		originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
+@@ -275,6 +288,10 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 			evaluation := time.Since(evaluationStarted)
+ 			state, inputs[j] = result.state, result.output
+ 			fmt.Printf("Evaluated encrypted block %d for sample %d/%d (%d refreshes)\n", i, j+1, len(inputs), block.refreshCount-previous)
++			if m.windowedScan && len(state.scan.pending) == 0 {
++				fmt.Fprintf(os.Stderr, "Saved windowed scan checkpoint in block %d for sample %d/%d at level %d\n",
++					i, j+1, len(inputs), state.scan.checkpoint.Level())
++			}
+ 			fmt.Fprintf(os.Stderr, "Block %d sample %d phases %s preparation, %s refresh, %s evaluation\n", i, j+1,
+ 				preparation.Round(time.Millisecond), (block.refreshTime - previousRefreshTime).Round(time.Millisecond),
+ 				evaluation.Round(time.Millisecond))
+diff --git a/ckks/time_mix.go b/ckks/time_mix.go
+index d402b40..78ec339 100644
+--- a/ckks/time_mix.go
++++ b/ckks/time_mix.go
+@@ -86,10 +86,17 @@ type timeMixEvaluator struct {
+ 	winGPU, woutGPU                                        *gpuProjection
+ 	eval                                                   *ckks.Evaluator
+ 	mix, previousMix, decay, inject, c, direct, p0, p1, p2 []float64
++	window                                                 *windowedTimeMix
+ }
+ 
+ type timeMixState struct {
+-	previous, scan *rlwe.Ciphertext
++	previous *rlwe.Ciphertext
++	scan     scanWindow
++}
++
++type windowedTimeMix struct {
++	plan    scanPlan
++	refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)
+ }
+ 
+ func multiplyRescale(eval *ckks.Evaluator, a *rlwe.Ciphertext, other rlwe.Operand) (*rlwe.Ciphertext, error) {
+@@ -121,13 +128,23 @@ func (tm *timeMixEvaluator) step(input *rlwe.Ciphertext, state timeMixState) (*r
+ 	if err != nil {
+ 		return nil, state, fmt.Errorf("W_in: %w", err)
+ 	}
+-	scan, err := tm.sumProducts(x, tm.inject, state.scan, tm.decay)
+-	if err != nil {
+-		return nil, state, fmt.Errorf("encrypted scan: %w", err)
+-	}
+-	z, err := tm.sumProducts(scan, tm.c, x, tm.direct)
+-	if err != nil {
+-		return nil, state, fmt.Errorf("scan output: %w", err)
++	next := timeMixState{previous: input, scan: state.scan}
++	var z *rlwe.Ciphertext
++	if tm.window == nil {
++		next.scan.checkpoint, err = tm.sumProducts(x, tm.inject, state.scan.checkpoint, tm.decay)
++		if err != nil {
++			return nil, state, fmt.Errorf("encrypted scan: %w", err)
++		}
++		z, err = tm.sumProducts(next.scan.checkpoint, tm.c, x, tm.direct)
++		if err != nil {
++			return nil, state, fmt.Errorf("scan output: %w", err)
++		}
++	} else {
++		advance, err := next.scan.step(tm.eval, tm.window.plan, x, tm.wout.level+3, tm.window.refresh)
++		if err != nil {
++			return nil, state, fmt.Errorf("windowed scan: %w", err)
++		}
++		z = advance.signal
+ 	}
+ 
+ 	// Evaluate the pretrained cubic z*(p0 + z*(p1 + p2*z)).
+@@ -152,7 +169,7 @@ func (tm *timeMixEvaluator) step(input *rlwe.Ciphertext, state timeMixState) (*r
+ 	if err != nil {
+ 		return nil, state, fmt.Errorf("W_out: %w", err)
+ 	}
+-	return out, timeMixState{previous: input, scan: scan}, nil
++	return out, next, nil
+ }
+ 
+ func exerciseTimeMix(path, device, report string) error {
+@@ -223,7 +240,7 @@ func exerciseTimeMix(path, device, report string) error {
+ 		if err != nil {
+ 			return fmt.Errorf("recurrent step %d: %w", i, err)
+ 		}
+-		states[i] = carry.scan
++		states[i] = carry.scan.checkpoint
+ 		fmt.Printf("Evaluated encrypted recurrent step %d/%d\n", i+1, len(c.input))
+ 	}
+ 	verify := func(label string, observed []*rlwe.Ciphertext, expected [][]float64, tolerance float64) (float64, error) {
+diff --git a/pretrained/export_block.py b/pretrained/export_block.py
+index 6d8730d..d5a4596 100644
+--- a/pretrained/export_block.py
++++ b/pretrained/export_block.py
+@@ -128,10 +128,13 @@ def main():
+     parser = argparse.ArgumentParser(description=__doc__)
+     parser.add_argument('--out', type=Path, default=ROOT / 'work' / 'pbd430a-block.bin')
+     parser.add_argument('--layers', type=int, default=1, help='export this many leading, consecutive blocks')
++    parser.add_argument('--steps', type=int, default=3, help='number of consecutive reference tokens per prompt')
+     parser.add_argument('--model-dir', type=Path, help='also write weights-only blocks to this directory')
+     parser.add_argument('--head-out', type=Path, help='write the client readout; use --layers 0 for just the readout')
+     parser.add_argument('--candidate', type=Path, help='fine-tuning output directory with weights, config, and metrics')
+     args = parser.parse_args()
++    if not 1 <= args.steps <= 32:
++        parser.error('--steps must be between 1 and 32')
+     if args.model_dir is not None and args.model_dir.resolve() == args.out.parent.resolve():
+         parser.error('--model-dir and --out must use different directories')
+     root = ROOT / 'inputs'
+@@ -157,7 +160,7 @@ def main():
+     tokenizer = Tokenizer.from_file(str(root / 'tokenizer.json'))
+     corpus = (ROOT.parent / 'radeon' / 'tinyshakespeare.txt').read_bytes()
+     calibration_ids = tokenizer.encode(corpus.decode()[:6000]).ids[:1024]
+-    steps = 3
++    steps = args.steps
+     tokens = [tokenizer.encode(prompt).ids[:steps] for prompt in PROMPTS]
+     if any(len(ids) != steps for ids in tokens):
+         raise ValueError('A held-out prompt does not cover all steps')
