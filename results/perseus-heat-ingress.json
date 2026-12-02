@@ -1,0 +1,238 @@
+{
+  "chain": "n32sph",
+  "contract": "0f2dc2586abe3a83",
+  "embeddings_sha256": "c8826828ffed99289681342f6a8a23e08dfd705beaea5db889f28a7e594e2a9e",
+  "independent_client_keys": 2,
+  "positions_per_key": 14,
+  "scope": "client encryption and decryption",
+  "cases": [
+    {
+      "level": 22,
+      "drop": null,
+      "frame_bytes": 7603282,
+      "rows": 29,
+      "scale": 12394556586724474,
+      "samples": 28,
+      "max_feature_error": 1.9800845298038814E-13,
+      "max_padding_error": 2.6367229317705635E-13
+    },
+    {
+      "level": 50,
+      "drop": null,
+      "frame_bytes": 1311052,
+      "rows": 5,
+      "scale": 19717750718773.8,
+      "samples": 28,
+      "max_feature_error": 1.5168279510940433E-10,
+      "max_padding_error": 1.4948858167433024E-10
+    },
+    {
+      "level": 52,
+      "drop": null,
+      "frame_bytes": 786701,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 5.843595453904308E-8,
+      "max_padding_error": 7.173444391659041E-8
+    },
+    {
+      "level": 52,
+      "drop": 8,
+      "frame_bytes": 622880,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 0.0000015412154264735268,
+      "max_padding_error": 0.0000016321419306863526
+    },
+    {
+      "level": 52,
+      "drop": 12,
+      "frame_bytes": 590113,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 0.000026375541284161387,
+      "max_padding_error": 0.000029055948625476767
+    },
+    {
+      "level": 52,
+      "drop": 16,
+      "frame_bytes": 557345,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 0.0003602701080026493,
+      "max_padding_error": 0.00042159855799761786
+    },
+    {
+      "level": 52,
+      "drop": 20,
+      "frame_bytes": 524577,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 0.005754248995691914,
+      "max_padding_error": 0.007119019702094242
+    },
+    {
+      "level": 52,
+      "drop": 24,
+      "frame_bytes": 491809,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 0.08985602169182172,
+      "max_padding_error": 0.10790288382376634
+    },
+    {
+      "level": 52,
+      "drop": 28,
+      "frame_bytes": 459041,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 1.7092519834922937,
+      "max_padding_error": 1.6566113431881702
+    },
+    {
+      "level": 52,
+      "drop": 32,
+      "frame_bytes": 426273,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 22.729800297279827,
+      "max_padding_error": 28.89528980433565
+    },
+    {
+      "level": 52,
+      "drop": 36,
+      "frame_bytes": 393505,
+      "rows": 3,
+      "scale": 42701142820.29402,
+      "samples": 28,
+      "max_feature_error": 389.3700901811737,
+      "max_padding_error": 427.20625972318544
+    },
+    {
+      "level": 54,
+      "drop": null,
+      "frame_bytes": 524526,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 2.0478584874105961E-10,
+      "max_padding_error": 2.6499252704258243E-10
+    },
+    {
+      "level": 54,
+      "drop": 8,
+      "frame_bytes": 393473,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 5.461421945995964E-9,
+      "max_padding_error": 6.375814947342113E-9
+    },
+    {
+      "level": 54,
+      "drop": 12,
+      "frame_bytes": 360706,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 9.214274835500587E-8,
+      "max_padding_error": 9.321025746411551E-8
+    },
+    {
+      "level": 54,
+      "drop": 16,
+      "frame_bytes": 327938,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 0.0000012616328358086385,
+      "max_padding_error": 0.000001486959385130811
+    },
+    {
+      "level": 54,
+      "drop": 20,
+      "frame_bytes": 295170,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 0.000019359172819885632,
+      "max_padding_error": 0.000023813308124434842
+    },
+    {
+      "level": 54,
+      "drop": 24,
+      "frame_bytes": 262402,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 0.00039668530038955885,
+      "max_padding_error": 0.00039181007153960966
+    },
+    {
+      "level": 54,
+      "drop": 28,
+      "frame_bytes": 229634,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 0.005078660993365268,
+      "max_padding_error": 0.005989827868210411
+    },
+    {
+      "level": 54,
+      "drop": 32,
+      "frame_bytes": 196866,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 0.09097375382362916,
+      "max_padding_error": 0.10404777074843745
+    },
+    {
+      "level": 54,
+      "drop": 36,
+      "frame_bytes": 164098,
+      "rows": 2,
+      "scale": 11651041273747.139,
+      "samples": 28,
+      "max_feature_error": 1.334805080455251,
+      "max_padding_error": 1.7426736913703043
+    }
+  ],
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "evaluator_ingress_compile": {
+    "scope": "single dense bootstrap under the archived HEAT placement runtime",
+    "verified_decoder_input": {
+      "level": 22,
+      "degree": 1
+    },
+    "cases": [
+      {
+        "input_level": 50,
+        "raw_landing_level": 22,
+        "raw_landing_degree": 2,
+        "output_level": 24,
+        "output_degree": 1
+      },
+      {
+        "input_level": 52,
+        "raw_landing_level": 28,
+        "raw_landing_degree": 2,
+        "output_level": 30,
+        "output_degree": 1
+      },
+      {
+        "input_level": 54,
+        "error": "effective level 54 exceeds this compiled refresh input limit of 52"
+      }
+    ]
+  }
+}

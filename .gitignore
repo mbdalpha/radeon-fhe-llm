@@ -25,6 +25,8 @@
 !/results/verify-perseus-cpu-client.py
 !/results/wormhole-forwarding-buffer.patch
 !/results/perseus-heat-cross-host.json
+!/results/perseus-heat-ingress.json
+!/results/verify-heat-ingress.py
 !/ckks/
 /ckks/*
 !/ckks/*.go
