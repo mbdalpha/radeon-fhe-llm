@@ -658,7 +658,23 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=12GiB \
   -run '^TestRadeonFourPackedChannelTiles$' .
 ```
 
-In the split client, select the packed channel circuit with `RADEON_SEEDED_SESSION=packed` and `-block-log-n 16`. To reproduce the combined split test, apply the exact normalization patch before the packed-channel patch and set `RADEON_SEEDED_SESSION=packed` in the three-block command above. The full-run verifier accepts `--exact-time --packed-channel` and checks the seeded key bytes and group count. Full-model latency for that combination remains open.
+In the split client, select the packed channel circuit with `RADEON_SEEDED_SESSION=packed` and `-block-log-n 16`. To reproduce the combined split test, apply the exact normalization patch before the packed-channel patch and set `RADEON_SEEDED_SESSION=packed` in the three-block command above.
+
+The RX 5700 XT returned native token IDs 806 and 369 with packed channels and exact time normalization through all 24 blocks. The verifier counted 47 refreshes per reply, 3,072 packed OpenCL groups, and 3,384 Radeon key-switch products across the session. The client sent 4,630,078,357 seeded startup bytes, including 3,145,880 bytes for the extra rotation key. [Full packed measurements](tuned-radeon-packed-channel.json)
+
+| Reply | Separate channel tiles | Packed channel tiles | Wall time reduction |
+|---|---:|---:|---:|
+| First, including setup | 27 min 19 s | 22 min 30 s | 17.6% |
+| Second, timed from the first reply | 25 min 58 s | 20 min 31 s | 21.0% |
+
+Each layout ran once with the same hardware, checkpoint, public prompt, and exact time normalization. Refreshes took 12 min 14 s of the second packed reply. [Separate-tile measurements](tuned-radeon-exact-time.json)
+
+For the full-model run, apply the [exact normalization patch](exact-time-normalization.patch) and then the packed-channel patch after the six compact-generation patches and before building. Use the same two-reply command with `RADEON_SEEDED_SESSION=packed` in place of `trimmed`. Verify the token and evaluator logs with both profile flags.
+
+```bash
+python3 "$patches/verify-full-radeon.py" --exact-time --packed-channel \
+  tuned-radeon-tokens.jsonl tuned-radeon-evaluator.log
+```
 
 ### Full tuned generation with compact time mixing
 
