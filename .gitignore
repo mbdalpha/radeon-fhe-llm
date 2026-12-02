@@ -97,3 +97,6 @@
 !/results/perseus-heat-monic-block10.patch
 !/results/verify-distilled-heat.py
 !/transformer/distill_quadratic_heat.py
+!/transformer/resident_keys.py
+!/results/verify-resident-keys.py
+!/results/perseus-heat-resident-keys.json

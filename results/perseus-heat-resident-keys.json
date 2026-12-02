@@ -1,0 +1,281 @@
+{
+  "runtime": {
+    "checkpoint": "Distilled one-square final feed-forward layer, 12-block compact client-head GPT-2",
+    "weights_sha256": "2c82ac2f99bb4eb0f1b06eea6088c6cafc3f062ce73768f3495e3215aa80c8f1",
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "driver": "595.112.07",
+    "network": "IPv4 TCP loopback on one GPU host with four independent mutual TLS handshakes",
+    "evaluator_uid": 65534,
+    "client_and_evaluator_separate_os_users": true,
+    "scope": "Public prompts only"
+  },
+  "initial_bundle_bytes": 6603443695,
+  "resumed_bundle_bytes": [
+    0,
+    0,
+    0
+  ],
+  "generated_tokens_matching_reference": 16,
+  "encrypted_positions": 28,
+  "evaluator_reported_has_secret": false,
+  "initial_wait_and_receive_s": 27.99,
+  "initial_bundle_load_s": 7.97,
+  "setup_timer_definition": "From opening the local transport socket through receiving ready, excluding token evaluation. The initial evaluator receive time includes waiting for the client and receiving the bundle.",
+  "local_protocol_tests": {
+    "accepted_connections": 3,
+    "rejected_reconnects": 3,
+    "uploaded_bundles": 1,
+    "request_resets": 2,
+    "idle_session_closed": true
+  },
+  "local_transport_tests": {
+    "rejected_bad_handshakes": 4,
+    "request_bytes": 1311052,
+    "reply_bytes": 2097414,
+    "authenticated_connections": 2,
+    "payloads_digest_matched": true,
+    "half_closed_cleanly": true
+  },
+  "connection_reports": [
+    {
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 44.187353724846616,
+      "generation_seconds": 9.53299972298555,
+      "position_seconds": [
+        2.0038103288970888,
+        1.0936068180017173,
+        1.0890648979693651,
+        1.0787241361103952,
+        1.0739138131029904,
+        1.077663972042501,
+        1.0573200129438192,
+        1.0588592090643942
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 6603443695,
+      "request": 1,
+      "request_wire_bytes": 10488992,
+      "reply_wire_bytes": 16781557,
+      "reused_evaluation_keys": false,
+      "setup_request_bytes": 6603443988,
+      "setup_reply_bytes": 17941
+    },
+    {
+      "generated_ids": [
+        345,
+        389,
+        257,
+        922
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 0.0045999749563634396,
+      "generation_seconds": 6.956655591027811,
+      "position_seconds": [
+        1.7208032188937068,
+        1.0433017080649734,
+        1.0508185890503228,
+        1.0483570501673967,
+        1.043740029912442,
+        1.0496219049673527
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 0,
+      "request": 2,
+      "request_wire_bytes": 7866744,
+      "reply_wire_bytes": 12586170,
+      "reused_evaluation_keys": true,
+      "setup_request_bytes": 325,
+      "setup_reply_bytes": 17900
+    },
+    {
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 0.005859171040356159,
+      "generation_seconds": 9.003676699008793,
+      "position_seconds": [
+        1.6747044259682298,
+        1.0399585559498519,
+        1.040147352963686,
+        1.037552007008344,
+        1.0476850650738925,
+        1.0481983181089163,
+        1.0661953559610993,
+        1.049224172020331
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 0,
+      "request": 3,
+      "request_wire_bytes": 10488992,
+      "reply_wire_bytes": 16781562,
+      "reused_evaluation_keys": true,
+      "setup_request_bytes": 325,
+      "setup_reply_bytes": 17900
+    },
+    {
+      "generated_ids": [
+        345,
+        389,
+        257,
+        922
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 0.0038634149823337793,
+      "generation_seconds": 6.894046800909564,
+      "position_seconds": [
+        1.6745647909119725,
+        1.0376690591219813,
+        1.0462613578420132,
+        1.0457748840563,
+        1.0435036439448595,
+        1.0462621790356934
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 0,
+      "request": 4,
+      "request_wire_bytes": 7866744,
+      "reply_wire_bytes": 12586171,
+      "reused_evaluation_keys": true,
+      "setup_request_bytes": 325,
+      "setup_reply_bytes": 17900
+    }
+  ],
+  "client_forwarder": [
+    {
+      "from_peer_bytes": 16799498,
+      "to_peer_bytes": 6613932980
+    },
+    {
+      "from_peer_bytes": 12604070,
+      "to_peer_bytes": 7867069
+    },
+    {
+      "from_peer_bytes": 16799462,
+      "to_peer_bytes": 10489317
+    },
+    {
+      "from_peer_bytes": 12604071,
+      "to_peer_bytes": 7867109
+    }
+  ],
+  "evaluator_forwarder": [
+    {
+      "from_peer_bytes": 6613932980,
+      "to_peer_bytes": 16799498
+    },
+    {
+      "from_peer_bytes": 7867069,
+      "to_peer_bytes": 12604070
+    },
+    {
+      "from_peer_bytes": 10489317,
+      "to_peer_bytes": 16799462
+    },
+    {
+      "from_peer_bytes": 7867109,
+      "to_peer_bytes": 12604071
+    }
+  ],
+  "evaluator_counters": {
+    "sent": 58807101,
+    "received": 6640156528,
+    "connections": 4,
+    "rejected": 0,
+    "requests": 4
+  },
+  "cross_host_attempts": [
+    {
+      "transport": "direct mutual TLS including the key bundle",
+      "result": "stopped during initial upload",
+      "observed_upload_sample_seconds": 30,
+      "observed_upload_sample_bytes": 19191616
+    },
+    {
+      "transport": "encrypted bulk upload with direct mutual TLS for prompts",
+      "result": "second devbox key generation hit the shared lock timeout before the upload"
+    }
+  ],
+  "evaluator_receive_counter_note": "Perseus counts the initial bundle frame header twice, adding 53 bytes to its received counter. The forwarders agree on all network bytes."
+}

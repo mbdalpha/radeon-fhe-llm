@@ -11,6 +11,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from resident_keys import KEY_PROTOCOL, valid_ticket
+
 
 VOCABULARY = 50257
 MAX_POSITIONS = 16
@@ -45,9 +47,47 @@ def local_logits(hidden, weights, gain, bias):
     return weights @ (normalized * gain + bias)
 
 
+def open_session(args, crypto, contract, hello, readout, ticket=None):
+    from perseus.client import Remote
+
+    started = time.monotonic()
+    remote = Remote(str(args.socket), crypto, str(args.work), log=lambda message: print(message, file=sys.stderr))
+    try:
+        if ticket is not None:
+            hello = {**hello, "resume_ticket": ticket}
+        manifest = remote.handshake(contract, **hello)
+        level = manifest["input"]["level"]
+        if manifest["n_layers"] != 12 or type(level) is not int or manifest["input"]["deg"] != 1:
+            raise ValueError("evaluator manifest does not describe the 12-block GPT-2 decoder")
+        for field in ("request_protocol", "key_protocol"):
+            if manifest.get(field) != hello.get(field):
+                raise ValueError(f"evaluator does not match the requested {field}")
+        if manifest.get("readout", "logits") != readout:
+            raise ValueError("evaluator output does not match the selected client head")
+        if ticket is None:
+            keys = remote.provide_keys(threads=args.threads)
+            bundle_bytes, ready = keys["info"]["bytes"], keys["ready"]
+        else:
+            _, ready, frames = remote.conn.recv("ready")
+            if frames:
+                raise ValueError("expected an empty resident session reply")
+            bundle_bytes = 0
+        if ready["has_secret"] is not False:
+            raise ValueError("evaluator session reports an unexpected secret key")
+        if "key_protocol" in hello:
+            returned = ready.get("resume_ticket")
+            if (not valid_ticket(returned) or (ticket is not None and returned != ticket)
+                    or ready.get("reused_evaluation_keys") is not (ticket is not None)):
+                raise ValueError("evaluator reports an invalid resident session")
+        return remote, manifest, bundle_bytes, ready.get("resume_ticket"), time.monotonic() - started
+    except BaseException:
+        remote.conn.close()
+        raise
+
+
 def generate(args, prompts):
     from perseus import config
-    from perseus.client import Client, ClientSecret, Remote, contract_hash, pack_token_rows
+    from perseus.client import Client, ClientSecret, contract_hash, pack_token_rows
     from perseus.examples.gpt2.head import decode_logits
     from perseus.impl.layout import Dims, decode_tokens
 
@@ -71,29 +111,26 @@ def generate(args, prompts):
 
     cfg = config.plan_runtime(args.plan, "n32", base=config.preset("n32_gpt2_decode"))
     crypto = Client(ClientSecret.generate(), chain=cfg["chain.preset"] or "n32", complex=True)
-    started = time.monotonic()
-    remote = Remote(str(args.socket), crypto, str(args.work), log=lambda message: print(message, file=sys.stderr))
-    with closing(remote.conn):
-        hello = {"tokens": capacity or max(3, len(first) + args.tokens - 1), "argmax": False}
-        if capacity is not None:
-            hello["request_protocol"] = SESSION_PROTOCOL
-        if args.local_head is not None:
-            hello["readout"] = readout
-        manifest = remote.handshake(contract_hash(cfg), **hello)
+    reconnect = getattr(args, "reconnect_each_request", False)
+    hello = {"tokens": capacity or max(3, len(first) + args.tokens - 1), "argmax": False}
+    if capacity is not None:
+        hello["request_protocol"] = SESSION_PROTOCOL
+    if args.local_head is not None:
+        hello["readout"] = readout
+    if reconnect:
+        hello["key_protocol"] = KEY_PROTOCOL
+    contract = contract_hash(cfg)
+    remote, manifest, bundle_bytes, ticket, setup = open_session(args, crypto, contract, hello, readout)
+    try:
         level = manifest["input"]["level"]
-        if manifest["n_layers"] != 12 or type(level) is not int or manifest["input"]["deg"] != 1:
-            raise ValueError("evaluator manifest does not describe the 12-block GPT-2 decoder")
-        if capacity is not None and manifest.get("request_protocol") != SESSION_PROTOCOL:
-            raise ValueError("evaluator does not support independent requests on one session")
-        if manifest.get("readout", "logits") != readout:
-            raise ValueError("evaluator output does not match the selected client head")
-        keys = remote.provide_keys(threads=args.threads)
-        if keys["ready"]["has_secret"] is not False:
-            raise ValueError("evaluator session reports an unexpected secret key")
-        setup = time.monotonic() - started
         decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]),
                                   dims=dims)
         for request, prompt in enumerate(chain((first,), prompts)):
+            if request and reconnect:
+                remote.conn.close()
+                remote, resumed, bundle_bytes, ticket, setup = open_session(args, crypto, contract, hello, readout, ticket)
+                if resumed != manifest:
+                    raise ValueError("resident evaluator changed its manifest")
             generated, sent, received, step_seconds = [], [], [], []
             started = time.monotonic()
             sent_before, received_before = remote.conn.sent, remote.conn.received
@@ -106,7 +143,7 @@ def generate(args, prompts):
                     raise ValueError("client embedding has non-finite values")
                 frame = crypto.encrypt(pack_token_rows([row], dims.N, dims.hid, dims.dim), level, seeded=True)
                 meta = {"t": pos, "argmax": False}
-                if request and pos == 0:
+                if request and not reconnect and pos == 0:
                     meta["restart"] = True
                 header, outputs = remote.run([frame], **meta)
                 if header.get("t") != pos or len(outputs) != 1:
@@ -127,16 +164,21 @@ def generate(args, prompts):
                     generated.append(int(np.argmax(logits)))
                 step_seconds.append(time.monotonic() - step_start)
             report = {"generated_ids": generated, "evaluator_blocks": manifest["n_layers"],
-                      "evaluator_has_secret": keys["ready"]["has_secret"], "setup_seconds": setup if request == 0 else 0,
+                      "evaluator_has_secret": False, "setup_seconds": setup if request == 0 or reconnect else 0,
                       "generation_seconds": time.monotonic() - started, "position_seconds": step_seconds,
                       "encrypted_request_bytes": sent, "encrypted_reply_bytes": received,
-                      "key_bundle_bytes": keys["info"]["bytes"] if request == 0 else 0}
+                      "key_bundle_bytes": bundle_bytes if request == 0 or reconnect else 0}
             if capacity is not None:
                 report.update(request=request + 1, request_wire_bytes=remote.conn.sent - sent_before,
                               reply_wire_bytes=remote.conn.received - received_before)
+            if reconnect:
+                report.update(reused_evaluation_keys=request > 0, setup_request_bytes=sent_before,
+                              setup_reply_bytes=received_before)
             yield report
         if capacity is not None:
             remote.close()
+    finally:
+        remote.conn.close()
 
 
 def main():
@@ -150,6 +192,8 @@ def main():
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--session-positions", type=int, choices=range(3, MAX_POSITIONS + 1), metavar="3..16",
                         help="read one JSON prompt per line and reuse the session up to this many positions per prompt")
+    parser.add_argument("--reconnect-each-request", action="store_true",
+                        help="open a fresh connection for each request with the evaluator's resident keys")
     args = parser.parse_args()
     if not args.socket.is_absolute():
         parser.error("--socket must be an absolute Unix-domain socket path")
@@ -159,6 +203,8 @@ def main():
         parser.error("--tokens must be positive")
     if args.local_head is not None and args.session_positions is None:
         parser.error("--local-head requires --session-positions")
+    if args.reconnect_each_request and args.session_positions is None:
+        parser.error("--reconnect-each-request requires --session-positions")
     try:
         source = sys.stdin.buffer
         if args.session_positions is None:

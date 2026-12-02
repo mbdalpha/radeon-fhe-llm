@@ -137,7 +137,7 @@ wait "$server_pid"
 trap - EXIT
 ```
 
-One client owns each evaluator session. At the start of each later request, the evaluator stages the position-zero plaintexts and supplies zeroes as inputs to the attention cache. Position zero writes the cache that later positions read. The compiled programs and evaluation keys stay loaded for the connection. Starting a new connection requires a new evaluator session and key exchange. [Client](../transformer/client_greedy.py) · [Session evaluator](../transformer/serve_greedy.py)
+One client owns each evaluator session. At the start of each later request, the evaluator stages the position-zero plaintexts and supplies zeroes as inputs to the attention cache. Position zero writes the cache that later positions read. The standard evaluator keeps the compiled programs and evaluation keys loaded for the connection. [Client](../transformer/client_greedy.py) · [Session evaluator](../transformer/serve_greedy.py)
 
 On one RTX PRO 6000, a single session handled five requests and returned all 20 reference tokens. The test sent each new prompt after receiving the previous reply. Each of the four follow-up requests sent zero evaluation-key bytes. The evaluator's full wire counter accounted for one 8.3 GB bundle and 36 encrypted input positions. The follow-up requests took 9.51 to 12.33 seconds each, including prompt evaluation and four generated tokens.
 
@@ -525,3 +525,13 @@ PYTHONPATH="$perseus/python:$PWD/transformer" python results/verify-distilled-he
 ```
 
 Use the preceding client-head commands and the last-block placement patch for either checkpoint. For `monic-3`, also apply the [block 9](perseus-heat-monic-block9.patch) and [block 10](perseus-heat-monic-block10.patch) placement patches to the compact plan. Set the plan's `configs=` value to `"$candidate/configs.json"` and pass the new weights archive to the evaluator.
+
+## Reconnect with resident evaluation keys
+
+Start the hidden-state evaluator with `--resume-idle-seconds 120` and add `--reconnect-each-request` to the client command. Keep the same client process running. The first connection uploads the evaluation bundle and receives a random resume ticket. The client presents that ticket on each fresh connection and starts the next prompt at position zero. The evaluator checks the same handshake settings and binds each new prompt to an empty attention cache.
+
+For a remote GPU, pass `-connections N` to both mutual TLS forwarders, where `N` is the number of prompt connections in the run. Keep the client-side Unix socket private and use the pinned peer certificates. This mode handles a disconnect between complete protocol frames. Each new prompt starts a fresh sequence. The evaluator releases the keys when the client ends the session or the reconnect window expires. A new client or evaluator process needs a fresh registration.
+
+The trained one-quadratic checkpoint ran all 12 blocks across four independent TLS connections over TCP loopback on one RTX PRO 6000 host. The client and evaluator used separate OS users. All 16 generated IDs matched the plaintext reference. Only the first connection uploaded the 6.60 GB evaluation bundle. Each of the next three exchanged 325 request bytes and 17,900 reply bytes during setup, before sending the prompt. Median reconnect setup took 4.60 ms on loopback, with a range of 3.86 to 5.86 ms. [Wire counts and token IDs](perseus-heat-resident-keys.json)
+
+The cross-host direct upload was stopped during the first bundle transfer at a sampled rate of 0.64 MB/s. A separate bulk-transfer attempt timed out waiting for the shared devbox compute lock before key generation. WAN reconnect time remains unmeasured.

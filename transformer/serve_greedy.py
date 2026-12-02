@@ -10,6 +10,7 @@ from perseus.serve.gpt2_decode import Gpt2Handler
 from perseus.serve.server import serve_one
 
 from client_greedy import MAX_POSITIONS, SESSION_PROTOCOL
+from resident_keys import serve_resident
 
 
 class GreedyHandler(Gpt2Handler):
@@ -44,6 +45,11 @@ class GreedyHandler(Gpt2Handler):
             self.requests += 1
         return result
 
+    def reset_request(self):
+        # Position zero supplies empty input for every KV register.
+        self.run_._staged = None
+        self.next_position = 0
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -51,6 +57,8 @@ def main():
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, required=True)
+    parser.add_argument("--resume-idle-seconds", type=int, choices=range(1, 601), metavar="1..600",
+                        help="keep the evaluation keys loaded after a client disconnects")
     parser.set_defaults(chain="n32", layers=12, packing="cachemir_complex", key_layout="packed",
                         pt_rows=28, stc_cache=8)
     args = parser.parse_args()
@@ -60,7 +68,10 @@ def main():
     handler = GreedyHandler(args)
     try:
         with TemporaryDirectory(dir=args.work_dir) as work:
-            stats = serve_one(str(args.socket), handler, work)
+            if args.resume_idle_seconds is None:
+                stats = serve_one(str(args.socket), handler, work)
+            else:
+                stats = serve_resident(str(args.socket), handler, work, args.resume_idle_seconds)
         print(f"[server] done: {dict(stats, requests=handler.requests)}", flush=True)
     finally:
         args.socket.unlink(missing_ok=True)
