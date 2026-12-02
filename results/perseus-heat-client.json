@@ -1,0 +1,121 @@
+{
+  "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "device_memory_mib": 97887,
+  "driver": "595.112.07",
+  "cuda": "13.2.86",
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "model": "gladia/heat-gpt2-small-openwebtext",
+  "weights_zip_sha256": "cc855f7820383909786f50ea375bcd7e6b073c69d64a492f19dd18ff93535d88",
+  "embeddings_npz_sha256": "c8826828ffed99289681342f6a8a23e08dfd705beaea5db889f28a7e594e2a9e",
+  "measured_client_sha256": "9e7e7e71577a8c28be4f55923f3118891ff7898cfdabd122b771090de311855f",
+  "transport": "Unix socket, separate OS users on one host",
+  "keygen_workers": 2,
+  "runs": [
+    {
+      "fixture": "public-dev",
+      "prompt_ids": [
+        5211,
+        345,
+        892
+      ],
+      "expected_ids": [
+        345,
+        460,
+        466,
+        326
+      ],
+      "generated_ids": [
+        345,
+        460,
+        466,
+        326
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 60.91027462808415,
+      "generation_seconds": 8.232399187982082,
+      "position_seconds": [
+        2.285468698013574,
+        1.1865231387782842,
+        1.1861768199596554,
+        1.1917093091178685,
+        1.193779163993895,
+        1.188713044160977
+      ],
+      "encrypted_request_bytes": [
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 8303072291
+    },
+    {
+      "fixture": "france",
+      "prompt_ids": [
+        464,
+        3139,
+        286,
+        4881,
+        318
+      ],
+      "expected_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 53.748745136894286,
+      "generation_seconds": 10.511939727002755,
+      "position_seconds": [
+        2.2429486829787493,
+        1.1845009769313037,
+        1.1759205190464854,
+        1.1775838939938694,
+        1.1837016080971807,
+        1.1812718641012907,
+        1.1826019689906389,
+        1.1833795651327819
+      ],
+      "encrypted_request_bytes": [
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 8303072284
+    }
+  ]
+}

@@ -19,6 +19,7 @@
 !/results/combined-compact-session.patch
 !/results/tuned-radeon-compact.json
 !/results/perseus-blackwell.md
+!/results/perseus-heat-client.json
 !/ckks/
 /ckks/*
 !/ckks/*.go
@@ -46,3 +47,6 @@
 !/pretrained/generate_text.py
 !/pretrained/latent_probe.py
 !/pretrained/probe_chat.py
+!/transformer/
+/transformer/*
+!/transformer/client_greedy.py

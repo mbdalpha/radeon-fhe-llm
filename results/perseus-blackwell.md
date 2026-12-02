@@ -83,3 +83,35 @@ time -p python -u -m perseus.examples.gpt2.run_decode \
   --tokens 6 --device 0 --argmax --check --work-dir .cache/heat-known-run \
   --plan "bootstrap_placements/$plan" --configs "$config" --weights "$weights" --io-dir "$io"
 ```
+
+## Generate with client-side token selection
+
+The split client decrypts the logit frame and selects a token. The client adds the token and position embeddings, encrypts the resulting row, and sends it to the upstream evaluator. The evaluator keeps the encrypted key-value cache and runs all 12 HEAT blocks plus the vocabulary projection on ciphertexts. The client closes the Unix socket before decrypting the final reply. [Client source](../transformer/client_greedy.py) · [Perseus split evaluator](https://github.com/gladia-research-group/perseus/blob/d1728ff6c2011533f72c81d063da4c141d2e262f/python/perseus/serve/gpt2_decode.py)
+
+One RTX PRO 6000 served the model over a Unix socket. The unprivileged evaluator had a separate OS user on the same host, and its session reported `has_secret: false`. The evaluator's user lacked access to the client's work directory. Both runs matched all four plaintext reference tokens. [Split generation measurements](perseus-heat-client.json)
+
+| Public prompt | Prompt tokens | Correct replies | Key exchange and setup | Prompt and generation |
+|---|---:|---:|---:|---:|
+| First GPT-2 development window | 3 | 4 of 4 | 60.91 s | 8.23 s |
+| `The capital of France is` | 5 | 4 of 4 | 53.75 s | 10.51 s |
+
+Each prompt ran once in its own session. Setup starts at the Unix socket connection and includes program preparation, evaluation-key generation, transfer, and evaluator initialization. The first run prepared its model cache. The second reused that cache. The client sent about 8.3 GB of evaluation keys per session. Each encrypted input was 7,603,282 bytes and each encrypted logit frame was 2,097,414 bytes. Use public prompts for this experiment. Private prompts still require independent review of the evaluator and the feedback visible between replies.
+
+Reuse the CUDA build, weights, and capped HEAT plan from the diagnostic. Set `radeon_repo` to the absolute path of this repository, then run the following in the Perseus checkout with its Python environment active.
+
+```bash
+source scripts/local_env.sh
+model="$PWD/.cache/models/gladia/heat-gpt2/heat"
+plan="$PWD/bootstrap_placements/local_heat_gpt2_cutmax_cap"
+run=$(mktemp -d)
+CUDA_VISIBLE_DEVICES=0 python -u -m perseus.serve.gpt2_decode server \
+  --addr "$run/decode.sock" --plan "$plan" --weights "$model/weights.bin.zip" \
+  --work-dir "$run/server" &
+server_pid=$!
+trap 'kill -TERM "$server_pid" 2>/dev/null || true' EXIT
+printf '%s\n' '[5211,345,892]' | python "$radeon_repo/transformer/client_greedy.py" \
+  --socket "$run/decode.sock" --plan "$plan" --embeddings "$model/client.npz" \
+  --work "$run/client" --tokens 4
+wait "$server_pid"
+trap - EXIT
+```
