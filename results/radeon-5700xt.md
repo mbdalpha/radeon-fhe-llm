@@ -622,7 +622,16 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   -run '^TestSplitSessionCarriesState$' .
 ```
 
-For a complete checkpoint run with the new patch, use the same compact generation command. The `--exact-time` verification mode checks for the compact circuit in all 24 blocks and 47 refreshes per reply. That schedule still needs a measured full-model run.
+The full checkpoint returned both expected token IDs, 806 and 369, on the RX 5700 XT. All 24 blocks used compact time mixing on both replies. The evaluator logged 3,384 Radeon key-switch products and a 4,626,932,477-byte seeded request. [Full normalization measurements](tuned-radeon-exact-time.json)
+
+| Reply | Refreshes | Wall time | Sum of refresh time |
+|---|---:|---:|---:|
+| 806 | 47 | 27 min 19 s | 13 min 05 s |
+| 369 | 47 | 25 min 58 s | 13 min 04 s |
+
+The first interval includes evaluation-key setup and transfer over a local pipe. The second begins when the client receives the first token. The earlier compact run used 50 refreshes per reply on the same tuned checkpoint. Each build ran once. [Earlier compact measurements](tuned-radeon-compact.json)
+
+Use the compact generation command below with the exact normalization patch applied. Verify the resulting token and evaluator logs with `verify-full-radeon.py --exact-time`.
 
 ### Pack the four channel tiles into one ciphertext
 
