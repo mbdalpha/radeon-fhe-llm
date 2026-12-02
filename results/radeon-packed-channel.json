@@ -178,5 +178,52 @@
       4
     ],
     "active_power_samples": 1249
+  },
+  "exact_time_split_session": {
+    "scope": "Two encrypted requests to a separate local evaluator with carried recurrent state through checkpoint blocks 4, 5, and 6.",
+    "seeded_request_bytes": 4630078357,
+    "packed_channel_opencl_groups": 384,
+    "radeon_key_switch_products": 360,
+    "hidden_values_checked": 2048,
+    "frames": [
+      {
+        "reply": 1,
+        "output_max_absolute_error": 1.51e-06,
+        "refreshes_by_block": [
+          1,
+          2,
+          2
+        ]
+      },
+      {
+        "reply": 2,
+        "output_max_absolute_error": 8.88e-07,
+        "refreshes_by_block": [
+          1,
+          2,
+          2
+        ]
+      }
+    ],
+    "fixtures": [
+      {
+        "block": 4,
+        "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+        "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+        "time_norm_polynomial_degree": 31
+      },
+      {
+        "block": 5,
+        "fixture_sha256": "2ca5d5d953c861a0cc3b00ef8761eabd96c7f5e32a3a9c13ad7f642b07a44fc0",
+        "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+        "time_norm_polynomial_degree": 31
+      },
+      {
+        "block": 6,
+        "fixture_sha256": "1125e42547189a97f917cb80f03a715f80321a27d6c9dc9039ccab8fb7bdcc35",
+        "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+        "time_norm_polynomial_degree": 31
+      }
+    ]
   }
 }

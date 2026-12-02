@@ -646,6 +646,8 @@ On the RX 5700 XT at degree 65,536, five warm pairs compared both layouts on the
 
 A separate evaluator used packed channels in two encrypted replies through checkpoint blocks 3 and 4. The client checked all 2,048 output values, with a maximum absolute error of 1.05 × 10⁻⁶. The extra seeded rotation key added 3,145,880 bytes to the request. This session used the earlier compact time-mix schedule. [Split-session measurements](radeon-packed-channel.json)
 
+A second split test combined packed channels with the revised normalization in blocks 4 through 6. The evaluator carried encrypted recurrent state across both requests and ran 384 packed OpenCL groups. The client verified all 2,048 output values, with a maximum absolute error of 1.51 × 10⁻⁶. Each request used five refreshes across the three blocks. [Combined split measurements](radeon-packed-channel.json)
+
 Apply the [packed-channel patch](packed-channel-layout.patch) after the six patches in the compact-generation recipe below. Use the same OpenCL loader and heartbeat.
 
 ```bash
@@ -656,7 +658,7 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=12GiB \
   -run '^TestRadeonFourPackedChannelTiles$' .
 ```
 
-In the split client, select the packed channel circuit with `RADEON_SEEDED_SESSION=packed` and `-block-log-n 16`. To compose both experiments, apply the exact normalization patch before the packed-channel patch. The full-run verifier accepts `--exact-time --packed-channel` and checks the seeded key bytes and group count. Full-model latency for that combination remains open.
+In the split client, select the packed channel circuit with `RADEON_SEEDED_SESSION=packed` and `-block-log-n 16`. To reproduce the combined split test, apply the exact normalization patch before the packed-channel patch and set `RADEON_SEEDED_SESSION=packed` in the three-block command above. The full-run verifier accepts `--exact-time --packed-channel` and checks the seeded key bytes and group count. Full-model latency for that combination remains open.
 
 ### Full tuned generation with compact time mixing
 
