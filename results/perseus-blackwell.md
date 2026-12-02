@@ -740,3 +740,11 @@ done
 ```
 
 For the 1,024-at-0.1 candidate, copy the shipped selector's `PLAN_CMD.txt` to an experimental selector directory. Change `sign=hybrid:6000:0.5` to `sign=hybrid:1024:0.1` and keep `fine=512`. Clear any existing `PF_SELECT_SIGN` environment setting. Capture and replan the selector using the same weights and feedback circuit as the [encrypted selector comparison](#test-the-alternative-selector-in-encrypted-feedback).
+
+### Build the 1,024-way selector placement on CPU
+
+The CPU recorder captured the complete folded HEAT decoder. The candidate selected the expected token at four public teacher-forced positions. The planner changed only `block_13_placement.json`. All other placement files and the runtime configuration matched the existing generation plan byte for byte.
+
+The native strict compiler accepted the [candidate placement](perseus-heat-selector-h1024-placement.json) against the selector graph from the complete capture and the planned tail input at level 32 and degree 2. The selector exits at level 48 and degree 2. It schedules 26 CKKS refreshes and 10 TFHE lookup batches. The shipped selector schedules 15 CKKS refreshes and 13 TFHE lookup batches. The candidate trades fewer TFHE inputs for more CKKS refreshes. The check covers selector compilation and simulated decoding. Complete encrypted feedback and latency for this placement still need measurement.
+
+To try the saved placement, start with a copy of the exact folded generation plan used in the encrypted selector comparison. Install the candidate file as `block_13_placement.json` in that copy. Start the encrypted evaluator with the copied plan and the experimental selector directory from the previous section. Use the same copied plan on the client.
