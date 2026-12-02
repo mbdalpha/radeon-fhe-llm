@@ -534,7 +534,7 @@ For a remote GPU, pass `-connections N` to both mutual TLS forwarders, where `N`
 
 The trained one-quadratic checkpoint ran all 12 blocks across four independent TLS connections over TCP loopback on one RTX PRO 6000 host. The client and evaluator used separate OS users. All 16 generated IDs matched the plaintext reference. Only the first connection uploaded the 6.60 GB evaluation bundle. Each of the next three exchanged 325 request bytes and 17,900 reply bytes during setup, before sending the prompt. Median reconnect setup took 4.60 ms on loopback, with a range of 3.86 to 5.86 ms. [Wire counts and token IDs](perseus-heat-resident-keys.json)
 
-The cross-host direct upload was stopped during the first bundle transfer at a sampled rate of 0.64 MB/s. A separate bulk-transfer attempt timed out waiting for the shared devbox compute lock before key generation. WAN reconnect time remains unmeasured.
+The first cross-host direct upload was stopped during the bundle transfer at a sampled rate of 0.64 MB/s. A separate bulk-transfer attempt timed out waiting for the shared devbox compute lock before key generation. Both attempts ended before inference.
 
 ## Install evaluation keys before starting the service
 
@@ -555,4 +555,12 @@ Add `--enrolled-keys "$installed"` to the evaluator command and `--client-profil
 
 On one RTX PRO 6000, two fresh client and evaluator pairs reused the same 6.60 GB installed bundle. Both evaluators ran under a separate OS user. They reported no secret key, and the evaluator user could not read the client directory. All eight generated token IDs matched the plaintext reference. Each fresh session sent 325 setup bytes from the client and uploaded zero evaluation-key bytes. First-request setup took 20.54 and 19.07 seconds, including compilation, bundle verification, and GPU import. [Restart results](perseus-heat-enrollment.json)
 
-The devbox CPU client generated a separate enrollment from the [recorded manifest](perseus-heat-enrollment-manifest.json) without the GPU as part of key generation. That bundle is ready for one-time installation on a remote evaluator. The measured restart test used a Unix socket on one host.
+## Restart the enrolled evaluator across hosts
+
+The devbox CPU client generated a separate enrollment from the [recorded manifest](perseus-heat-enrollment-manifest.json). An encrypted file transfer installed the 6.60 GB evaluation bundle on the Blackwell host in 20 minutes 39 seconds. The client kept its decryption key on the devbox.
+
+Two fresh evaluator processes each served three mutual TLS connections. Each connection started an empty attention cache. The six runs used two public prompts of three and five tokens. All 24 generated token IDs matched the plaintext reference across 42 encrypted positions. The evaluator reported no secret key, both TLS forwarders recorded matching application byte counts, and each connection uploaded zero evaluation-key bytes. [Measurements](perseus-heat-enrolled-wan.json)
+
+Setup for the two fresh evaluators took 29.44 and 26.37 seconds, including compilation, bundle verification, and GPU import. The four resident reconnects took a median of 355 ms, with a range of 343 to 453 ms. After setup, the first token took a median of 13.28 seconds, with a range of 8.77 to 21.62 seconds across six prompts.
+
+After the first token, the client took a median of 3.54 seconds per token across 18 steps, equivalent to 0.28 tokens per second. The range was 2.59 to 5.28 seconds. The median GPU forward pass was 1.05 seconds. The paired median time outside that pass was 2.50 seconds. Each step sent a 1.31 MB encrypted embedding and received a 2.10 MB encrypted activation. The client used the reply to select and encrypt the next token's embedding.
