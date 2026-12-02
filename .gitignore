@@ -9,6 +9,7 @@
 !/results/seeded-session.patch
 !/results/radeon-refresh.patch
 !/results/radeon-heartbeat.c
+!/results/screen-time-mix-depth.py
 !/ckks/
 /ckks/*
 !/ckks/*.go

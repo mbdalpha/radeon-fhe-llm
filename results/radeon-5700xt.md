@@ -319,6 +319,32 @@ cc -std=c11 -O2 -Ickks -Ickks/include results/radeon-heartbeat.c ckks/opencl.c \
 RUSTICL_ENABLE=radeonsi ./radeon-heartbeat 'RX 5700 XT'
 ```
 
+### Time-mix depth screen
+
+The time-mix readout is linear in the projected input and the carried scan. Folding its public coefficients together removes one rescale from the readout path. Evaluating the cubic as a sum of a linear term and a quadratic times a linear term removes another level from the critical path. Across both trained fixture sequences and all 24 blocks, these rewrites matched 147,456 gate values within 2.09 × 10⁻¹⁷ in float64. Folding the token shift into a complex input projection matched 432 sampled rows within 4.45 × 10⁻¹⁶.
+
+The level model covers 32 tokens across all 24 blocks. It counts only refreshes of the normalized time-mix input and the carried scan. The limb count sums the active input-projection primes over those tokens and blocks. [Screening script](screen-time-mix-depth.py)
+
+| Variant | Modeled time-mix refreshes | Input-projection limb steps |
+|---|---:|---:|
+| Current | 1,008 | 8,448 |
+| Paired refresh | 768 | 8,448 |
+| Paired refresh with fused readout and balanced cubic | 768 | 6,912 |
+| Also fold the token shift | 763 | 5,376 |
+| Also use time variance bias where it fits | 699 | 5,472 |
+
+The fused readout and balanced cubic preserve the paired refresh schedule with nine active input-projection primes. The degree-65,536 ciphertext check for this rewrite is queued. The remaining variants are level models and scalar arithmetic checks. Encrypted error and wall time remain unmeasured.
+
+Run the screen with the 24-block tuned export and the scale-aligned build described below.
+
+```bash
+ckks/radeon-ckks -parameters > tuned-parameters.json
+reference=pretrained/work/candidate-reference
+model=pretrained/work/candidate-model
+python pretrained/fit_variance_normalization.py --fixtures "$reference" > time-mix-fits.json
+python3 results/screen-time-mix-depth.py "$reference" "$model" time-mix-fits.json tuned-parameters.json
+```
+
 ### Reproduce the scale-aligned profile
 
 Apply the [experimental patch](scale-aligned-14-prime.patch) in a separate checkout. It reconstructs the measured circuit from the published source at revision `fd86db86638dfc3772551df224c586a64d0f7295`. Then build with the OpenCL environment described in the README.
