@@ -16,6 +16,7 @@ VOCABULARY = 50257
 MAX_POSITIONS = 16
 MAX_PROMPT_BYTES = 4096
 SESSION_PROTOCOL = "greedy-session-v1"
+HIDDEN_READOUT = "hidden-v1"
 
 
 def read_prompt(source, count):
@@ -38,11 +39,17 @@ def read_requests(source, count, capacity):
         yield parse_prompt(raw, count, capacity)
 
 
+def local_logits(hidden, weights, gain, bias):
+    centered = hidden - hidden.mean()
+    normalized = centered / np.sqrt(np.mean(centered * centered) + 1e-5)
+    return weights @ (normalized * gain + bias)
+
+
 def generate(args, prompts):
     from perseus import config
     from perseus.client import Client, ClientSecret, Remote, contract_hash, pack_token_rows
     from perseus.examples.gpt2.head import decode_logits
-    from perseus.impl.layout import Dims
+    from perseus.impl.layout import Dims, decode_tokens
 
     first = next(prompts, None)
     if first is None:
@@ -53,6 +60,14 @@ def generate(args, prompts):
         wte, wpe = archive["wte"], archive["wpe"]
     if wte.shape != (VOCABULARY, dims.dim) or wpe.shape != (1024, dims.dim):
         raise ValueError("expected a GPT-2 small client.npz embedding archive")
+    readout = "logits"
+    if args.local_head is not None:
+        with np.load(args.local_head, allow_pickle=False) as archive:
+            gain, bias = (np.asarray(archive[name], dtype=np.float64) for name in ("gain", "bias"))
+        if any(v.shape != (dims.dim,) or not np.isfinite(v).all() for v in (gain, bias)):
+            raise ValueError("expected finite final LayerNorm gain and bias for GPT-2 small")
+        head_weights = np.asarray(wte, dtype=np.float64)
+        readout = HIDDEN_READOUT
 
     cfg = config.plan_runtime(args.plan, "n32", base=config.preset("n32_gpt2_decode"))
     crypto = Client(ClientSecret.generate(), chain=cfg["chain.preset"] or "n32", complex=True)
@@ -62,12 +77,16 @@ def generate(args, prompts):
         hello = {"tokens": capacity or max(3, len(first) + args.tokens - 1), "argmax": False}
         if capacity is not None:
             hello["request_protocol"] = SESSION_PROTOCOL
+        if args.local_head is not None:
+            hello["readout"] = readout
         manifest = remote.handshake(contract_hash(cfg), **hello)
         level = manifest["input"]["level"]
         if manifest["n_layers"] != 12 or type(level) is not int or manifest["input"]["deg"] != 1:
             raise ValueError("evaluator manifest does not describe the 12-block GPT-2 decoder")
         if capacity is not None and manifest.get("request_protocol") != SESSION_PROTOCOL:
             raise ValueError("evaluator does not support independent requests on one session")
+        if manifest.get("readout", "logits") != readout:
+            raise ValueError("evaluator output does not match the selected client head")
         keys = remote.provide_keys(threads=args.threads)
         if keys["ready"]["has_secret"] is not False:
             raise ValueError("evaluator session reports an unexpected secret key")
@@ -91,15 +110,20 @@ def generate(args, prompts):
                     meta["restart"] = True
                 header, outputs = remote.run([frame], **meta)
                 if header.get("t") != pos or len(outputs) != 1:
-                    raise ValueError("expected one encrypted logit frame for the current position")
+                    raise ValueError("expected one encrypted frame for the current position")
                 sent.append(len(frame))
                 received.append(len(outputs[0]))
                 if capacity is None and pos + 1 == input_count:
                     remote.close()
                 if pos + 1 >= len(prompt):
-                    logits = decode_logits(decoder, outputs, VOCABULARY, dims.N)
+                    if args.local_head is None:
+                        logits = decode_logits(decoder, outputs, VOCABULARY, dims.N)
+                    else:
+                        slots = np.real(crypto.decrypt(outputs[0])[0])
+                        hidden, = decode_tokens(slots, dims.N, dims.hid, dims.dim, 1)
+                        logits = local_logits(hidden, head_weights, gain, bias)
                     if logits.shape != (VOCABULARY,) or not np.isfinite(logits).all():
-                        raise ValueError("decrypted logit frame has an invalid shape or non-finite values")
+                        raise ValueError("decoded logits have an invalid shape or non-finite values")
                     generated.append(int(np.argmax(logits)))
                 step_seconds.append(time.monotonic() - step_start)
             report = {"generated_ids": generated, "evaluator_blocks": manifest["n_layers"],
@@ -120,6 +144,7 @@ def main():
     parser.add_argument("--socket", type=Path, required=True)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--embeddings", type=Path, required=True)
+    parser.add_argument("--local-head", type=Path, help="final LayerNorm gain and bias archive for hidden-state replies")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--tokens", type=int, default=4)
     parser.add_argument("--threads", type=int, default=2)
@@ -132,6 +157,8 @@ def main():
         parser.error("--threads must be positive")
     if args.tokens < 1:
         parser.error("--tokens must be positive")
+    if args.local_head is not None and args.session_positions is None:
+        parser.error("--local-head requires --session-positions")
     try:
         source = sys.stdin.buffer
         if args.session_positions is None:

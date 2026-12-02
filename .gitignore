@@ -82,3 +82,6 @@
 !/results/perseus-heat-scoped-keys.json
 !/results/perseus-heat-folded-wan.json
 !/transformer/serve_scoped_probe.py
+!/results/perseus-heat-client-head.patch
+!/results/perseus-heat-client-head.json
+!/transformer/serve_hidden_probe.py

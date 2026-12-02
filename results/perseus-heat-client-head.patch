@@ -1,0 +1,43 @@
+diff --git a/python/perseus/impl/driver.py b/python/perseus/impl/driver.py
+index 0e119a8..ce66b58 100644
+--- a/python/perseus/impl/driver.py
++++ b/python/perseus/impl/driver.py
+@@ -10,6 +10,7 @@ computes); masks follow ``Rt``'s adopt / stage / evict cycle. Details: docs/ARCH
+ """
+ from __future__ import annotations
+
++from itertools import islice
+ import json
+ import os
+ import resource
+@@ -491,6 +492,7 @@ class Recorder:
+         fhe.pt_var, fhe.var = rec_pt_var, rec_var
+         self._fakecap = fakecap
+         self.values = True
++        self.include_tail = True
+         self.first = 0                     # the position of token 0 (Llama decode: 1, the BOS prefix holds 0)
+         self.restart = True                # token 0 resets the model (start()); False: it continues from its state
+                                            # (a decode after a prefill hand-off)
+@@ -516,7 +518,12 @@ class Recorder:
+         m.token_begin(pos)
+         x = m.encode_input(row)
+         caches = [m.stage_caches(i) for i in range(self.n_layers)]
+-        for i, (_label, pre, fn) in enumerate(m.token_stages(x, pos)):
++        stages = m.token_stages(x, pos)
++        if not self.include_tail:
++            if argmax:
++                raise ValueError("encrypted argmax needs the vocabulary stage")
++            stages = islice(stages, self.n_layers)
++        for i, (_label, pre, fn) in enumerate(stages):
+             if pre is not None:
+                 m.rt.ops.load_pts(pre)
+             kv_pre = {}
+@@ -1089,7 +1096,7 @@ class PlannedRun:
+         self._staged = t
+         t_patch = time.time() - tt - t_rec
+         info = []
+-        n_blocks = self.rec.n_layers + 1
++        n_blocks = self.rec.n_layers + int(self.rec.include_tail)
+         for b in range(n_blocks):
+             if b == 0:
+                 x = self.input_ct(t, rows, self.progs[self.labels[0]]) if entry is None else entry

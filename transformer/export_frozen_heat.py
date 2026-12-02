@@ -11,7 +11,7 @@ from torch import nn
 from transformers import AutoTokenizer, GPT2Config, GPT2LMHeadModel
 
 from perseus.examples.gpt2.run_generate import greedy_reference
-from perseus.examples.gpt2.weights import RawStore
+from perseus.examples.gpt2.weights import LNF, RawStore
 from perseus.export import export_weights
 
 
@@ -70,6 +70,7 @@ def main():
     with np.load(archive.with_name('client.npz')) as embeddings:
         np.testing.assert_array_equal(embeddings['wte'][output.tolist()] + embeddings['wpe'][:HORIZON],
                                       expected.hidden_states[0][0].numpy())
+    np.savez(archive.with_name('head.npz'), gain=store.tensor(LNF + '.weight'), bias=store.tensor(LNF + '.bias'))
     receipt = {'variant': args.variant, 'prompt_token_ids': prefix, 'matched_generated_token_ids': actual,
                'folded_norms': 2 * len(evidence['folded_blocks']), 'archive_sha256': digest(archive),
                'configs_sha256': digest(circuit_path)}

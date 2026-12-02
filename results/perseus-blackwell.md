@@ -427,3 +427,35 @@ Each input frame was 1,311,052 bytes and each reply frame was 2,097,413 bytes. W
 The client used the full 8.30 GB evaluation bundle for this cross-host check. Total setup was 29 minutes 1 second, including 24 minutes 53 seconds for the bundle send and 2 minutes 27 seconds waiting for the shared devbox lock. The second request reused the keys. The smaller key bundle above was tested in a separate same-host session. These experiments used public prompts.
 
 Use the patched folded plan from the scoped-key experiment. Run `serve_compact_probe.py` through the encrypted bulk receiver and use the direct mutual TLS bridge for the request stream. Start the client through the bulk sender with the same plan, the folded embeddings, and `--session-positions 8`. Keep the secret key and token selection on the client. [Key transfer commands](#transfer-the-evaluation-bundle-separately) · [TLS bridge commands](#measure-the-compact-frames-over-direct-tls)
+
+## Run the vocabulary head on the client
+
+The evaluator runs the 12 encrypted blocks and returns the last block's encrypted activation. The client decrypts it, applies the final LayerNorm, and computes vocabulary logits with the tied embeddings it already holds. The encrypted KV cache stays on the evaluator. The compiler drops the vocabulary stage and its five bootstraps.
+
+Five matched pairs alternated the two profiles on one RTX PRO 6000. The client and evaluator used separate OS users and communicated over a Unix socket. Each profile matched all 40 generated token IDs, from two public prompts in each session. The evaluator reported `has_secret: false` on every session. [Measurements](perseus-heat-client-head.json)
+
+The median of the five warm client position medians fell from 1.121 to 1.073 seconds. The session medians ranged from 1.119 to 1.130 seconds with the encrypted head and from 1.068 to 1.077 seconds with the client head. The measured evaluator forward and export time fell from 1.103 to 1.045 seconds. Exported replies remained about 2.10 MB. The median key bundle fell by 168.2 MB to 6.60 GB. These timings exclude the initial connection setup and the first position of each session.
+
+Apply the [client head patch](perseus-heat-client-head.patch) in the pinned Perseus checkout, after the two folded normalization patches. Use the compact folded plan from the scoped-key experiment. The folded export produces `head.npz` beside `client.npz`.
+
+```bash
+patch --directory "$perseus" -p1 < "$radeon_repo/results/perseus-heat-client-head.patch"
+CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_hidden_probe.py" \
+  --socket "$run/hidden.sock" --plan "$compact" --weights "$decode/folded/weights.bin.zip" \
+  --work-dir "$run/hidden-server"
+```
+
+In the client environment, send the same public prompts as in the split check. Pass `--local-head` to select the matching response format.
+
+```bash
+printf '%s\n' '[464,3139,286,4881,318]' '[5211,345,892]' | \
+  python "$radeon_repo/transformer/client_greedy.py" --socket "$run/hidden.sock" \
+  --plan "$compact" --embeddings "$decode/folded/client.npz" --local-head "$decode/folded/head.npz" \
+  --work "$run/hidden-client" --session-positions 8 --tokens 4 --threads 2
+```
+
+### Screen a quadratic activation in the last block
+
+A quadratic fit shared by all channels in a layer raised held-out perplexity from 59.55 to 111.61 when three successive late blocks used it. Fitting each channel separately and replacing only the final block gave 61.19 on the same 2,048 WikiText-2 validation tokens. Both whole-model substitutions produced non-finite logits. [Calibration settings and scores](perseus-heat-client-head.json)
+
+Two float64 folds of the final-block quadratic matched the original quadratic MLP output to 4.41 × 10⁻¹³ across 44 real activations from the two public prompts. Folding an affine shift into the input projection lowered the largest input magnitude to the square from 354.30 to 5.37. The quadratic circuit still needs an encrypted GPU run.
