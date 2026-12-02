@@ -13,6 +13,8 @@ REFRESHES_PER_REPLY = 71
 STARTUP_BYTES = 5_721_140_373
 PRODUCTS_PER_REFRESH = 36
 COMPACT_STREAMING_BLOCKS = {4, 5, 6}
+PACKED_ROTATION_BYTES = 3_145_880
+PACKED_GROUPS_PER_BLOCK = 64
 
 
 def require(condition, message):
@@ -35,7 +37,7 @@ def seconds(value):
     return sum(float(amount) * units[unit] for amount, unit in pairs)
 
 
-def verify(token_log, evaluator_log, compact=False, *, exact_time=False):
+def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False):
     replies = [json.loads(line) for line in token_log.splitlines()]
     ids = [row["token_id"] for row in replies]
     require(ids == TOKEN_IDS, "client tokens do not match the tuned native model")
@@ -48,6 +50,7 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False):
                                  r"Evaluated encrypted block (\d+) for sample 1/1 \((\d+) refreshes\)"))
     startup_bytes = STARTUP_BYTES
     refreshes_per_reply = REFRESHES_PER_REPLY
+    require(not packed_channel or compact or exact_time, "packed channel requires a compact time-mix trace")
     if compact or exact_time:
         streaming_blocks = set() if exact_time else COMPACT_STREAMING_BLOCKS
         pattern = re.compile(r"Block (\d+) time mix uses (compact|streaming)")
@@ -64,6 +67,12 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False):
         evaluator_log = "\n".join(phases)
         startup_bytes = 4_626_932_477
         refreshes_per_reply = sum(counts)
+    if packed_channel:
+        startup_bytes += PACKED_ROTATION_BYTES
+        expected_groups = LAYERS * len(ids) * PACKED_GROUPS_PER_BLOCK
+        packed_groups = list(records(evaluator_log, "Packed channel ran ",
+                                    r"Packed channel ran (\d+) OpenCL groups"))
+        require(packed_groups == [(str(expected_groups),)], "packed channel group count differs")
     phase_records = list(records(evaluator_log, "Block ",
                                  r"Block (\d+) sample 1 phases (\S+) preparation, (\S+) refresh, (\S+) evaluation"))
     expected_order = list(range(LAYERS)) * len(ids)
@@ -88,8 +97,11 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False):
                             r"Radeon refresh products: (\d+) total, (\d+) two-worker; .+"))
     expected_products = str(sum(row["refreshes"] for row in frames) * PRODUCTS_PER_REFRESH)
     require(products == [(expected_products, expected_products)], "Radeon key-switch product counts differ")
-    return {"frames": frames, "seeded_request_bytes": startup_bytes,
-            "radeon_key_switch_products": int(expected_products)}
+    result = {"frames": frames, "seeded_request_bytes": startup_bytes,
+              "radeon_key_switch_products": int(expected_products)}
+    if packed_channel:
+        result["packed_channel_opencl_groups"] = expected_groups
+    return result
 
 
 def main():
@@ -99,10 +111,11 @@ def main():
     circuit = parser.add_mutually_exclusive_group()
     circuit.add_argument("--compact", action="store_true", help="verify the combined compact time-mix run")
     circuit.add_argument("--exact-time", action="store_true", help="verify compact time mixing in all 24 blocks")
+    parser.add_argument("--packed-channel", action="store_true", help="verify the packed channel groups and extra rotation key")
     args = parser.parse_args()
     try:
         result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(),
-                        args.compact, exact_time=args.exact_time)
+                        args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))

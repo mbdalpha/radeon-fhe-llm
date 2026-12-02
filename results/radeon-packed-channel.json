@@ -1,0 +1,182 @@
+{
+  "base_revision": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "residual_modulus_primes": 14,
+  "fixtures": [
+    {
+      "block": 3,
+      "fixture_sha256": "5632fe8d9c764d668c3f588183deef7af19fa3bb1e8458833371fc85a3b9a403",
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719"
+    },
+    {
+      "block": 4,
+      "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719"
+    },
+    {
+      "block": 23,
+      "fixture_sha256": "57fd64be976f5c5d137153fae1713dd8969e46a09d99ae265e4c452c1b5ccdcd",
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719"
+    }
+  ],
+  "matched_channel_branch": {
+    "scope": "One trained 1024-channel branch at ring degree 65536 on the RX 5700 XT.",
+    "timed_output_values": 10240,
+    "warmup_pairs": 1,
+    "layouts": {
+      "grouped": {
+        "opencl_groups_per_sample": 256,
+        "seconds": [
+          17.811359267,
+          17.217251737,
+          16.578990203,
+          16.645314135,
+          16.498771701
+        ],
+        "median_seconds": 16.645314135,
+        "range_seconds": [
+          16.498771701,
+          17.811359267
+        ],
+        "max_error": 3.72152e-08
+      },
+      "packed": {
+        "opencl_groups_per_sample": 64,
+        "seconds": [
+          6.649978437,
+          6.791938571,
+          6.95333727,
+          5.782886061,
+          6.131280845
+        ],
+        "median_seconds": 6.649978437,
+        "range_seconds": [
+          5.782886061,
+          6.95333727
+        ],
+        "max_error": 1.30713e-07
+      }
+    },
+    "block": 23,
+    "input": "Six trained channel normalization activations. Each pair uses the same ciphertext.",
+    "timing_scope": "Complete channel branch with CPU rotations, OpenCL groups and transfers, nonlinear gates, and final reduction. Weight preparation, key setup, and plaintext verification are outside the timer.",
+    "active_power_samples": 635,
+    "runs": [
+      {
+        "round": 0,
+        "layout": "grouped",
+        "elapsed_seconds": 18.415780073,
+        "opencl_groups": 256,
+        "output_values": 1024,
+        "max_absolute_error": 3.29298e-08
+      },
+      {
+        "round": 0,
+        "layout": "packed",
+        "elapsed_seconds": 6.213338947,
+        "opencl_groups": 64,
+        "output_values": 1024,
+        "max_absolute_error": 1.30713e-07
+      },
+      {
+        "round": 1,
+        "layout": "packed",
+        "elapsed_seconds": 6.649978437,
+        "opencl_groups": 64,
+        "output_values": 1024,
+        "max_absolute_error": 1.02839e-07
+      },
+      {
+        "round": 1,
+        "layout": "grouped",
+        "elapsed_seconds": 17.811359267,
+        "opencl_groups": 256,
+        "output_values": 1024,
+        "max_absolute_error": 3.72152e-08
+      },
+      {
+        "round": 2,
+        "layout": "grouped",
+        "elapsed_seconds": 17.217251737,
+        "opencl_groups": 256,
+        "output_values": 1024,
+        "max_absolute_error": 3.23619e-08
+      },
+      {
+        "round": 2,
+        "layout": "packed",
+        "elapsed_seconds": 6.791938571,
+        "opencl_groups": 64,
+        "output_values": 1024,
+        "max_absolute_error": 8.31874e-08
+      },
+      {
+        "round": 3,
+        "layout": "packed",
+        "elapsed_seconds": 6.95333727,
+        "opencl_groups": 64,
+        "output_values": 1024,
+        "max_absolute_error": 7.3451e-08
+      },
+      {
+        "round": 3,
+        "layout": "grouped",
+        "elapsed_seconds": 16.578990203,
+        "opencl_groups": 256,
+        "output_values": 1024,
+        "max_absolute_error": 3.69957e-08
+      },
+      {
+        "round": 4,
+        "layout": "grouped",
+        "elapsed_seconds": 16.645314135,
+        "opencl_groups": 256,
+        "output_values": 1024,
+        "max_absolute_error": 3.10256e-08
+      },
+      {
+        "round": 4,
+        "layout": "packed",
+        "elapsed_seconds": 5.782886061,
+        "opencl_groups": 64,
+        "output_values": 1024,
+        "max_absolute_error": 8.91514e-08
+      },
+      {
+        "round": 5,
+        "layout": "packed",
+        "elapsed_seconds": 6.131280845,
+        "opencl_groups": 64,
+        "output_values": 1024,
+        "max_absolute_error": 8.67452e-08
+      },
+      {
+        "round": 5,
+        "layout": "grouped",
+        "elapsed_seconds": 16.498771701,
+        "opencl_groups": 256,
+        "output_values": 1024,
+        "max_absolute_error": 2.77121e-08
+      }
+    ],
+    "timed_max_absolute_error": 1.02839e-07
+  },
+  "split_session": {
+    "scope": "Two encrypted replies through trained blocks 3 and 4 using folded packed channels.",
+    "seeded_startup_bytes": 4630078357,
+    "additional_seeded_rotation_key_bytes": 3145880,
+    "channel_opencl_groups": 256,
+    "radeon_key_switch_products": 288,
+    "hidden_values_checked": 2048,
+    "reply_max_absolute_errors": [
+      1.05e-06,
+      8.92e-07
+    ],
+    "blocks": [
+      3,
+      4
+    ],
+    "active_power_samples": 1249
+  }
+}

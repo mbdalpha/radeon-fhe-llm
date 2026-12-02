@@ -624,6 +624,31 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
 
 For a complete checkpoint run with the new patch, use the same compact generation command. The `--exact-time` verification mode checks for the compact circuit in all 24 blocks and 47 refreshes per reply. That schedule still needs a measured full-model run.
 
+### Pack the four channel tiles into one ciphertext
+
+The channel path temporarily uses 4,096 logical slots for the four 1,024-channel tiles. It evaluates the learned channel gate in those slots, then sums the readout contributions with two rotations. The result uses 1,024 slots and the residual's canonical scale.
+
+On the RX 5700 XT at degree 65,536, five warm pairs compared both layouts on the same trained block-23 ciphertexts. Each pair used a different activation and the leading layout alternated. The timer covered the complete channel branch, including host rotations, transfers, the nonlinear gate, and the final reduction. The test excluded preparation and key setup. All 10,240 timed output values passed, with a maximum absolute error of 1.03 × 10⁻⁷. The Radeon was active at every recorded power sample. [Matched branch measurements](radeon-packed-channel.json)
+
+| Channel layout | Median over five timed runs | Range | OpenCL groups per sample |
+|---|---:|---:|---:|
+| Separate tiles with shared output rotations | 16.645 s | 16.499–17.811 s | 256 |
+| Four tiles in one ciphertext | 6.650 s | 5.783–6.953 s | 64 |
+
+A separate evaluator used packed channels in two encrypted replies through checkpoint blocks 3 and 4. The client checked all 2,048 output values, with a maximum absolute error of 1.05 × 10⁻⁶. The extra seeded rotation key added 3,145,880 bytes to the request. This session used the earlier compact time-mix schedule. [Split-session measurements](radeon-packed-channel.json)
+
+Apply the [packed-channel patch](packed-channel-layout.patch) after the six patches in the compact-generation recipe below. Use the same OpenCL loader and heartbeat.
+
+```bash
+reference="$PWD/pretrained/work/candidate-reference"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=12GiB \
+  RADEON_TEST_GPU='RX 5700 XT' PACKING_FIXTURE="$reference/pbd430a-block-23.bin" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 1050s \
+  -run '^TestRadeonFourPackedChannelTiles$' .
+```
+
+In the split client, select the packed channel circuit with `RADEON_SEEDED_SESSION=packed` and `-block-log-n 16`. To compose both experiments, apply the exact normalization patch before the packed-channel patch. The full-run verifier accepts `--exact-time --packed-channel` and checks the seeded key bytes and group count. Full-model latency for that combination remains open.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)

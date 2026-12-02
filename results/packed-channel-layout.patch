@@ -1,0 +1,555 @@
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -28,19 +28,20 @@
+ }
+ 
+ type blockEvaluator struct {
+-	eval         *ckks.Evaluator
+-	boot         *bootstrapping.Evaluator
+-	timeMix      timeMixEvaluator
+-	compactTime  *compactTimeMix
+-	timeGain     []float64
+-	channelGain  []float64
+-	norms        [2]normPolynomial
+-	channelBias  *varianceBiasFit
+-	channelTiles []channelTile
+-	pairGPU      *gpuProjection
+-	outputGPU    *gpuProjection
+-	refreshCount int
+-	refreshTime  time.Duration
++	eval          *ckks.Evaluator
++	boot          *bootstrapping.Evaluator
++	timeMix       timeMixEvaluator
++	compactTime   *compactTimeMix
++	timeGain      []float64
++	channelGain   []float64
++	norms         [2]normPolynomial
++	channelBias   *varianceBiasFit
++	packedChannel *packedChannel
++	channelTiles  []channelTile
++	pairGPU       *gpuProjection
++	outputGPU     *gpuProjection
++	refreshCount  int
++	refreshTime   time.Duration
+ }
+ 
+ func (b *blockEvaluator) refreshTo(ct *rlwe.Ciphertext, required int) (*rlwe.Ciphertext, error) {
+@@ -61,6 +62,9 @@
+ }
+ 
+ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	if b.packedChannel != nil {
++		return b.packedChannel.apply(b.eval, x, b.pairGPU, b.outputGPU, false)
++	}
+ 	input := x.CopyNew()
+ 	b.eval.DropLevel(input, input.Level()-channelProjectionLevel)
+ 	uploaded, _, err := b.channelTiles[0].pair.upload(input, b.eval, b.pairGPU)
+@@ -213,7 +217,7 @@
+ 	return out, err
+ }
+ 
+-func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit) (blockEvaluator, error) {
++func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
+ 	var b blockEvaluator
+ 	if compactFit != nil {
+ 		compact, err := newCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel])
+@@ -236,6 +240,15 @@
+ 			mix: weights.mix, previousMix: complement(weights.mix),
+ 			decay: weights.decay, inject: complement(weights.decay), c: weights.c, direct: weights.direct,
+ 			p0: weights.p0, p1: weights.p1, p2: weights.p2}
++	}
++	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
++	if packed != nil {
++		channel, err := preparePackedChannel(params, f, blockBaby)
++		if err != nil {
++			return b, err
++		}
++		b.packedChannel, b.pairGPU, b.outputGPU = &channel, packed.pair, packed.readout
++		return b, nil
+ 	}
+ 	tiles := make([]channelTile, f.hidden/f.width)
+ 	for i := range tiles {
+@@ -265,7 +278,6 @@
+ 		}
+ 		tiles[i] = channelTile{pair: kr, output: wv, q: scaleCoefficients(f.q), r: scaleCoefficients(f.r)}
+ 	}
+-	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
+ 	b.channelTiles, b.pairGPU, b.outputGPU = tiles, gpus[channelProjectionLevel], gpus[channelOutputLevel]
+ 	fmt.Printf("Prepared %d paired channel-mix tiles and two time-mix projections\n", len(tiles))
+ 	return b, nil
+@@ -338,7 +350,7 @@
+ 		return err
+ 	}
+ 	defer closeGPUs()
+-	b, err := prepareBlock(params, f.blockWeights, gpus, nil)
++	b, err := prepareBlock(params, f.blockWeights, gpus, nil, nil)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -402,7 +414,7 @@
+ 	for i, fixture := range fixtures {
+ 		if i > 0 {
+ 			start = time.Now()
+-			b, err = prepareBlock(params, fixture.blockWeights, gpus, nil)
++			b, err = prepareBlock(params, fixture.blockWeights, gpus, nil, nil)
+ 			if err != nil {
+ 				return fmt.Errorf("prepare block %d: %w", i, err)
+ 			}
+--- a/ckks/channel_gate_scale_test.go
++++ b/ckks/channel_gate_scale_test.go
+@@ -29,7 +29,7 @@
+ 		t.Fatal(err)
+ 	}
+ 	defer closeGPUs()
+-	block, err := prepareBlock(params, fixture.blockWeights, gpus, nil)
++	block, err := prepareBlock(params, fixture.blockWeights, gpus, nil, nil)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+--- a/ckks/opencl.go
++++ b/ckks/opencl.go
+@@ -18,6 +18,7 @@
+ var projectionSource string
+ 
+ type gpuProjection struct {
++	groupsExecuted                    int
+ 	device                            *C.ProjectionGPU
+ 	ntt                               *gpuNTT
+ 	name                              string
+@@ -61,5 +62,6 @@
+ 	if c != 0 {
+ 		return fmt.Errorf("evaluate CKKS diagonal group: OpenCL %d", c)
+ 	}
++	g.groupsExecuted++
+ 	return nil
+ }
+--- /dev/null
++++ b/ckks/packed_channel.go
+@@ -0,0 +1,107 @@
++package main
++
++import (
++	"fmt"
++	"math"
++	"math/bits"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type packedChannel struct {
++	pair, readout *projection
++	activation    [][]float64
++	gate          [][]float64
++	width         int
++}
++
++func preparePackedChannel(params ckks.Parameters, weights blockWeights, baby int) (packedChannel, error) {
++	const inputLevel, outputLevel = 6, 2
++	var out packedChannel
++	width, hidden := weights.width, weights.hidden
++	if width < 2 || width&(width-1) != 0 || hidden != 4*width || hidden > params.MaxSlots() ||
++		baby < 1 || width%baby != 0 || params.MaxLevel() < inputLevel {
++		return out, fmt.Errorf("invalid four-tile channel projection dimensions")
++	}
++	makeProjection := func(level int, weight func(row, shift int) complex128) (*projection, error) {
++		layout := &projection{params: params, slots: hidden, inputs: width, stride: 1, baby: baby,
++			level: level, diagonals: make([][]uint64, width/baby)}
++		return packProjectionDiagonals(layout, weight)
++	}
++	pair, err := makeProjection(inputLevel, func(row, shift int) complex128 {
++		// Every contiguous input tile represents the same hidden channels.
++		col := (row + shift) & (width - 1)
++		index := row*width + col
++		return complex(weights.wk[index], weights.wr[index])
++	})
++	if err != nil {
++		return out, err
++	}
++	readout, err := makeProjection(outputLevel, func(row, shift int) complex128 {
++		// The tile sum collects each wraparound contribution at its
++		// logical output row, even when it came through an adjacent tile.
++		column := (row + shift) & (hidden - 1)
++		return complex(weights.wv[(row&(width-1))*hidden+column], 0)
++	})
++	if err != nil {
++		return out, err
++	}
++	halve := func(rows [][]float64) [][]float64 {
++		scaled := make([][]float64, len(rows))
++		for p, row := range rows {
++			scaled[p] = make([]float64, len(row))
++			for i, value := range row {
++				scaled[p][i] = math.Ldexp(value, -p)
++			}
++		}
++		return scaled
++	}
++	return packedChannel{pair: pair, readout: readout, activation: halve(weights.q), gate: halve(weights.r), width: width}, nil
++}
++
++func (p packedChannel) apply(eval *ckks.Evaluator, input *rlwe.Ciphertext, pairGPU, outputGPU *gpuProjection, check bool) (*rlwe.Ciphertext, error) {
++	if input.Slots() != p.width || input.Level() < p.pair.level {
++		return nil, fmt.Errorf("channel input has %d slots at level %d", input.Slots(), input.Level())
++	}
++	expanded := eval.DropLevelNew(input, input.Level()-p.pair.level)
++	expanded.LogDimensions.Cols = bits.Len(uint(p.pair.slots)) - 1
++	joint, _, err := p.pair.apply(expanded, eval, pairGPU, check)
++	if err != nil {
++		return nil, err
++	}
++	conjugate, err := eval.ConjugateNew(joint)
++	if err != nil {
++		return nil, err
++	}
++	k, err := eval.AddNew(joint, conjugate)
++	if err != nil {
++		return nil, err
++	}
++	r, err := eval.SubNew(joint, conjugate)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Mul(r, complex(0, -1), r); err != nil {
++		return nil, err
++	}
++	gated, err := channelGateAtScale(eval, k, r, p.activation, p.gate, p.readout.level)
++	if err != nil {
++		return nil, err
++	}
++	output, _, err := p.readout.apply(gated, eval, outputGPU, check)
++	if err != nil {
++		return nil, err
++	}
++	for _, shift := range []int{p.width, 2 * p.width} {
++		other, err := eval.RotateNew(output, shift)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Add(output, other, output); err != nil {
++			return nil, err
++		}
++	}
++	output.LogDimensions = input.LogDimensions
++	return output, nil
++}
+--- /dev/null
++++ b/ckks/packed_channel_radeon_test.go
+@@ -0,0 +1,118 @@
++package main
++
++import (
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonFourPackedChannelTiles(t *testing.T) {
++	path, device := os.Getenv("PACKING_FIXTURE"), os.Getenv("RADEON_TEST_GPU")
++	if path == "" || device == "" {
++		t.Skip("set PACKING_FIXTURE and RADEON_TEST_GPU")
++	}
++	f, err := readBlockFixture(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	open := func(slots, level int) *gpuProjection {
++		gpu, err := openGPU(device, params.N(), level+1, blockBaby, 2*slots)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(gpu.close)
++		return gpu
++	}
++	groupedPair, groupedReadout := open(f.width, channelProjectionLevel), open(f.width, channelOutputLevel)
++	packedPair, packedReadout := open(f.hidden, channelProjectionLevel), open(f.hidden, channelOutputLevel)
++	grouped, err := prepareBlock(params, f.blockWeights, map[int]*gpuProjection{
++		channelProjectionLevel: groupedPair, channelOutputLevel: groupedReadout,
++	}, nil, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	packed, err := preparePackedChannel(params, f.blockWeights, blockBaby)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	levels := make(map[uint64]int)
++	addProjection := func(p *projection) {
++		for _, element := range p.galoisElements() {
++			levels[element] = max(levels[element], p.level)
++		}
++	}
++	for _, projection := range []*projection{grouped.channelTiles[0].pair, grouped.channelTiles[0].output, packed.pair, packed.readout} {
++		addProjection(projection)
++	}
++	levels[params.GaloisElementForComplexConjugation()] = channelProjectionLevel - 1
++	for _, offset := range []int{f.width, 2 * f.width} {
++		element := params.GaloisElement(offset)
++		levels[element] = max(levels[element], channelOutputLevel-1)
++	}
++	elements := make([]uint64, 0, len(levels))
++	for element := range levels {
++		elements = append(elements, element)
++	}
++	slices.Sort(elements)
++	kg := rlwe.NewKeyGenerator(params)
++	secret := kg.GenSecretKeyNew()
++	keys := make([]*rlwe.GaloisKey, len(elements))
++	for i, element := range elements {
++		level := levels[element]
++		keys[i] = kg.GenGaloisKeyNew(element, secret, rlwe.EvaluationKeyParameters{LevelQ: &level})
++	}
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(kg.GenRelinearizationKeyNew(secret), keys...))
++	grouped.eval = eval
++	encoder, encryptor, decryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	t.Logf("%s, ring %d, fixture SHA-256 %s", packedPair.name, params.N(), f.digest)
++	for round := range 6 {
++		sample := f.samples[round]
++		input, err := encryptBlockInput(params, encoder, encryptor, sample.channelNorm)
++		if err != nil {
++			t.Fatal(err)
++		}
++		expected := make([]float64, f.width)
++		for i := range expected {
++			expected[i] = sample.output[i] - sample.timeResidual[i]
++		}
++		groupedFirst := round%2 == 0
++		for place := range 2 {
++			group := groupedFirst == (place == 0)
++			name, pair, readout, count := "packed", packedPair, packedReadout, 64
++			if group {
++				name, pair, readout, count = "grouped", groupedPair, groupedReadout, 256
++			}
++			previous := pair.groupsExecuted + readout.groupsExecuted
++			start := time.Now()
++			var out *rlwe.Ciphertext
++			if group {
++				out, err = grouped.channelMix(input)
++			} else {
++				out, err = packed.apply(eval, input, pair, readout, false)
++			}
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			groups := pair.groupsExecuted + readout.groupsExecuted - previous
++			if groups != count || out.Level() != 1 || out.Slots() != f.width || !out.Scale.Equal(params.DefaultScale()) {
++				t.Fatalf("%s path ran %d groups and produced level %d at scale %g", name, groups, out.Level(), out.Scale.Float64())
++			}
++			error, err := checkBlockValues(encoder, decryptor, out, expected, 5e-5, 0.002)
++			if err != nil {
++				t.Fatal(err)
++			}
++			t.Logf("round=%d layout=%s elapsed_seconds=%.9f groups=%d values=%d max_error=%.6g",
++				round, name, elapsed.Seconds(), groups, f.width, error.MaxAbsolute)
++		}
++	}
++}
+--- /dev/null
++++ b/ckks/packed_channel_session.go
+@@ -0,0 +1,35 @@
++package main
++
++import "github.com/tuneinsight/lattigo/v6/schemes/ckks"
++
++var packedChannelSessionTag = [4]byte{'R', 'C', 'E', '6'}
++
++func packedChannelSessionKeys(params ckks.Parameters, plan seededKeyPlan, width int) seededKeyPlan {
++	for _, offset := range []int{width, 2 * width} {
++		element := params.GaloisElement(offset)
++		plan.rotations[element] = max(plan.rotations[element], channelOutputLevel-1)
++	}
++	return plan
++}
++
++type packedChannelDevices struct {
++	pair, readout *gpuProjection
++}
++
++func openPackedChannelDevices(params ckks.Parameters, device string) (*packedChannelDevices, error) {
++	pair, err := openGPU(device, params.N(), channelProjectionLevel+1, blockBaby, 2*blockHidden)
++	if err != nil {
++		return nil, err
++	}
++	readout, err := openGPU(device, params.N(), channelOutputLevel+1, blockBaby, 2*blockHidden)
++	if err != nil {
++		pair.close()
++		return nil, err
++	}
++	return &packedChannelDevices{pair: pair, readout: readout}, nil
++}
++
++func (d *packedChannelDevices) close() {
++	d.pair.close()
++	d.readout.close()
++}
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -37,6 +37,19 @@
+ 	stride := slots / inputs
+ 	p := &projection{params: params, slots: slots, inputs: inputs, stride: stride, baby: baby, level: level,
+ 		diagonals: make([][]uint64, inputs/baby)}
++	return packProjectionDiagonals(p, func(row, shift int) complex128 {
++		col := (row/stride + shift/stride) & (inputs - 1)
++		index := p.outputIndex(row)*inputs + col
++		var im float64
++		if imaginary != nil {
++			im = imaginary[index]
++		}
++		return complex(weights[index], im)
++	})
++}
++
++func packProjectionDiagonals(p *projection, weight func(row, shift int) complex128) (*projection, error) {
++	params, slots, level, baby := p.params, p.slots, p.level, p.baby
+ 	diagonalDegree := 2 * slots
+ 	encoding := params
+ 	logDegree := max(rlwe.MinLogN, bits.Len(uint(diagonalDegree))-1)
+@@ -59,19 +72,12 @@
+ 	slotsBuf := make([]complex128, slots)
+ 	for group := range p.diagonals {
+ 		p.diagonals[group] = make([]uint64, baby*poly)
+-		giant := group * baby
++		giant := group * baby * p.stride
+ 		for k := range baby {
+ 			for row := range slots {
+-				// Each interleaved output tile uses the same repeated input.
+-				// The later giant rotation shifts the row within its tile.
+-				baseRow := p.outputIndex((row - giant*stride) & (slots - 1))
+-				col := (row/stride + k) & (inputs - 1)
+-				index := baseRow*inputs + col
+-				var im float64
+-				if imaginary != nil {
+-					im = imaginary[index]
+-				}
+-				slotsBuf[row] = complex(weights[index], im)
++				shift := giant + k*p.stride
++				baseRow := (row - giant) & (slots - 1)
++				slotsBuf[row] = weight(baseRow, shift)
+ 			}
+ 			if err := encoder.Encode(slotsBuf, pt); err != nil {
+ 				return nil, err
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -38,24 +38,41 @@
+ 		return seededSessionTag
+ 	case "trimmed":
+ 		return trimmedSessionTag
++	case "packed":
++		return packedChannelSessionTag
+ 	default:
+ 		return sessionTag
+ 	}
+ }
+ 
++func trimmedKeyRequest(tag [4]byte) bool {
++	return tag == trimmedSessionTag || tag == packedChannelSessionTag
++}
++
++func sessionResidualPlan(params ckks.Parameters, tag [4]byte) seededKeyPlan {
++	plan := residualSeededKeyPlan(params, blockGaloisElements(params), blockWidth, timeProjectionLevel, trimmedKeyRequest(tag))
++	if tag == packedChannelSessionTag {
++		plan = packedChannelSessionKeys(params, plan, blockWidth)
++	}
++	return plan
++}
++
+ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
++	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
++		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
++	}
+ 	started := time.Now()
+ 	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
+ 		return err
+ 	}
+-	trim := request.Tag == trimmedSessionTag
++	trim := trimmedKeyRequest(request.Tag)
+ 	seeded := request.Tag == seededSessionTag || trim
+-	rotations := blockGaloisElements(params)
+ 	var keys *rlwe.MemEvaluationKeySet
+ 	if seeded {
+-		plan := residualSeededKeyPlan(params, rotations, blockWidth, timeProjectionLevel, trim)
++		plan := sessionResidualPlan(params, request.Tag)
+ 		keys = seededKeySet(params, secret, plan)
+ 	} else {
++		rotations := blockGaloisElements(params)
+ 		keygen := rlwe.NewKeyGenerator(params)
+ 		keys = rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(rotations, secret)...)
+ 	}
+@@ -163,12 +180,15 @@
+ 		if request.Steps < 1 || request.Steps > 3 || request.Count < 1 || request.Count > 8*request.Steps {
+ 			return fmt.Errorf("invalid fixed-prefix request dimensions")
+ 		}
+-	case sessionTag, seededSessionTag, trimmedSessionTag:
++	case sessionTag, seededSessionTag, trimmedSessionTag, packedChannelSessionTag:
+ 		if request.Steps != request.Count || request.Count < 1 || request.Count > maxPromptTokens {
+ 			return fmt.Errorf("invalid generation prompt length")
+ 		}
+ 	default:
+ 		return fmt.Errorf("invalid encrypted evaluation request header")
++	}
++	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
++		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
+ 	}
+ 	var keys rlwe.MemEvaluationKeySet
+ 	if _, err := keys.ReadFrom(r); err != nil {
+@@ -190,10 +210,10 @@
+ 			return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+ 		}
+ 	}
+-	trim := request.Tag == trimmedSessionTag
++	trim := trimmedKeyRequest(request.Tag)
+ 	if request.Tag == seededSessionTag || trim {
+ 		started := time.Now()
+-		residualPlan := residualSeededKeyPlan(params, blockGaloisElements(params), blockWidth, timeProjectionLevel, trim)
++		residualPlan := sessionResidualPlan(params, request.Tag)
+ 		if err := expandSeededKeySet(&keys, params, residualPlan); err != nil {
+ 			return fmt.Errorf("expand residual evaluation keys: %w", err)
+ 		}
+@@ -228,8 +248,19 @@
+ 		return err
+ 	}
+ 	defer closeGPUs()
++	var packed *packedChannelDevices
++	if request.Tag == packedChannelSessionTag {
++		packed, err = openPackedChannelDevices(params, device)
++		if err != nil {
++			return err
++		}
++		defer func() {
++			fmt.Fprintf(os.Stderr, "Packed channel ran %d OpenCL groups\n", packed.pair.groupsExecuted+packed.readout.groupsExecuted)
++			packed.close()
++		}()
++	}
+ 	model := splitModel{
+-		paths: models, params: params, eval: eval, boot: boot, gpus: gpus,
++		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+@@ -253,6 +284,7 @@
+ 	eval         *ckks.Evaluator
+ 	boot         *bootstrapping.Evaluator
+ 	gpus         map[int]*gpuProjection
++	packed       *packedChannelDevices
+ 	states       []timeMixState
+ 	biases       []varianceBiasFit
+ 	timeBiases   []varianceBiasFit
+@@ -286,7 +318,7 @@
+ 			}
+ 			fmt.Fprintf(os.Stderr, "Block %d time mix uses %s\n", i, mode)
+ 		}
+-		block, err := prepareBlock(m.params, weights, m.gpus, compactFit)
++		block, err := prepareBlock(m.params, weights, m.gpus, compactFit, m.packed)
+ 		if err != nil {
+ 			return fmt.Errorf("prepare model block %d: %w", i, err)
+ 		}
