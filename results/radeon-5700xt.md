@@ -220,6 +220,29 @@ The client process recorded 11,262,953,013 bytes written before its first reply.
 
 Lattigo's seeded key format can reconstruct one polynomial from a pseudorandom seed. A synthetic degree-1,024 check serialized and expanded one rotation key and one relinearization key. The key set used 164,254 bytes in seeded form and 328,254 bytes in full form. After expansion, the rotation and rescaled square matched all 512 expected values each, with maximum absolute error below 2.8 × 10⁻⁸. Applying seeded serialization to rotation and relinearization keys in the measured session would put the startup request at about 5.72 GB. The encrypted session currently uses the full format.
 
+### Smaller residual rotation keys
+
+The evaluator uses 52 rotation keys exclusively in projections at CKKS level 10 or below. Generating them at level 10 leaves the 12 rotation keys used by normalization and conjugation at the full level. With the 14-prime profile, the serialized residual key set shrank from 4,907,425,622 bytes to 3,435,199,958 bytes. The two-request check on the RX 5700 XT passed all 2,048 hidden-value comparisons across the first two trained blocks. The largest absolute errors were 1.51 × 10⁻⁵ and 1.40 × 10⁻⁵.
+
+Apply the [rotation-key patch](pruned-residual-keys.patch) after the [scale-aligned profile patch](scale-aligned-14-prime.patch). The check uses the same tuned checkpoint and normalization fits as the full run. Adjust the export paths in the command if you used different directories.
+
+```bash
+git apply --check results/pruned-residual-keys.patch
+git apply results/pruned-residual-keys.patch
+reference="$PWD/pretrained/work/candidate-reference"
+model="$PWD/pretrained/work/candidate-model"
+python pretrained/fit_variance_normalization.py --fixtures "$reference" \
+  > "$reference/variance-fits.json"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_LOG_N=16 \
+  RADEON_VARIANCE_BIAS_FITS="$reference/variance-fits.json" \
+  RADEON_FIRST_FIXTURE="$reference/pbd430a-block.bin" \
+  RADEON_FINAL_FIXTURE="$reference/pbd430a-block-01.bin" \
+  RADEON_FIRST_MODEL="$model/pbd430a-block.bin" \
+  RADEON_FINAL_MODEL="$model/pbd430a-block-01.bin" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestSplitSessionCarriesState$' .
+```
+
 ### Reproduce the scale-aligned profile
 
 Apply the [experimental patch](scale-aligned-14-prime.patch) in a separate checkout. It reconstructs the measured circuit from the published source at revision `fd86db86638dfc3772551df224c586a64d0f7295`. Then build with the OpenCL environment described in the README.

@@ -1,0 +1,38 @@
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -10,6 +10,7 @@
+ 	"os"
+ 	"os/exec"
+ 	"runtime/debug"
++	"slices"
+ 	"time"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+@@ -34,7 +35,18 @@
+ 		return err
+ 	}
+ 	keygen := rlwe.NewKeyGenerator(params)
+-	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(blockGaloisElements(params), secret)...)
++	fullLevel := append(params.GaloisElementsForInnerSum(1, blockWidth), params.GaloisElementForComplexConjugation())
++	projectionOnly := slices.DeleteFunc(blockGaloisElements(params), func(element uint64) bool {
++		return slices.Contains(fullLevel, element)
++	})
++	// The time-mix input projection uses the highest level of any projection.
++	projectionLevel := timeProjectionLevel
++	galois := keygen.GenGaloisKeysNew(fullLevel, secret)
++	galois = append(galois, keygen.GenGaloisKeysNew(projectionOnly, secret,
++		rlwe.EvaluationKeyParameters{LevelQ: &projectionLevel})...)
++	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), galois...)
++	fmt.Fprintf(os.Stderr, "Residual evaluation keys: %d bytes, %d full-level rotations, %d rotations at level %d\n",
++		keys.BinarySize(), len(fullLevel), len(projectionOnly), projectionLevel)
+ 	if _, err := keys.WriteTo(w); err != nil {
+ 		return fmt.Errorf("send residual evaluation keys: %w", err)
+ 	}
+@@ -46,6 +58,7 @@
+ 	if err != nil {
+ 		return err
+ 	}
++	fmt.Fprintf(os.Stderr, "Refresh evaluation keys: %d bytes\n", bootstrapKeys.BinarySize())
+ 	if _, err := bootstrapKeys.WriteTo(w); err != nil {
+ 		return fmt.Errorf("send refresh evaluation keys: %w", err)
+ 	}
