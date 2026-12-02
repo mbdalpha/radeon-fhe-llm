@@ -84,6 +84,7 @@ def main():
         parser.add_argument(f'--{name}', type=Path, required=True)
     parser.add_argument('--first-block', type=int, default=0)
     parser.add_argument('--last-block', type=int, default=23)
+    parser.add_argument('--fixture-steps', type=int, choices=range(1, 6), default=3)
     args = parser.parse_args()
     if not 0 <= args.first_block <= args.last_block < 24:
         parser.error('expected a consecutive range of zero-based blocks in [0, 23]')
@@ -99,7 +100,9 @@ def main():
         raise ValueError('the export inputs disagree with the quality report')
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     calibration_ids = tokenizer.encode(args.corpus.read_text()[:6000]).ids[:1024]
-    tokens = [tokenizer.encode(prompt).ids[:3] for prompt in PROMPTS]
+    tokens = [tokenizer.encode(prompt).ids[:args.fixture_steps] for prompt in PROMPTS]
+    if any(len(ids) != args.fixture_steps for ids in tokens):
+        raise ValueError('each reference prompt must cover every requested fixture step')
     metadata = {'checkpoint_sha256': fingerprint, 'calibration_corpus_sha256': sha256(args.corpus),
                 'calibration_tokens': len(calibration_ids), 'adapter_sha256': sha256(args.maps),
                 'cases': [dict(prompt=prompt, token_ids=ids) for prompt, ids in zip(PROMPTS, tokens)]}

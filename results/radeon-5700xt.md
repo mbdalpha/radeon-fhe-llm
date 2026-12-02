@@ -719,6 +719,8 @@ The initial 12-block candidate matched 89.6% of the sequential checkpoint's top 
 
 A split evaluator ran checkpoint blocks 15 through 17 on the RX 5700 XT. Blocks 16 and 17 shared input normalization and each used one refresh. Both replies used three refreshes total and the client checked all 2,048 output values against the adapted plaintext reference. Maximum absolute error was 1.27 × 10⁻⁶. The evaluator logged 216 Radeon key-switch products and 384 packed OpenCL groups across both requests. The two requests reused the same evaluator and carried encrypted recurrent state across the reply boundary. [Encrypted split-session measurements](radeon-ssm-parallel-branches.json)
 
+A five-reply split test used the same three model files and five consecutive encrypted input embeddings. All three blocks saved their recurrence checkpoint at level 4 after the fourth reply. The fifth reply refreshed each checkpoint and used six refreshes in total. The first four replies used three refreshes each. The client verified all 5,120 output values, with maximum absolute error of 1.53 × 10⁻⁶. The evaluator logged 648 Radeon key-switch products and 960 packed OpenCL groups across the test. [Recurrent refresh measurements](radeon-ssm-parallel-branches.json)
+
 Use the trained checkpoint from the instruction fine-tuning recipe, the pinned tokenizer, and the WikiText-2 raw train, validation, and test Parquet files. Set `checkpoint`, `wiki`, and `run` to their directories. Put the Tiny Shakespeare calibration corpus at `radeon/tinyshakespeare.txt`. Run the quality screen with NumPy, PyArrow, and Tokenizers, then export the tested three-block range.
 
 ```bash
@@ -734,6 +736,8 @@ python pretrained/fit_variance_normalization.py --fixtures "$run/export/referenc
 ```
 
 Apply the [shared normalization patch](ssm-parallel-branches.patch) after the full packed patch stack. Use the three-block session command above with `RADEON_SEEDED_SESSION=packed`, the fit file from the export, and blocks 15 through 17 as the reference and weights-only models. The `RCW2` weights contain the folded projections and select the shared normalization circuit. The leading `RCW1` block uses sequential branches.
+
+For the recurrent refresh check, export the same three blocks with `--fixture-steps 5`. Set `RADEON_TEST_FIVE_REPLIES=1` in the split test environment and pass `-timeout 16m` to `go test`.
 
 #### Run the full adapted checkpoint
 
