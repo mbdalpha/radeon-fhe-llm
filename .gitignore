@@ -6,6 +6,7 @@
 !/results/radeon-5700xt.md
 !/results/scale-aligned-14-prime.patch
 !/results/pruned-residual-keys.patch
+!/results/seeded-session.patch
 !/ckks/
 /ckks/*
 !/ckks/*.go

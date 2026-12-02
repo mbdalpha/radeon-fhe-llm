@@ -218,7 +218,7 @@ These are two measurements from one run. The first interval starts at client lau
 
 The client process recorded 11,262,953,013 bytes written before its first reply. The binary format accounts for 4,907,425,622 bytes of residual evaluation keys, 6,340,846,773 bytes of refresh keys, one 14,680,590-byte ciphertext, and a 12-byte request header. This accounts for all but 16 process bytes. After the first reply, the change in the client write counter matched a single encrypted embedding plus the client-side JSON reply.
 
-Lattigo's seeded key format can reconstruct one polynomial from a pseudorandom seed. A synthetic degree-1,024 check serialized and expanded one rotation key and one relinearization key. The key set used 164,254 bytes in seeded form and 328,254 bytes in full form. After expansion, the rotation and rescaled square matched all 512 expected values each, with maximum absolute error below 2.8 × 10⁻⁸. Applying seeded serialization to rotation and relinearization keys in the measured session would put the startup request at about 5.72 GB. The encrypted session currently uses the full format.
+Lattigo's seeded key format can reconstruct one polynomial from a pseudorandom seed. A synthetic degree-1,024 check serialized and expanded one rotation key and one relinearization key. The key set used 164,254 bytes in seeded form and 328,254 bytes in full form. After expansion, the rotation and rescaled square matched all 512 expected values each, with maximum absolute error below 2.8 × 10⁻⁸.
 
 ### Smaller residual rotation keys
 
@@ -242,6 +242,22 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   RADEON_FINAL_MODEL="$model/pbd430a-block-01.bin" \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestSplitSessionCarriesState$' .
 ```
+
+### Seeded session startup
+
+A two-request session on the RX 5700 XT sent 5,721,140,373 bytes over a local pipe for one starting token, including the seeded rotation and relinearization keys, the refresh encapsulation keys, and the encrypted embedding. The corresponding full-format request accounts for 11,262,952,997 bytes in the original full-model run. Seeded serialization reduced request size by 49.2%.
+
+The evaluator spent 31.124 seconds expanding the residual and refresh keys before evaluating the first encrypted embedding. Across the two replies and the first two trained blocks, all 2,048 hidden values matched the reference within the specified tolerance. Maximum absolute error was 1.43 × 10⁻⁵ for the first reply and 1.41 × 10⁻⁵ for the second. This check measured local-pipe traffic and key expansion. Full-model latency with seeded keys remains unmeasured.
+
+Apply the [seeded-session patch](seeded-session.patch) to a fresh checkout with the scale-aligned profile applied. Test each key variant in its own checkout.
+
+```bash
+git apply --check results/seeded-session.patch
+git apply results/seeded-session.patch
+export RADEON_SEEDED_SESSION=1
+```
+
+In the same shell, run the two-request check under [Smaller residual rotation keys](#smaller-residual-rotation-keys), starting at the `reference=` assignment. The environment variable also enables seeded startup for `-generate` when the client and evaluator both use the seeded-session patch.
 
 ### Reproduce the scale-aligned profile
 
