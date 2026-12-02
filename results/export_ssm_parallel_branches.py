@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -24,12 +25,19 @@ def load_block(archive, config, layer):
     return tm, cm
 
 
-def folded_projections(tm, cm, mapping):
+def folded_projections(tm, cm, mapping, bias=None):
     time, channel = dict(tm), dict(cm)
     time['win.weight'] = tm['win.weight'] * tm['g1']
     time['g1'] = np.ones_like(tm['g1'])
-    for name in ('wk.weight', 'wr.weight'):
+    for name, prefix, degree in (('wk.weight', 'q', 3), ('wr.weight', 'r', 2)):
         weight = cm[name] * cm['g2']
+        if bias is not None:
+            shift = weight @ bias
+            coeffs = [cm[f'{prefix}{i}'] for i in range(degree + 1)]
+            for power in range(degree):
+                terms = [math.comb(k, power) * coeffs[k] * shift**(k - power)
+                         for k in range(power, degree + 1)]
+                channel[f'{prefix}{power}'] = sum(terms[1:], terms[0])
         if mapping is not None:
             weight = weight * mapping if mapping.ndim == 1 else weight @ mapping.T
         channel[name] = weight
@@ -43,11 +51,13 @@ def states(rows, tm, cm, parallel):
     return rows, time_norm, scan, h, channel_norm, h + channel_mix(channel_norm, cm)
 
 
-def check_fold(rows, tm, cm, time, channel, mapping):
+def check_fold(rows, tm, cm, time, channel, mapping, bias=None):
     _, original_state, original_residual = time_mix(rows, tm)
     normalized = normalize(rows, 1)
     if mapping is not None:
         normalized = normalized * mapping if mapping.ndim == 1 else normalized @ mapping
+    if bias is not None:
+        normalized += bias
     expected = original_residual + channel_mix(normalized * cm['g2'], cm)
     _, _, state, residual, _, output = states(rows, time, channel, True)
     for actual, reference in ((state, original_state), (residual, original_residual), (output, expected)):
@@ -66,6 +76,8 @@ def reference_reply(ids, archive, maps, config, candidate):
             if candidate['method'] != 'direct':
                 mapping = maps[f'block_{layer}'].astype(np.float64)
                 unit = unit * mapping if mapping.ndim == 1 else unit @ mapping
+            if candidate['method'] == 'affine':
+                unit += maps[f'block_{layer}_bias'].astype(np.float64)
             features = unit * cm['g2']
         else:
             features = normalize(residual, cm['g2'])
@@ -117,8 +129,9 @@ def main():
             fold_error = 0.0
             if parallel:
                 mapping = None if candidate['method'] == 'direct' else maps[f'block_{layer}'].astype(np.float64)
-                time, channel = folded_projections(tm, cm, mapping)
-                fold_error = max(check_fold(rows, tm, cm, time, channel, mapping) for rows in prompts)
+                bias = maps[f'block_{layer}_bias'].astype(np.float64) if candidate['method'] == 'affine' else None
+                time, channel = folded_projections(tm, cm, mapping, bias)
+                fold_error = max(check_fold(rows, tm, cm, time, channel, mapping, bias) for rows in prompts)
                 tm, cm = time, channel
             calibrated = states(calibration, tm, cm, parallel)
             samples = [states(rows, tm, cm, parallel) for rows in prompts]

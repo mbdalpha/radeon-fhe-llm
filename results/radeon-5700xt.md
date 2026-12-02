@@ -777,6 +777,30 @@ python "$patches/verify-full-radeon.py" --exact-time --packed-channel \
 
 Measure the first wall interval from client launch through receipt of the first token. Measure the second from receipt of the first token through receipt of the second. The first interval includes setup and seeded key transfer over the local pipe.
 
+#### Fit shared normalization on the adapted model's activations
+
+Fit an affine map from the shared normalized input to the channel features. Add the projected offset to the polynomial coefficients during export so the evaluator runs the same shared-normalization circuit. The fit for each selected block uses activations produced by the preceding adapted blocks.
+
+The validation sweep completed five layouts before its 20-minute limit. Both 12-block fits passed the preset validation thresholds. The completed 16- and 20-block fits missed them. Choose by block count and then validation loss. The selected 12-block fit reproduced its validation metrics during replay before scoring the test split.
+
+The test used 5,120 scored WikiText-2 tokens in fresh windows. Perplexity was 30.33 for the original checkpoint, 30.79 for the verified eight-block adaptation, and 31.11 for the 12-block adaptation. The 12-block model matched 4,731 of the original model's top choices. Its perplexity was 1.0% higher than the eight-block model's. [Quality and encrypted results](radeon-ssm-affine-normalization.json)
+
+A separate evaluator ran checkpoint blocks 13 through 15 on the RX 5700 XT. Blocks 14 and 15 used the affine fits. The exporter reproduced the explicit affine calculation on the reference prompts within 2.43 × 10⁻¹⁷ absolute error. The encrypted session carried recurrent state through two requests and used three refreshes per request. All 2,048 checked output values agreed with the adapted plaintext reference within 1.77 × 10⁻⁶.
+
+Use the same checkpoint, tokenizer, and WikiText files as the eight-block experiment. The measured replay used Python 3.12.13, NumPy 1.26.4, PyArrow 20.0.0, and Tokenizers 0.22.2. Set `previous_maps` to the eight-block experiment's fitted `maps.npz`. The replay checks the source file digests and sampled windows, then rebuilds the selected map. Omit `--validation-report` to repeat all five recorded validation layouts.
+
+```bash
+env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
+	python results/screen_ssm_affine_normalization.py \
+	--checkpoint "$checkpoint" --tokenizer pretrained/inputs/tokenizer.json \
+	--train "$wiki/train.parquet" --validation "$wiki/validation.parquet" --test "$wiki/test.parquet" \
+	--previous results/radeon-ssm-parallel-branches.json --previous-maps "$previous_maps" \
+	--validation-report results/radeon-ssm-affine-normalization.json \
+	--out "$run/affine-quality.json" --maps "$run/affine-maps.npz"
+```
+
+Pass the affine quality report and maps to the [same exporter](#share-input-normalization-across-both-model-branches) with `--first-block 13 --last-block 15`. Pass that range to `pretrained/fit_variance_normalization.py` when fitting the exported reference fixtures. Use the same packed evaluator and split-session test with checkpoint blocks 13, 14, and 15.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
