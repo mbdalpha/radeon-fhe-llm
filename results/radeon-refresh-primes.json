@@ -1,0 +1,336 @@
+{
+  "base_revision": "5f37c4c65cebd051104fbed5fd0be6b56164a5a6",
+  "scope": "Matched warm CPU refreshes and a separate single-run Radeon trained-block correctness check.",
+  "layout": {
+    "coeffs_to_slots_log_scales": [
+      [
+        44
+      ],
+      [
+        44
+      ],
+      [
+        44
+      ]
+    ],
+    "slots_to_coeffs_log_scales": [
+      [
+        13,
+        14
+      ],
+      [
+        54
+      ]
+    ]
+  },
+  "timing_scope": "Five paired warm rounds and one warm-up pair. Includes complete refresh with prepared keys and evaluators. Excludes key setup, input encryption, and output verification.",
+  "matched_refresh": {
+    "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+    "go_max_procs": 2,
+    "go_version": "go1.26.10",
+    "layouts": [
+      {
+        "name": "six-primes",
+        "auxiliary_prime_log_sizes": [
+          61,
+          61,
+          61,
+          61,
+          61,
+          61
+        ],
+        "bootstrap_log_qp": 1422.0017545692808,
+        "top_level_decomposition_digits": 5,
+        "bootstrap_key_bytes": 4715526373,
+        "bootstrap_rotation_keys": 27
+      },
+      {
+        "name": "seven-primes",
+        "auxiliary_prime_log_sizes": [
+          52,
+          52,
+          52,
+          52,
+          52,
+          52,
+          54
+        ],
+        "bootstrap_log_qp": 1422.0017545688052,
+        "top_level_decomposition_digits": 4,
+        "bootstrap_key_bytes": 3894477445,
+        "bootstrap_rotation_keys": 27
+      }
+    ],
+    "ring_degree": 65536,
+    "timings": [
+      {
+        "round": 0,
+        "warmup": true,
+        "layout": "six-primes",
+        "input": "time_norm",
+        "input_level": 0,
+        "input_scale_factor": 1,
+        "seconds": 13.33431174,
+        "error": {
+          "max_absolute": 2.957830044517107e-06,
+          "relative_rms": 5.880597225318622e-06
+        }
+      },
+      {
+        "round": 0,
+        "warmup": true,
+        "layout": "seven-primes",
+        "input": "time_norm",
+        "input_level": 0,
+        "input_scale_factor": 1,
+        "seconds": 12.372294356,
+        "error": {
+          "max_absolute": 2.8494771999870716e-06,
+          "relative_rms": 5.824668606996772e-06
+        }
+      },
+      {
+        "round": 1,
+        "warmup": false,
+        "layout": "seven-primes",
+        "input": "time_residual",
+        "input_level": 1,
+        "input_scale_factor": 1,
+        "seconds": 11.672929303,
+        "error": {
+          "max_absolute": 2.6332913898472962e-06,
+          "relative_rms": 6.951158337191803e-05
+        }
+      },
+      {
+        "round": 1,
+        "warmup": false,
+        "layout": "six-primes",
+        "input": "time_residual",
+        "input_level": 1,
+        "input_scale_factor": 1,
+        "seconds": 14.457133416,
+        "error": {
+          "max_absolute": 2.621594848064429e-06,
+          "relative_rms": 6.794429133312043e-05
+        }
+      },
+      {
+        "round": 2,
+        "warmup": false,
+        "layout": "six-primes",
+        "input": "output",
+        "input_level": 1,
+        "input_scale_factor": 1.017,
+        "seconds": 15.471480201,
+        "error": {
+          "max_absolute": 2.6797434523654316e-06,
+          "relative_rms": 0.0001214140342122212
+        }
+      },
+      {
+        "round": 2,
+        "warmup": false,
+        "layout": "seven-primes",
+        "input": "output",
+        "input_level": 1,
+        "input_scale_factor": 1.017,
+        "seconds": 15.786706288,
+        "error": {
+          "max_absolute": 2.50374863121133e-06,
+          "relative_rms": 0.00011261035798180003
+        }
+      },
+      {
+        "round": 3,
+        "warmup": false,
+        "layout": "seven-primes",
+        "input": "time_norm",
+        "input_level": 0,
+        "input_scale_factor": 1,
+        "seconds": 13.644132788,
+        "error": {
+          "max_absolute": 2.8494771999870716e-06,
+          "relative_rms": 5.824668606996772e-06
+        }
+      },
+      {
+        "round": 3,
+        "warmup": false,
+        "layout": "six-primes",
+        "input": "time_norm",
+        "input_level": 0,
+        "input_scale_factor": 1,
+        "seconds": 14.116341556,
+        "error": {
+          "max_absolute": 2.957830044517107e-06,
+          "relative_rms": 5.880597225318622e-06
+        }
+      },
+      {
+        "round": 4,
+        "warmup": false,
+        "layout": "six-primes",
+        "input": "time_residual",
+        "input_level": 1,
+        "input_scale_factor": 1,
+        "seconds": 12.998648176,
+        "error": {
+          "max_absolute": 2.621594848064429e-06,
+          "relative_rms": 6.794429133312043e-05
+        }
+      },
+      {
+        "round": 4,
+        "warmup": false,
+        "layout": "seven-primes",
+        "input": "time_residual",
+        "input_level": 1,
+        "input_scale_factor": 1,
+        "seconds": 12.852786959,
+        "error": {
+          "max_absolute": 2.6332913898472962e-06,
+          "relative_rms": 6.951158337191803e-05
+        }
+      },
+      {
+        "round": 5,
+        "warmup": false,
+        "layout": "seven-primes",
+        "input": "output",
+        "input_level": 1,
+        "input_scale_factor": 1.017,
+        "seconds": 14.783896617,
+        "error": {
+          "max_absolute": 2.50374863121133e-06,
+          "relative_rms": 0.00011261035798180003
+        }
+      },
+      {
+        "round": 5,
+        "warmup": false,
+        "layout": "six-primes",
+        "input": "output",
+        "input_level": 1,
+        "input_scale_factor": 1.017,
+        "seconds": 13.906435847000001,
+        "error": {
+          "max_absolute": 2.6797434523654316e-06,
+          "relative_rms": 0.0001214140342122212
+        }
+      }
+    ],
+    "values_per_activation": 1024
+  },
+  "summary": {
+    "layouts": {
+      "six-primes": {
+        "median_seconds": 14.116341556,
+        "range_seconds": [
+          12.998648176,
+          15.471480201
+        ],
+        "maximum_absolute_error": 2.957830044517107e-06
+      },
+      "seven-primes": {
+        "median_seconds": 13.644132788,
+        "range_seconds": [
+          11.672929303,
+          15.786706288
+        ],
+        "maximum_absolute_error": 2.8494771999870716e-06
+      }
+    },
+    "paired_latency_ratios": [
+      0.8074165857860408,
+      1.0203746560060636,
+      0.966548785595281,
+      0.9887787395254446,
+      1.0630974593097693
+    ],
+    "median_paired_latency_ratio": 0.9887787395254446,
+    "seven_prime_rounds_faster": 3,
+    "bootstrap_key_bytes_saved": 821048928,
+    "decrypted_values_checked": 12288
+  },
+  "block_scope": "Two consecutive positions of one trained block. Radeon projections and CPU bootstraps.",
+  "block": {
+    "bootstrap_degree": 65536,
+    "bootstrap_key_bytes": 3894477445,
+    "bootstrap_log_qp": 1422.0017545688052,
+    "channel_hidden_width": 4096,
+    "channel_pair_rotation_uploads_per_step": 1,
+    "ckks_output_level": 1,
+    "errors": {
+      "channel_norm": {
+        "max_absolute": 0.0007299668521275615,
+        "relative_rms": 0.00030406339979473094
+      },
+      "output": {
+        "max_absolute": 2.2155809721112474e-05,
+        "relative_rms": 0.0005571425658334944
+      },
+      "scan": {
+        "max_absolute": 2.424844315028485e-07,
+        "relative_rms": 3.4209680596968754e-06
+      },
+      "time_norm": {
+        "max_absolute": 2.5544014600649423e-06,
+        "relative_rms": 5.753350439497013e-06
+      },
+      "time_residual": {
+        "max_absolute": 6.201371614544815e-05,
+        "relative_rms": 0.00034136776510950616
+      }
+    },
+    "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+    "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+    "projection_applications_per_step": 10,
+    "refresh_count_per_step": [
+      3,
+      3
+    ],
+    "refresh_seconds_per_step": [
+      36.347745624,
+      40.326412338
+    ],
+    "residual_degree": 65536,
+    "residual_key_bytes": 3271618982,
+    "residual_log_default_scale": 35,
+    "setup_keys_seconds": 29.891293026,
+    "step_seconds": [
+      79.221982239,
+      83.765897172
+    ],
+    "steps": 2,
+    "values_checked_per_site": 2048,
+    "weight_encoding_seconds": 10.626986896
+  },
+  "parameter_screen": {
+    "published_revision": "2eb0e137e2874b03167956eeeb32d34632be41fe",
+    "scope": "Published modulus-bound lookup for three ciphertext exposures. Use public inputs for this experimental profile.",
+    "exposures": [
+      {
+        "exposure": "residual",
+        "log_n": 16,
+        "log_qp": 647.0003460298274,
+        "published_limit_log_qp": 1436,
+        "within_published_bound": true
+      },
+      {
+        "exposure": "bootstrap",
+        "log_n": 16,
+        "log_qp": 1422.0017545688052,
+        "published_limit_log_qp": 1436,
+        "within_published_bound": true
+      },
+      {
+        "exposure": "encapsulation",
+        "log_n": 16,
+        "log_qp": 94.99999950567592,
+        "published_limit_log_qp": 265,
+        "within_published_bound": true
+      }
+    ]
+  }
+}

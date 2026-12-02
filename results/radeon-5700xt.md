@@ -220,6 +220,33 @@ RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   -block-log-n 16 -gpu 'RX 5700 XT' -report refresh-layout-block.json
 ```
 
+### Seven auxiliary primes for refresh
+
+The degree-65,536 refresh comparison kept the smaller transform layout and split the same nominal 366 auxiliary modulus bits over seven primes. The highest bootstrap level used four decomposition digits, down from five with six primes. Both layouts used 27 rotation keys. The seven-prime refresh keys occupied 3.89 GB, a reduction of 821 MB.
+
+Each round timed both layouts on the same ciphertext. The test alternated which layout ran first and reserved the first round for warm-up. It timed complete CPU refreshes after the keys and evaluators were ready. All 12 outputs, including the warm-ups, returned the expected level and scale and passed 12,288 decrypted value checks. The largest absolute error was 2.96 × 10⁻⁶.
+
+| Auxiliary primes | Median over five timed rounds | Range |
+|---|---:|---:|
+| Six | 14.116 s | 12.999–15.471 s |
+| Seven | 13.644 s | 11.673–15.787 s |
+
+Seven primes finished sooner in three of five pairs. The median paired reduction was 1.1%, and the variation leaves the latency effect inconclusive. The key size is the serialized refresh bundle. The residual keys are separate. [Matched refresh measurements](radeon-refresh-primes.json)
+
+The seven-prime layout also passed 10,240 value checks across two consecutive positions of a trained Radeon block. The maximum absolute error was 2.22 × 10⁻⁵ at the block output and 2.42 × 10⁻⁷ in the recurrent scan. The Radeon ran the projections and the CPU ran three refreshes per position. This run checks block accuracy with the smaller keys. Full-model latency remains open.
+
+Apply the [benchmark patch](radeon-refresh-primes-benchmark.patch) and run the test with the trained block fixture and the OpenCL loader.
+
+```bash
+git apply results/radeon-refresh-primes-benchmark.patch
+RADEON_DFT_FIXTURE="$PWD/pretrained/work/pbd430a-chain.bin" \
+  RADEON_DFT_REPORT="$PWD/refresh-prime-latency.json" GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 9m \
+  -run '^TestRefreshAuxiliaryPrimeLatency$' .
+```
+
+For the Radeon block check, apply the [seven-prime layout patch](radeon-refresh-primes-layout.patch) to the base checkout and rerun the previous section's block command. The patch changes the degree-65,536 layout. Use public inputs with this experimental profile.
+
 ### Saving a refresh in channel normalization
 
 A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.

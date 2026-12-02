@@ -1,0 +1,13 @@
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -102,7 +102,9 @@
+ 	literal.LogSlots = utils.Pointy(logSlots)
+ 	if params.LogN() == 16 {
+ 		// More auxiliary primes reduce the number of key-switching digits.
+-		literal.LogP = []int{61, 61, 61, 61, 61, 61}
++		literal.LogP = []int{52, 52, 52, 52, 52, 52, 54}
++		literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++		literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
+ 	}
+ 	return bootstrapping.NewParametersFromLiteral(params, literal)
+ }

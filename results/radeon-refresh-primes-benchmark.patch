@@ -1,0 +1,139 @@
+--- /dev/null
++++ b/ckks/refresh_primes_test.go
+@@ -0,0 +1,136 @@
++package main
++
++import (
++	"os"
++	"runtime"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestRefreshAuxiliaryPrimeLatency(t *testing.T) {
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	residual := ckks.NewEvaluator(params, nil)
++	type refreshInput struct {
++		name        string
++		level       int
++		scaleFactor float64
++		expected    []float64
++		ciphertext  *rlwe.Ciphertext
++	}
++	inputs := []refreshInput{
++		{name: "time_norm", level: 0, scaleFactor: 1, expected: fixture.samples[0].timeNorm},
++		{name: "time_residual", level: 1, scaleFactor: 1, expected: fixture.samples[1].timeResidual},
++		{name: "output", level: 1, scaleFactor: 1.017, expected: fixture.samples[2].output},
++	}
++	for i := range inputs {
++		input := &inputs[i]
++		plain := ckks.NewPlaintext(params, input.level)
++		plain.LogDimensions.Cols = blockLogSlots
++		plain.Scale = plain.Scale.Mul(rlwe.NewScale(input.scaleFactor))
++		if err := encoder.Encode(input.expected, plain); err != nil {
++			t.Fatal(err)
++		}
++		input.ciphertext, err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	type primeLayout struct {
++		Name         string  `json:"name"`
++		LogP         []int   `json:"auxiliary_prime_log_sizes"`
++		LogQP        float64 `json:"bootstrap_log_qp"`
++		Digits       int     `json:"top_level_decomposition_digits"`
++		KeyBytes     int     `json:"bootstrap_key_bytes"`
++		RotationKeys int     `json:"bootstrap_rotation_keys"`
++	}
++	layouts := []primeLayout{
++		{Name: "six-primes", LogP: []int{61, 61, 61, 61, 61, 61}},
++		{Name: "seven-primes", LogP: []int{52, 52, 52, 52, 52, 52, 54}},
++	}
++	evaluators := make([]*bootstrapping.Evaluator, len(layouts))
++	for i := range layouts {
++		layout := &layouts[i]
++		literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++		literal.LogN = utils.Pointy(params.LogN())
++		literal.LogSlots = utils.Pointy(blockLogSlots)
++		literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++		literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++		literal.LogP = layout.LogP
++		settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++		if err != nil {
++			t.Fatal(err)
++		}
++		bootParams := settings.BootstrappingParameters
++		layout.LogQP = bootParams.LogQP()
++		layout.Digits = bootParams.BaseRNSDecompositionVectorSize(bootParams.MaxLevelQ(), bootParams.MaxLevelP())
++		keys, _, err := settings.GenEvaluationKeys(secret)
++		if err != nil {
++			t.Fatal(err)
++		}
++		layout.KeyBytes = keys.BinarySize()
++		layout.RotationKeys = len(keys.GaloisKeys)
++		evaluators[i], err = bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Logf("%s ready: %d bytes, %d decomposition digits", layout.Name, layout.KeyBytes, layout.Digits)
++	}
++
++	type sample struct {
++		Round       int        `json:"round"`
++		Warmup      bool       `json:"warmup"`
++		Layout      string     `json:"layout"`
++		Input       string     `json:"input"`
++		InputLevel  int        `json:"input_level"`
++		ScaleFactor float64    `json:"input_scale_factor"`
++		Seconds     float64    `json:"seconds"`
++		Error       valueError `json:"error"`
++	}
++	var timings []sample
++	for round := 0; round < 6; round++ {
++		input := inputs[round%len(inputs)]
++		for offset := range layouts {
++			arm := (round + offset) % len(layouts)
++			start := time.Now()
++			output, err := refreshCiphertext(residual, evaluators[arm], input.ciphertext)
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if output.Level() != params.MaxLevel() || !output.Scale.Equal(params.DefaultScale()) {
++				t.Fatalf("%s did not restore the expected level and scale", layouts[arm].Name)
++			}
++			gap, err := checkBlockValues(encoder, client, output, input.expected, 2e-5, 5e-3)
++			if err != nil {
++				t.Fatalf("%s %s: %v", layouts[arm].Name, input.name, err)
++			}
++			timings = append(timings, sample{round, round == 0, layouts[arm].Name, input.name, input.level,
++				input.scaleFactor, elapsed.Seconds(), gap})
++			t.Logf("round %d %s %s: %.3f s, max error %.3g", round, layouts[arm].Name, input.name, elapsed.Seconds(), gap.MaxAbsolute)
++		}
++	}
++	if err := writeJSONReport(os.Getenv("RADEON_DFT_REPORT"), map[string]any{
++		"fixture_sha256": fixture.digest, "ring_degree": params.N(), "values_per_activation": fixture.width,
++		"go_max_procs": runtime.GOMAXPROCS(0), "go_version": runtime.Version(),
++		"layouts": layouts, "timings": timings,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
