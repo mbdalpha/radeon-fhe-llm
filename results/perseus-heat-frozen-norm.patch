@@ -1,0 +1,152 @@
+diff --git a/python/perseus/examples/gpt2/block.py b/python/perseus/examples/gpt2/block.py
+index 1065267..d5084f1 100644
+--- a/python/perseus/examples/gpt2/block.py
++++ b/python/perseus/examples/gpt2/block.py
+@@ -19,10 +19,11 @@ def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=No
+     ops = rt.ops
+     ln1, ln2, sm, ge = cfgs
+     skip = x
+-    with rt.step("ln_1"):
+-        n = norm(rt, x, ln1, pos)
+-        x = ln_shift(rt, n, w.shift1, w.tag + "ln_1") if w.shift1 is not None else \
+-            ln_affine(rt, n, w.gamma1, w.beta1, w.tag + "ln_1")
++    if ln1.method != "identity":
++        with rt.step("ln_1"):
++            n = norm(rt, x, ln1, pos)
++            x = ln_shift(rt, n, w.shift1, w.tag + "ln_1") if w.shift1 is not None else \
++                ln_affine(rt, n, w.gamma1, w.beta1, w.tag + "ln_1")
+     x = mha(rt, x, w, kv, sm)
+     x = ops.add(x, skip)
+     skip = x
+@@ -33,13 +34,14 @@ def transformer_block(rt, x, w, kv, cfgs, pos: int, last: bool = False, cross=No
+                 x = ln_shift(rt, norm(rt, x, lnx, pos), xw.shift, w.tag + "ln_x")
+             x = ops.add(cross_mha(rt, x, xw, xkv, xsm), skip)
+         skip = x
+-    with rt.step("ln_2"):
+-        n = norm(rt, x, ln2, pos)
+-        if w.shift2 is not None:
+-            x = ln_shift(rt, n, w.shift2, w.tag + "ln_2")
+-        else:
+-            ops.fhe.maybe_bootstrap(n)
+-            x = ln_affine(rt, n, w.gamma2, w.beta2, w.tag + "ln_2")
++    if ln2.method != "identity":
++        with rt.step("ln_2"):
++            n = norm(rt, x, ln2, pos)
++            if w.shift2 is not None:
++                x = ln_shift(rt, n, w.shift2, w.tag + "ln_2")
++            else:
++                ops.fhe.maybe_bootstrap(n)
++                x = ln_affine(rt, n, w.gamma2, w.beta2, w.tag + "ln_2")
+     with rt.step("up"):
+         # mlp.cu (the output-pack unpack costs no level). QKV_LANES: the hint fires only past the limit plus one
+         # unit, so the up-projection runs on the LayerNorm output as is and the plan refreshes its OUTPUT at the
+diff --git a/python/perseus/examples/gpt2/model.py b/python/perseus/examples/gpt2/model.py
+index 9a7747f..2c29e78 100644
+--- a/python/perseus/examples/gpt2/model.py
++++ b/python/perseus/examples/gpt2/model.py
+@@ -386,5 +386,6 @@ def dist_report(ours, ref):
+ 
+ 
+ def dist_gate(results, kl_max=5.0, rank_max=8):
+-    bad = [r for r in results if "kl" in r and (r["kl"] > kl_max or r["ref_rank"] > rank_max)]
++    bad = [r for r in results if "kl" in r
++           and (not np.isfinite(r["kl"]) or r["kl"] > kl_max or r["ref_rank"] > rank_max)]
+     return not bad, bad
+diff --git a/python/perseus/examples/gpt2/run_generate.py b/python/perseus/examples/gpt2/run_generate.py
+index 84bd3c3..281f748 100644
+--- a/python/perseus/examples/gpt2/run_generate.py
++++ b/python/perseus/examples/gpt2/run_generate.py
+@@ -125,7 +125,7 @@ def greedy_reference(store, ids, n_tokens):
+     from .weights import LNF, WPE, WTE, block_names
+     t = store.tensor
+     wte, wpe = t(WTE), t(WPE)
+-    n_layers = sum(1 for k in store.names() if k.endswith(".ln_1.weight"))
++    n_layers = sum(1 for k in store.names() if k.endswith(".attn.c_attn.weight"))
+     H = 12
+ 
+     def ln(x, w, b):
+@@ -133,6 +133,9 @@ def greedy_reference(store, ids, n_tokens):
+         v = ((x - m) ** 2).mean(-1, keepdims=True)
+         return (x - m) / np.sqrt(v + 1e-5) * w + b
+ 
++    def block_norm(x, weight, bias):
++        return ln(x, t(weight), t(bias)) if store.has(weight) else x
++
+     def gelu(x):
+         return 0.5 * x * (1 + np.tanh(np.sqrt(2 / np.pi) * (x + 0.044715 * x ** 3)))
+ 
+@@ -142,7 +145,7 @@ def greedy_reference(store, ids, n_tokens):
+         x = wte[ids] + wpe[:T]
+         for b in range(n_layers):
+             nm = block_names(b)
+-            h = ln(x, t(nm["ln1_w"]), t(nm["ln1_b"]))
++            h = block_norm(x, nm["ln1_w"], nm["ln1_b"])
+             q, k, v = np.split(h @ t(nm["qkv_w"]).T + t(nm["qkv_b"]), 3, axis=-1)
+             q, k, v = (a.reshape(T, H, -1).transpose(1, 0, 2) for a in (q, k, v))
+             s = q @ k.transpose(0, 2, 1) / np.sqrt(q.shape[-1]) + np.triu(np.full((T, T), -np.inf), 1)
+@@ -150,7 +153,7 @@ def greedy_reference(store, ids, n_tokens):
+             p /= p.sum(-1, keepdims=True)
+             y = (p @ v).transpose(1, 0, 2).reshape(T, -1)
+             x = x + y @ t(nm["out_w"]).T + t(nm["out_b"])
+-            h = ln(x, t(nm["ln2_w"]), t(nm["ln2_b"]))
++            h = block_norm(x, nm["ln2_w"], nm["ln2_b"])
+             x = x + gelu(h @ t(nm["up_w"]).T + t(nm["up_b"])) @ t(nm["down_w"]).T + t(nm["down_b"])
+         logits = ln(x[-1], t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
+         out.append(int(np.argmax(logits)))
+diff --git a/python/perseus/examples/gpt2/weights.py b/python/perseus/examples/gpt2/weights.py
+index 867f435..72cf065 100644
+--- a/python/perseus/examples/gpt2/weights.py
++++ b/python/perseus/examples/gpt2/weights.py
+@@ -150,17 +150,24 @@ class BlockMatrices:
+     g1: np.ndarray; b1: np.ndarray; g2: np.ndarray; b2: np.ndarray
+ 
+ 
++def norm_weights(store, weight, bias, cfg, real, padded):
++    if cfg.method == "identity":
++        if store.has(weight) or store.has(bias):
++            raise ValueError(f"{weight}: folded normalization must omit gain and bias tensors")
++        gain = np.ones(real)
++        return gain, pad_vector(gain, padded), np.zeros(real)
++    gain, gain_pad = load_vector(store, weight, real, padded)
++    shift, _ = load_vector(store, bias, real, padded)
++    return gain * cfg.descale, gain_pad * cfg.descale, shift
++
++
+ def block_matrices(store, cfgs: Configs, b: int, dims: Dims, fold_ln1=True, fold_ln2=True):
+     """encode_gpt2_layer_weights (weight_loader.h) up to the slot encoding."""
+     n = block_names(b)
+     dr, dp, er, ep, H = dims.dim, dims.hid, dims.E_real, dims.E, dims.H
+     ln1, ln2, _, _ = cfgs.block(b)
+-    g1, g1_pad = load_vector(store, n["ln1_w"], dr, dp)
+-    b1 = load_vector(store, n["ln1_b"], dr, dp)[0]
+-    g2, g2_pad = load_vector(store, n["ln2_w"], dr, dp)
+-    b2 = load_vector(store, n["ln2_b"], dr, dp)[0]
+-    g1, g1_pad = g1 * ln1.descale, g1_pad * ln1.descale       # block_residency.cu
+-    g2, g2_pad = g2 * ln2.descale, g2_pad * ln2.descale
++    g1, g1_pad, b1 = norm_weights(store, n["ln1_w"], n["ln1_b"], ln1, dr, dp)
++    g2, g2_pad, b2 = norm_weights(store, n["ln2_w"], n["ln2_b"], ln2, dr, dp)
+     Q, K, V = load_qkv(store, n["qkv_w"], dr, dp)
+     bq, bk, bv = load_qkv_bias(store, n["qkv_b"], dr, dp)
+     if fold_ln1:
+diff --git a/python/perseus/impl/config.py b/python/perseus/impl/config.py
+index beb0649..e584149 100644
+--- a/python/perseus/impl/config.py
++++ b/python/perseus/impl/config.py
+@@ -12,7 +12,7 @@ from typing import Optional
+ 
+ @dataclasses.dataclass
+ class NormCfg:
+-    method: str                      # "remez" | "taylor"
++    method: str                      # "remez" | "taylor" | "identity"
+     epsilon: float
+     center_scale: float
+     taylor_z0: float
+@@ -260,6 +260,8 @@ def _tup(v):
+ 
+ def parse_norm(j: dict) -> NormCfg:
+     method = j.get("method", "taylor")
++    if method == "identity":
++        return NormCfg(method, epsilon=0.0, center_scale=1.0, taylor_z0=0.0)
+     cfg = NormCfg(method=method, epsilon=float(j["eps"]), center_scale=float(j["center_scale"]),
+                   taylor_z0=float(j["z0"]), nr_iters=int(j.get("nr_iters", 16)))
+     if method == "remez":

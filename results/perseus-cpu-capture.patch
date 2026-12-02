@@ -1,0 +1,83 @@
+diff --git a/crates/pc-py/Cargo.toml b/crates/pc-py/Cargo.toml
+index 7cffc78..e444d6b 100644
+--- a/crates/pc-py/Cargo.toml
++++ b/crates/pc-py/Cargo.toml
+@@ -11,7 +11,9 @@ crate-type = ["cdylib"]
+ 
+ [features]
+ default = ["gpu"]
+-gpu = ["dep:pc-shadow", "dep:pc-cuda", "dep:pc-gpu", "dep:pc-program", "dep:pc-kernels", "dep:pc-tfhe"]
++gpu = ["capture", "dep:pc-cuda", "dep:pc-gpu", "pc-program/gpu", "dep:pc-kernels", "dep:pc-tfhe"]
++
++capture = ["dep:pc-shadow", "dep:pc-program"]
+ 
+ [dependencies]
+ pyo3 = { workspace = true }
+@@ -20,7 +22,7 @@ pc-shadow = { path = "../pc-shadow", optional = true }
+ pc-config = { path = "../pc-config" }
+ pc-cuda = { path = "../pc-cuda", optional = true }
+ pc-gpu = { path = "../pc-gpu", optional = true }
+-pc-program = { path = "../pc-program", features = ["gpu"], optional = true }
++pc-program = { path = "../pc-program", optional = true }
+ pc-kernels = { path = "../pc-kernels", optional = true }
+ pc-client = { path = "../pc-client" }
+ pc-tfhe = { path = "../pc-tfhe", optional = true }
+diff --git a/crates/pc-py/src/lib.rs b/crates/pc-py/src/lib.rs
+index 0871d48..78a7109 100644
+--- a/crates/pc-py/src/lib.rs
++++ b/crates/pc-py/src/lib.rs
+@@ -15,7 +15,7 @@ mod fbs;
+ mod fhe;
+ #[cfg(feature = "gpu")]
+ mod matmul;
+-#[cfg(feature = "gpu")]
++#[cfg(feature = "capture")]
+ mod meta;
+ #[cfg(feature = "gpu")]
+ mod pcmm;
+@@ -23,11 +23,11 @@ mod pcmm;
+ mod program;
+ #[cfg(feature = "gpu")]
+ mod session;
+-#[cfg(feature = "gpu")]
++#[cfg(feature = "capture")]
+ mod shadow;
+ #[cfg(feature = "gpu")]
+ mod store;
+-#[cfg(feature = "gpu")]
++#[cfg(feature = "capture")]
+ mod tag;
+ #[cfg(feature = "gpu")]
+ mod tfhe;
+@@ -36,11 +36,11 @@ mod tfhe_plut;
+ #[cfg(feature = "gpu")]
+ mod word64;
+ 
+-#[cfg(feature = "gpu")]
++#[cfg(feature = "capture")]
+ pyo3::create_exception!(_pc, LevelError, pyo3::exceptions::PyRuntimeError, "A Shadow rule refused an op (level, degree, route or chain range).");
+ pyo3::create_exception!(_pc, ConfigError, pyo3::exceptions::PyValueError, "A Config value or field the typed config refuses.");
+ 
+-#[cfg(feature = "gpu")]
++#[cfg(feature = "capture")]
+ pub(crate) fn level_err(e: pc_shadow::Error) -> PyErr {
+     LevelError::new_err(e.to_string())
+ }
+@@ -53,13 +53,16 @@ fn _pc(m: &Bound<'_, PyModule>) -> PyResult<()> {
+     m.add("ConfigError", m.py().get_type::<ConfigError>())?;
+     config::register(m)?;
+     client::register(m)?;
+-    #[cfg(feature = "gpu")]
++    #[cfg(feature = "capture")]
+     {
+         let py = m.py();
+         m.add("LevelError", py.get_type::<LevelError>())?;
+         tag::register(m)?;
+         meta::register(m)?;
+         shadow::register(m)?;
++    }
++    #[cfg(feature = "gpu")]
++    {
+         em::register(m)?;
+         session::register(m)?;
+         fhe::register(m)?;

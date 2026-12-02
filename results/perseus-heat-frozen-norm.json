@@ -1,0 +1,292 @@
+{
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "torch": "2.8.0+cu128",
+  "transformers": "4.57.6",
+  "checkpoint_sha256": "fb7ad0c341cb381a88b6328012fc097ff016286c65002ccf5e67371f9be0a109",
+  "data_sha256": {
+    "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+    "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+    "test": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91"
+  },
+  "settings": {
+    "steps": 500,
+    "batch": 8,
+    "context": 128,
+    "lr": 5e-05,
+    "seed": 430,
+    "calibration": 128,
+    "limit_eval": 0
+  },
+  "sampled_training_tokens_per_candidate": 512000,
+  "calibration_scales": {
+    "0.ln_1": 0.15795446926312656,
+    "0.ln_2": 0.9198125123571141,
+    "1.ln_1": 1.6000317335996763,
+    "1.ln_2": 1.8784061138082497,
+    "2.ln_1": 1.8209784159670384,
+    "2.ln_2": 1.839681056895036,
+    "3.ln_1": 1.961483966226061,
+    "3.ln_2": 2.011527473133029,
+    "4.ln_1": 2.2047500423924946,
+    "4.ln_2": 2.1001042967211725,
+    "5.ln_1": 2.1940873313860405,
+    "5.ln_2": 2.2861894798454596,
+    "6.ln_1": 2.3456464819330516,
+    "6.ln_2": 2.512100177584815,
+    "7.ln_1": 2.6226555677424783,
+    "7.ln_2": 2.9237281857439177,
+    "8.ln_1": 3.0838220134721785,
+    "8.ln_2": 3.3927787949065356,
+    "9.ln_1": 3.6291618745517304,
+    "9.ln_2": 4.196256637942726,
+    "10.ln_1": 4.560644572722831,
+    "10.ln_2": 5.517491112757321,
+    "11.ln_1": 6.601838035860294,
+    "11.ln_2": 11.675209349322605
+  },
+  "models": {
+    "heat": {
+      "validation": {
+        "tokens": 246528,
+        "nll": 4.401369786089207,
+        "perplexity": 81.56251538042106,
+        "next_token_accuracy": 0.2903929776739356,
+        "teacher_top1_agreement": 1
+      },
+      "test": {
+        "tokens": 282368,
+        "nll": 4.386120686397051,
+        "perplexity": 80.32819550412412,
+        "next_token_accuracy": 0.2942118087035358,
+        "teacher_top1_agreement": 1
+      }
+    },
+    "tuned": {
+      "folded_blocks": [],
+      "before_training_validation": {
+        "tokens": 246528,
+        "nll": 4.401369786089207,
+        "perplexity": 81.56251538042106,
+        "next_token_accuracy": 0.2903929776739356,
+        "teacher_top1_agreement": 1
+      },
+      "after_training_validation": {
+        "tokens": 246528,
+        "nll": 3.6925548779258848,
+        "perplexity": 40.14728745858856,
+        "next_token_accuracy": 0.364339953271028,
+        "teacher_top1_agreement": 0.7219626168224299
+      },
+      "validation": {
+        "tokens": 246528,
+        "nll": 3.6925548779258848,
+        "perplexity": 40.14728745858856,
+        "next_token_accuracy": 0.364339953271028,
+        "teacher_top1_agreement": 0.7219626168224299
+      },
+      "test": {
+        "tokens": 282368,
+        "nll": 3.6793355474878418,
+        "perplexity": 39.62005967637979,
+        "next_token_accuracy": 0.3677328875793291,
+        "teacher_top1_agreement": 0.7226456255666365
+      },
+      "folded_logit_max_abs_difference": 0,
+      "folded_logit_top1_agreement": 1,
+      "folded_checkpoint_sha256": "b36e86ca09c4831c072eddce36f1cee3758e51a5a1f0d2026a02905e7fcecc1d"
+    },
+    "late": {
+      "folded_blocks": [
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "before_training_validation": {
+        "tokens": 246528,
+        "nll": 9.716052274218725,
+        "perplexity": 16581.655521524943,
+        "next_token_accuracy": 0.0075610072689511944,
+        "teacher_top1_agreement": 0.016030633437175493
+      },
+      "after_training_validation": {
+        "tokens": 246528,
+        "nll": 3.7283367749191396,
+        "perplexity": 41.609844042861965,
+        "next_token_accuracy": 0.35950480269989615,
+        "teacher_top1_agreement": 0.6970283294392523
+      },
+      "validation": {
+        "tokens": 246528,
+        "nll": 3.7283367887835634,
+        "perplexity": 41.60984461975848,
+        "next_token_accuracy": 0.35950480269989615,
+        "teacher_top1_agreement": 0.6970283294392523
+      },
+      "test": {
+        "tokens": 282368,
+        "nll": 3.716177722484765,
+        "perplexity": 41.106971191527634,
+        "next_token_accuracy": 0.3624135879419764,
+        "teacher_top1_agreement": 0.6979261106074343
+      },
+      "folded_logit_max_abs_difference": 0.000213623046875,
+      "folded_logit_top1_agreement": 1,
+      "folded_checkpoint_sha256": "eb58e9700d57b41a0b2e99462f1b0083f6bbcb72b158b5810fff5fdf9380a129"
+    },
+    "all": {
+      "folded_blocks": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "before_training_validation": {
+        "tokens": 246528,
+        "nll": 10.992507514676324,
+        "perplexity": 59427.21198513573,
+        "next_token_accuracy": 0.0064130646417445486,
+        "teacher_top1_agreement": 0.013195255711318795
+      },
+      "after_training_validation": {
+        "tokens": 246528,
+        "nll": 3.742325556983829,
+        "perplexity": 42.19600536582374,
+        "next_token_accuracy": 0.35793905763239875,
+        "teacher_top1_agreement": 0.6765722352024922
+      },
+      "validation": {
+        "tokens": 246528,
+        "nll": 3.742325560945093,
+        "perplexity": 42.19600553297326,
+        "next_token_accuracy": 0.35793905763239875,
+        "teacher_top1_agreement": 0.6765722352024922
+      },
+      "test": {
+        "tokens": 282368,
+        "nll": 3.7306547355133084,
+        "perplexity": 41.70640589172802,
+        "next_token_accuracy": 0.36162029691749775,
+        "teacher_top1_agreement": 0.6770172257479601
+      },
+      "folded_logit_max_abs_difference": 0.000225067138671875,
+      "folded_logit_top1_agreement": 1,
+      "folded_checkpoint_sha256": "ea49638529a053a160b877961bbd73dfed1a4f74f4811b400fdd6a7f54f49a8f"
+    }
+  },
+  "base_model_revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+  "heat_revision": "3fd32c8ea2df198a08f626755a6dfda171643b4e",
+  "wikitext_revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+  "scope": "Plaintext evaluation. Every variant is one training run. The control and folded variants use the same WikiText training window stream.",
+  "lambada": {
+    "dataset_revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+    "data_sha256": "99d8a9e54cda761c6340ddd4fa6feda7f846ffb0e716afa52968dea75495eea7",
+    "models": {
+      "heat": {
+        "examples": 5153,
+        "target_tokens": 6573,
+        "target_nll": 3.057141052285558,
+        "last_word_exact_match": 0.30351251698039977
+      },
+      "tuned": {
+        "examples": 5153,
+        "target_tokens": 6573,
+        "target_nll": 2.972188926225526,
+        "last_word_exact_match": 0.3114690471569959
+      },
+      "late": {
+        "examples": 5153,
+        "target_tokens": 6573,
+        "target_nll": 3.080409043603848,
+        "last_word_exact_match": 0.2938094313991849
+      },
+      "all": {
+        "examples": 5153,
+        "target_tokens": 6573,
+        "target_nll": 3.146857391367868,
+        "last_word_exact_match": 0.29206287599456626
+      }
+    }
+  },
+  "perseus_decode": {
+    "export": {
+      "variant": "all",
+      "prompt_token_ids": [
+        464,
+        3139,
+        286,
+        4881,
+        318
+      ],
+      "matched_generated_token_ids": [
+        262,
+        3139,
+        286,
+        262,
+        2066,
+        286,
+        262,
+        2066,
+        286,
+        262,
+        2066
+      ],
+      "folded_norms": 24,
+      "archive_sha256": "52fe2165b0c4e40e86955e4602b12df3ba3c24825cec2d87d33e3f748e710f42",
+      "configs_sha256": "86c837ffd79d7eab44b5e49aeb2665adfe67fcbcc261c08cd53bdcd0c282c9fd"
+    },
+    "capture_stages": 13,
+    "inherited_fit": {
+      "exit_code": 0,
+      "completed_positions": 1,
+      "positions": 1,
+      "top1_matches": 0,
+      "median_kl": null,
+      "finite_median_kl": false,
+      "driver_gate": "PASS"
+    },
+    "unfolded_refit": {
+      "exit_code": 1,
+      "completed_positions": 6,
+      "positions": 6,
+      "top1_matches": 0,
+      "median_kl": null,
+      "finite_median_kl": false,
+      "driver_gate": "FAIL"
+    },
+    "refit_configs_sha256": "e72c794b51813c4b9d14c88d82214fe0f28a24c7f44f66a9aefda5aee5cbd3e6",
+    "finite_gate_unit_check": true,
+    "first_inherited_overflow": "block 0 softmax Goldschmidt reciprocal",
+    "first_refit_overflow": "block 0 softmax refinement",
+    "refit_first_two_head_sum_ranges": [
+      [
+        0.21021608111164014,
+        13.15171071236894
+      ],
+      [
+        0.3152318898282458,
+        3.9999999976821297
+      ]
+    ],
+    "train_split_refit": {
+      "exit_code": 1,
+      "completed_positions": 6,
+      "positions": 6,
+      "top1_matches": 0,
+      "median_kl": null,
+      "finite_median_kl": false,
+      "driver_gate": "FAIL"
+    },
+    "scope": "CPU simulator of the CKKS operations. Structure captured for 12 blocks plus the vocabulary stage. The initial driver PASS was incorrect because it accepted non-finite divergence."
+  }
+}

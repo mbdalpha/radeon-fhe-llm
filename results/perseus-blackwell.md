@@ -279,3 +279,65 @@ Read the one-time transfer code from `sender-private.log` in the client's `HEAT_
 cd "$HEAT_BULK_WORK"
 runpodctl receive "$code" && touch done
 ```
+
+## Fold block LayerNorm into the projections
+
+Each folded LayerNorm keeps the model's centering and replaces its input-dependent denominator with a fixed calibration value. Fine-tune the model with that denominator, then absorb the centering, gain, and bias into the following query, key, and value or MLP projection. The resulting block bypasses LayerNorm. The vocabulary projection still follows the original final LayerNorm.
+
+An RTX PRO 6000 ran one training trial per variant. Each trial used the same 512,000 sampled tokens from WikiText-2 raw, the same optimization settings, and the original HEAT model as the distillation teacher. The equally fine-tuned control kept all LayerNorms. WikiText test perplexity covers 282,368 scored tokens in 128-token windows. LAMBADA English last-word exact match covers all 5,153 test examples. [Measurements](perseus-heat-frozen-norm.json)
+
+| Checkpoint | Block LayerNorms folded | WikiText-2 test perplexity | LAMBADA exact match |
+|---|---:|---:|---:|
+| Original HEAT | 0 | 80.33 | 30.35% |
+| Fine-tuned HEAT | 0 | 39.62 | 31.15% |
+| Last six blocks | 12 | 41.11 | 29.38% |
+| All 12 blocks | 24 | 41.71 | 29.21% |
+
+The 24-fold variant had 5.3% higher WikiText perplexity and 1.94 percentage points lower LAMBADA exact match than the matched fine-tuned control. The biggest absolute logit difference after folding and reloading was 2.25 × 10⁻⁴ across one batch of 1,024 held-out positions. All 1,024 top choices matched the training model in that batch. The language benchmarks use exact plaintext nonlinearities. [HEAT training approach](https://arxiv.org/abs/2609.01730) · [Prior GPT-2 LayerNorm removal study](https://arxiv.org/abs/2409.13710)
+
+Use the GPT-2 config and tokenizer at revision `607a30d783dfa663caf39e06633721c8d4cfcd7e`. Use HEAT `model.pt` at `3fd32c8ea2df198a08f626755a6dfda171643b4e`. Save the three WikiText-2 raw splits at revision `b08601e04326c79dfdd32d625aee71d232d685c3` as `train.parquet`, `validation.parquet`, and `test.parquet` in the input data directory. Use the `default` English LAMBADA test parquet at revision `900124bf3b8235c6daf21033af9948b3f07346c4`. The results record the input file digests. [GPT-2](https://huggingface.co/openai-community/gpt2/tree/607a30d783dfa663caf39e06633721c8d4cfcd7e) · [HEAT checkpoint](https://huggingface.co/gladia/heat-gpt2-small-openwebtext/tree/3fd32c8ea2df198a08f626755a6dfda171643b4e) · [WikiText files](https://huggingface.co/datasets/Salesforce/wikitext/tree/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1) · [LAMBADA file](https://huggingface.co/datasets/EleutherAI/lambada_openai/tree/900124bf3b8235c6daf21033af9948b3f07346c4/default/test)
+
+Run the scripts with CUDA PyTorch, Transformers 4.57.6, and PyArrow 20.0.0. Set `base` to the tokenizer and config directory, `heat` to the HEAT checkpoint, and `data` to the directory containing the public evaluation splits.
+
+```bash
+python transformer/train_frozen_heat.py --base "$base" --heat "$heat" --data "$data" --out runs/frozen-heat
+python transformer/evaluate_frozen_heat.py --base "$base" --heat "$heat" --data "$data/lambada.parquet" \
+  --candidates runs/frozen-heat --control runs/frozen-heat --out runs/frozen-heat/lambada.json
+```
+
+Apply the [identity LayerNorm patch](perseus-heat-frozen-norm.patch) to Perseus at `d1728ff6c2011533f72c81d063da4c141d2e262f` and set `perseus` to that checkout. Export the candidate for the decode driver. The exporter checks the checkpoint hash, then compares the packed weights with PyTorch on one public prompt. The 24-fold export matched all 11 generated token IDs. Export produces a candidate circuit config with identity block norms and a 16-position reference for capture. The other polynomial settings come from the original HEAT config. Encrypted timing and fidelity require a fresh bootstrap plan and a ciphertext run.
+
+```bash
+PYTHONPATH="$perseus/python" python transformer/export_frozen_heat.py --base "$base" \
+  --quality runs/frozen-heat/quality.json --checkpoint runs/frozen-heat/all.pt --variant all \
+  --configs "$perseus/python/perseus/configs/model/approximation/gpt2_heat_n32/configs.json" \
+  --out runs/frozen-heat/decode
+```
+
+The CPU simulator captured all 13 decode stages. The inherited polynomial settings overflowed at block 0's softmax reciprocal on the first token. The original verifier printed a pass because its threshold comparison accepted a non-finite KL divergence. The patch also makes the verifier reject non-finite scores. Re-fitting attention, GELU, and the final LayerNorm on 128 WikiText training windows still overflowed in block 0. Across the six France prompt and decode inputs, all six refitted outputs failed the numerical gate. A second refit run disabled the softmax and GELU folding optimizations, the reciprocal shortcut, and Chebyshev LayerNorm. It also failed at all six positions.
+
+To reproduce the simulator, build the [CPU binding](perseus-cpu-client.patch) with the [capture feature patch](perseus-cpu-capture.patch) applied after it. Use the same Perseus revision as the export. Install SciPy 1.17.1 and NetworkX 3. Set `decode` to the absolute export directory, then run these commands from the Perseus checkout.
+
+```bash
+PYO3_PYTHON="$(command -v python)" cargo build --locked --release -j 2 -p pc-py \
+  --no-default-features --features capture
+cp target/release/lib_pc.so python/perseus/_pc.abi3.so
+export PYTHONPATH="$PWD/python" STEPS_T=16
+read -ra runtime < <(sed -n 's/^runtime=//p' bootstrap_placements/gpt2_decode/PLAN_CMD.txt |
+  sed 's/SM_CHEB_GS=1/SM_CHEB_GS=0/')
+switches=()
+for setting in "${runtime[@]}"; do switches+=(--set "$setting"); done
+python -m perseus.examples.gpt2.run_decode --fake --tokens 1 --structure-only \
+  --capture "$decode/graph" --configs "$decode/configs.json" \
+  --weights "$decode/folded/weights.bin.zip" --io-dir "$decode/oracle" \
+  --set CORRECTION_FACTOR=6 "${switches[@]}"
+```
+
+The inherited configuration produces a non-finite KL divergence. The patched verifier rejects that score. Install OmegaConf 2.3.0 for the [refit script](../transformer/recalibrate_frozen_heat.py). Use the generated config with `--tokens 6` to reproduce the refit check.
+
+```bash
+PYTHONPATH="$perseus/python" python transformer/recalibrate_frozen_heat.py --base "$base" \
+  --checkpoint runs/frozen-heat/all.pt --train-data "$data/train.parquet" \
+  --configs "$decode/configs.json" --preset "$perseus/python/perseus/configs/approximation/gpt2.yaml" \
+  --out "$decode/refit-configs.json"
+```

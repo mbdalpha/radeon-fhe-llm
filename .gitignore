@@ -67,3 +67,10 @@
 !/transformer/forward_once.py
 !/transformer/forward_tls.go
 !/transformer/bulk_bundle.py
+!/transformer/train_frozen_heat.py
+!/transformer/evaluate_frozen_heat.py
+!/transformer/export_frozen_heat.py
+!/results/perseus-heat-frozen-norm.json
+!/results/perseus-heat-frozen-norm.patch
+!/results/perseus-cpu-capture.patch
+!/transformer/recalibrate_frozen_heat.py
