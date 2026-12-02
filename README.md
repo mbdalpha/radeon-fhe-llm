@@ -13,7 +13,8 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Verify that the evaluator carries encrypted state across separate requests through two trained blocks.
 - [x] Measure two full encrypted replies with Radeon key switching during refresh. [Radeon refresh results](results/radeon-5700xt.md#full-tuned-generation-with-radeon-key-switching)
 - [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests, including with the tuned checkpoint. [Tuned results](results/radeon-5700xt.md#full-tuned-encrypted-generation)
-- [ ] Validate the cryptographic parameters with a reproducible security estimate.
+- [x] Reproduce the pinned modulus checks from the evaluator's parameter report. [Parameter check](results/radeon-5700xt.md#reproduce-the-modulus-check)
+- [ ] Complete the security estimates and independently review the private-prompt protocol.
 
 The default 32,768-degree bootstrap parameters exceed the published modulus limit at the 128-bit target for their secret distribution. Use public inputs for reproduction. [Measured results and parameter comparison](results/radeon-5700xt.md)
 
@@ -134,7 +135,7 @@ A local two-process check exercised the launcher with a separately built evaluat
 
 Use the prototype with public prompts and a trusted launcher. The client keeps decrypted hidden states and token choices local. The evaluator can observe the prompt length, the number of replies, the model it runs, and the timing.
 
-The ciphertext reader checks the session's component count, modulus count, ring degree, and slot layout before accepting a frame. Evaluation key setup uses Lattigo's key reader and assumes a trusted client. The generation loop assumes an evaluator that follows the circuit.
+The ciphertext reader checks the session's component count, modulus count, ring degree, and slot layout before accepting a frame. Evaluation key setup uses Lattigo's key reader and assumes a trusted client. The generation loop assumes an evaluator that follows the circuit. After a successful decode and token selection, the client encrypts the next embedding for the evaluator. If decode or token selection fails, the client closes the session.
 
 Private-prompt use still requires independent cryptographic and protocol review. The review needs to cover evaluation integrity and any client feedback an evaluator can observe after supplying a ciphertext. [Security of approximate homomorphic encryption](https://eprint.iacr.org/2020/1533)
 

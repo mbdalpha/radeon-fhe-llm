@@ -246,6 +246,28 @@ The tuned profile has an extended bootstrap modulus of `log₂(QP) = 1407.000368
 
 The rotated primal Meet-LWE model estimated 130.39 bits of attack cost for the tuned bootstrap modulus. As a control, the same code reproduced the published 128.04629-bit estimate at the table boundary. This calculation covers one attack model and one evaluation-key exposure. Independent cryptographic and protocol review remain open. Use public inputs with this profile. [Pinned numerical model](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/rlwe_params/adapters/_exact.py)
 
+#### Reproduce the modulus check
+
+Run the check with the executable built for the profile you want to inspect. For the tuned profile, use the executable built with the scale-aligned patch.
+
+```bash
+git clone https://github.com/jdumezy/rlwe-params.git rlwe-params
+git -C rlwe-params checkout --detach 2eb0e137e2874b03167956eeeb32d34632be41fe
+ckks/radeon-ckks -parameters > parameters.json
+python3 results/check-ckks-security.py parameters.json rlwe-params > modulus-check.json
+```
+
+The checker verifies the pinned tables against their raw estimator records and multiplies the exact primes. It reports whether each product meets the published bound and emits the arguments for estimating that product. Both checked builds report the 32,768-degree bootstrap modulus above the bound. The residual, bootstrap, and encapsulation products for the 65,536-degree profiles fall within their respective bounds.
+
+To estimate the 65,536-degree bootstrap modulus directly, install the pinned estimator and its backends following the upstream instructions. Then pass the arguments from `modulus-check.json`.
+
+```bash
+mapfile -t estimator_args < <(jq -r '.checks[] | select(.log_n == 16 and .exposure == "bootstrap").estimator_args[]' modulus-check.json)
+rlwe-params estimate "${estimator_args[@]}"
+```
+
+The comparison uses Lattigo's reported error standard deviation of 3.2 and the table's unlimited-sample model. Lattigo bounds its sampler. An attack-cost estimate covers the modeled lattice problem. Private-prompt use also depends on what the evaluator can observe after the client decrypts a reply. [Default noise parameters](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rlwe/security.go) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
+
 ### Separate evaluator process
 
 The generation client ran a launcher that started a separately built evaluator on the Radeon host. The launcher received zero command-line arguments. Across two requests and two trained blocks, the evaluator retained encrypted recurrent state and all 2,048 decrypted output values matched the reference. The maximum absolute errors were 1.48 × 10⁻⁵ and 1.40 × 10⁻⁵. Both processes ran on the same host.

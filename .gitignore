@@ -4,6 +4,7 @@
 !/results/
 /results/*
 !/results/radeon-5700xt.md
+!/results/check-ckks-security.py
 !/results/scale-aligned-14-prime.patch
 !/results/pruned-residual-keys.patch
 !/results/seeded-session.patch
