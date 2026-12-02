@@ -202,3 +202,34 @@ In this run, the first reply arrived about 54 minutes 38 seconds after client pr
 The client process recorded 11,262,953,013 bytes written before its first reply. The binary format accounts for 4,907,425,622 bytes of residual evaluation keys, 6,340,846,773 bytes of refresh keys, one 14,680,590-byte ciphertext, and a 12-byte request header. This accounts for all but 16 process bytes. After the first reply, the change in the client write counter matched a single encrypted embedding plus the client-side JSON reply.
 
 Lattigo's seeded key format can reconstruct one polynomial from a pseudorandom seed. A synthetic degree-1,024 check serialized and expanded one rotation key and one relinearization key. The key set used 164,254 bytes in seeded form and 328,254 bytes in full form. After expansion, the rotation and rescaled square matched all 512 expected values each, with maximum absolute error below 2.8 × 10⁻⁸. Applying seeded serialization to rotation and relinearization keys in the measured session would put the startup request at about 5.72 GB. The encrypted session currently uses the full format.
+
+### Reproduce the scale-aligned profile
+
+Apply the [experimental patch](scale-aligned-14-prime.patch) in a separate checkout. It reconstructs the measured circuit from the published source at revision `fd86db86638dfc3772551df224c586a64d0f7295`. Then build with the OpenCL environment described in the README.
+
+```bash
+git apply --check results/scale-aligned-14-prime.patch
+git apply results/scale-aligned-14-prime.patch
+go -C ckks build -p 2 -o radeon-ckks .
+```
+
+Use the 24-block export and client head for the tuned checkpoint with weight archive SHA-256 `5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719`. The [training recipe](../README.md#fine-tune-the-polynomial-checkpoint) generates a checkpoint and exports the necessary files. A separate training run can produce different weights and token choices. Use public inputs with this profile.
+
+```bash
+set -euo pipefail
+reference=pretrained/work/candidate-reference
+model=pretrained/work/candidate-model
+checkpoint=pretrained/work/candidate/pbd430a_weights.npz
+test "$(sha256sum "$checkpoint" | cut -d ' ' -f1)" = \
+  5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719
+python pretrained/fit_variance_normalization.py --fixtures "$reference" \
+  > "$reference/variance-fits.json"
+blocks=(-model "$model/pbd430a-block.bin")
+for i in $(seq -w 1 23); do blocks+=(-model "$model/pbd430a-block-$i.bin"); done
+
+printf '%s\n' '[510]' | env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_VARIANCE_BIAS_FITS="$reference/variance-fits.json" \
+  ckks/radeon-ckks -block-log-n 16 "${blocks[@]}" \
+  -head "$reference/client-head.bin" -generate 1 | tee tuned-token.jsonl
+jq -se 'map(.token_id) == [806]' tuned-token.jsonl
+```

@@ -4,6 +4,7 @@
 !/results/
 /results/*
 !/results/radeon-5700xt.md
+!/results/scale-aligned-14-prime.patch
 !/ckks/
 /ckks/*
 !/ckks/*.go

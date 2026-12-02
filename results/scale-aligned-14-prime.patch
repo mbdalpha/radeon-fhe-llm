@@ -1,0 +1,240 @@
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -34,6 +34,7 @@
+ 	timeGain     []float64
+ 	channelGain  []float64
+ 	norms        [2]normPolynomial
++	channelBias  *varianceBiasFit
+ 	channelTiles []channelTile
+ 	pairGPU      *gpuProjection
+ 	outputGPU    *gpuProjection
+@@ -150,6 +151,14 @@
+ }
+ 
+ func (b *blockEvaluator) normalize(ct *rlwe.Ciphertext, site int, gain []float64) (*rlwe.Ciphertext, error) {
++	if site == 1 && b.channelBias != nil {
++		required := 3 + bits.Len(uint(len(b.channelBias.Coefficients)-1))
++		input, err := b.refreshTo(ct, required)
++		if err != nil {
++			return nil, err
++		}
++		return normalizeWithVarianceBias(b.eval, input, gain, *b.channelBias)
++	}
+ 	// Reserve one level for the bootstrapper to adjust a noncanonical scale.
+ 	input, err := b.refreshTo(ct, 4+bits.Len(uint(len(b.norms[site].coefficients)-1)))
+ 	if err != nil {
+@@ -168,6 +177,7 @@
+ 	if err != nil {
+ 		return out, fmt.Errorf("time-mix input refresh: %w", err)
+ 	}
++	b.eval.DropLevel(out.timeNorm, out.timeNorm.Level()-(timeProjectionLevel+1))
+ 	if state.scan != nil {
+ 		// The scan and readout each drop a level, followed by the cubic gate.
+ 		state.scan, err = b.refreshTo(state.scan, timeOutputLevel+5)
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -90,7 +90,11 @@
+ 	// that successive rescalings skew the learned residual additions.
+ 	p.LogDefaultScale = 35
+ 	p.LogQ = []int{p.LogDefaultScale + 8, 50}
+-	for len(p.LogQ) < 12 {
++	levels := 12
++	if logN == 16 {
++		levels = 14
++	}
++	for len(p.LogQ) < levels {
+ 		p.LogQ = append(p.LogQ, p.LogDefaultScale)
+ 	}
+ 	return ckks.NewParametersFromLiteral(p)
+@@ -102,7 +106,7 @@
+ 	literal.LogSlots = utils.Pointy(logSlots)
+ 	if params.LogN() == 16 {
+ 		// More auxiliary primes reduce the number of key-switching digits.
+-		literal.LogP = []int{61, 61, 61, 61, 61, 61}
++		literal.LogP = []int{56, 56, 56, 56, 56, 56}
+ 	}
+ 	return bootstrapping.NewParametersFromLiteral(params, literal)
+ }
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -6,6 +6,7 @@
+ 	"fmt"
+ 	"io"
+ 	"math"
++	"math/bits"
+ 	"os"
+ 	"os/exec"
+ 	"runtime/debug"
+@@ -74,6 +75,17 @@
+ }
+ 
+ func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
++	var biases []varianceBiasFit
++	if path := os.Getenv("RADEON_VARIANCE_BIAS_FITS"); path != "" {
++		if profile != 16 {
++			return fmt.Errorf("variance bias requires the experimental degree-65,536 profile")
++		}
++		var err error
++		biases, err = readChannelBiases(path, len(models))
++		if err != nil {
++			return fmt.Errorf("read channel normalization fits: %w", err)
++		}
++	}
+ 	weights, err := readBlockWeights(models[0])
+ 	if err != nil {
+ 		return fmt.Errorf("read model block 0: %w", err)
+@@ -135,7 +147,7 @@
+ 	defer closeGPUs()
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus,
+-		states: make([]timeMixState, len(models)),
++		states: make([]timeMixState, len(models)), biases: biases,
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+ 		return err
+@@ -159,6 +171,7 @@
+ 	boot   *bootstrapping.Evaluator
+ 	gpus   map[int]*gpuProjection
+ 	states []timeMixState
++	biases []varianceBiasFit
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
+@@ -173,11 +186,20 @@
+ 				return fmt.Errorf("read model block %d: %w", i, err)
+ 			}
+ 		}
++		if m.biases != nil && !m.biases[i].matches(weights.norms[1], weights.width) {
++			return fmt.Errorf("channel normalization fit disagrees with model block %d", i)
++		}
+ 		block, err := prepareBlock(m.params, weights, m.gpus)
+ 		if err != nil {
+ 			return fmt.Errorf("prepare model block %d: %w", i, err)
+ 		}
+ 		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
++		// Keep the original polynomial when it already leaves enough levels
++		// for the channel projection after refresh.
++		originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
++		if m.biases != nil && m.params.MaxLevel()-originalDepth < channelProjectionLevel {
++			block.channelBias = &m.biases[i]
++		}
+ 		state := m.states[i]
+ 		for j, input := range inputs {
+ 			if j > 0 && j%steps == 0 {
+--- /dev/null
++++ b/ckks/variance_bias.go
+@@ -0,0 +1,114 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"math"
++	"os"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils/bignum"
++)
++
++type varianceBiasFit struct {
++	Block        int       `json:"block"`
++	Site         string    `json:"site"`
++	Fits         bool      `json:"fits"`
++	Amplitude    int64     `json:"amplitude"`
++	Bias         float64   `json:"bias"`
++	Coefficients []float64 `json:"coefficients"`
++}
++
++func readChannelBiases(path string, blocks int) ([]varianceBiasFit, error) {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return nil, err
++	}
++	var rows []varianceBiasFit
++	if err := json.Unmarshal(data, &rows); err != nil {
++		return nil, err
++	}
++	fits := make([]varianceBiasFit, blocks)
++	for _, row := range rows {
++		if row.Site != "channel" || row.Block >= blocks {
++			continue
++		}
++		if row.Block < 0 || !row.Fits || row.Amplitude < 1 {
++			return nil, fmt.Errorf("invalid channel fit for block %d", row.Block)
++		}
++		if fits[row.Block].Fits {
++			return nil, fmt.Errorf("duplicate channel fit for block %d", row.Block)
++		}
++		switch len(row.Coefficients) {
++		case 4, 8, 16, 32:
++		default:
++			return nil, fmt.Errorf("invalid channel coefficient count for block %d", row.Block)
++		}
++		fits[row.Block] = row
++	}
++	for i, fit := range fits {
++		if !fit.Fits {
++			return nil, fmt.Errorf("missing channel fit for block %d", i)
++		}
++	}
++	return fits, nil
++}
++
++func (fit varianceBiasFit) matches(approximation normPolynomial, width int) bool {
++	scale := float64(width) * float64(fit.Amplitude) * float64(fit.Amplitude)
++	wantBias := (rmsEpsilon-approximation.lower)*scale - 1
++	return math.Abs(fit.Bias-wantBias) <= 1e-12 && scale*(approximation.upper-approximation.lower) <= 2+1e-12
++}
++
++func normalizeWithVarianceBias(eval *ckks.Evaluator, input *rlwe.Ciphertext, gain []float64, fit varianceBiasFit) (*rlwe.Ciphertext, error) {
++	amplified, err := eval.MulNew(input, fit.Amplitude)
++	if err != nil {
++		return nil, err
++	}
++	square, err := multiplyRescale(eval, amplified, amplified)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.InnerSum(square, 1, input.Slots(), square); err != nil {
++		return nil, err
++	}
++	if err := eval.Add(square, fit.Bias, square); err != nil {
++		return nil, err
++	}
++	params := eval.GetParameters()
++	inverse := bignum.NewPolynomial(bignum.Chebyshev, fit.Coefficients, [2]float64{-1, 1})
++	weighted, err := multiplyRescale(eval, amplified, gain)
++	if err != nil {
++		return nil, err
++	}
++	levels := params.LevelsConsumedPerRescaling()
++	factorLevel := square.Level() - levels*inverse.Depth()
++	if factorLevel < levels || weighted.Level() < factorLevel {
++		return nil, fmt.Errorf("channel normalization lacks levels for scale alignment")
++	}
++	// This multiply already rescales. Choose the polynomial's output scale
++	// so that dividing by those primes restores the projection input scale.
++	target := params.DefaultScale()
++	for i := 0; i < levels; i++ {
++		target = target.Mul(rlwe.NewScale(params.Q()[factorLevel-i]))
++	}
++	target = target.Div(weighted.Scale)
++	factor, err := polynomial.NewEvaluator(*params, eval).Evaluate(square, inverse, target)
++	if err != nil {
++		return nil, err
++	}
++	if factor.Level() != factorLevel {
++		return nil, fmt.Errorf("normalization factor uses level %d, want %d", factor.Level(), factorLevel)
++	}
++	output, err := multiplyRescale(eval, weighted, factor)
++	if err != nil {
++		return nil, err
++	}
++	canonical := params.DefaultScale()
++	if !output.Scale.Equal(canonical) && !output.Scale.InDelta(canonical, 40) {
++		return nil, fmt.Errorf("channel normalization scale %.12g differs from expected %.12g", output.Scale.Float64(), canonical.Float64())
++	}
++	return output, nil
++}
