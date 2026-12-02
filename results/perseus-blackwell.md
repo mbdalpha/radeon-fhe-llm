@@ -417,3 +417,13 @@ CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_scoped_probe.py
   --socket "$run/folded-compact.sock" --plan "$compact" --weights "$decode/folded/weights.bin.zip" \
   --work-dir "$run/folded-compact-server"
 ```
+
+## Run the compact folded decoder across hosts
+
+The CPU client on the Radeon devbox sent the folded checkpoint's encrypted embeddings to a separate RTX PRO 6000 host over mutual TLS. The evaluator processed 14 positions through all 12 blocks and the vocabulary head. It ran under a separate OS user and reported `has_secret: false`. All eight generated token IDs matched the plaintext reference. Both TLS peers reported matching byte counts. [Cross-host measurements](perseus-heat-folded-wan.json)
+
+Each input frame was 1,311,052 bytes and each reply frame was 2,097,413 bytes. Warm round trips had a median of 3.00 seconds and a range of 2.70 to 3.74 seconds across 13 positions after the first. The evaluator's forward pass had a warm median of 1.11 seconds over the same positions. The two requests took 25.34 and 18.44 seconds after setup, including prefill and client-side token selection.
+
+The client used the full 8.30 GB evaluation bundle for this cross-host check. Total setup was 29 minutes 1 second, including 24 minutes 53 seconds for the bundle send and 2 minutes 27 seconds waiting for the shared devbox lock. The second request reused the keys. The smaller key bundle above was tested in a separate same-host session. These experiments used public prompts.
+
+Use the patched folded plan from the scoped-key experiment. Run `serve_compact_probe.py` through the encrypted bulk receiver and use the direct mutual TLS bridge for the request stream. Start the client through the bulk sender with the same plan, the folded embeddings, and `--session-positions 8`. Keep the secret key and token selection on the client. [Key transfer commands](#transfer-the-evaluation-bundle-separately) · [TLS bridge commands](#measure-the-compact-frames-over-direct-tls)

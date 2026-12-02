@@ -80,4 +80,5 @@
 !/transformer/fit_bounded_heat.py
 !/results/perseus-heat-folded-compact.patch
 !/results/perseus-heat-scoped-keys.json
+!/results/perseus-heat-folded-wan.json
 !/transformer/serve_scoped_probe.py

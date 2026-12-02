@@ -1,0 +1,304 @@
+{
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "hardware": {
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "memory_mib": 97887,
+    "driver": "595.112.07"
+  },
+  "artifacts": {
+    "bounded_config_sha256": "536118c9a23f33776f7c93f5df9b34ecc2dd748c9c0f6c4fe093ac2d02dee697",
+    "weights_sha256": "3535bd5237d14a9287b16ddd969c9226ea77816c891f33080a521ffb697a0756",
+    "client_embeddings_sha256": "f5e8a33ca814408265888534461dc9c9b4ae3595308cbd3d11f96c39640a34a5"
+  },
+  "client_exit": 0,
+  "evaluator_exit": 0,
+  "different_host_boot_ids": true,
+  "evaluator_uid": 65534,
+  "evaluator_held_secret": false,
+  "transport": {
+    "requests": "direct mutual TLS 1.3",
+    "evaluation_bundle": "runpodctl 3.1.1 encrypted file transfer with size and SHA-256 verified before loading",
+    "bundle_verified_bytes": 8303072286,
+    "peer_stream_totals_agreed": true,
+    "stream_totals_match_evaluator": true,
+    "client_stream_totals": {
+      "from_peer_bytes": 29387990,
+      "to_peer_bytes": 18356125
+    },
+    "evaluator_stream_totals": {
+      "from_peer_bytes": 18356125,
+      "to_peer_bytes": 29387990
+    }
+  },
+  "scope": "One cross-host session with two public prompts. The evaluator used the full evaluation bundle and compact ingress. The separately tested scoped bundle used one host.",
+  "reference": [
+    {
+      "prompt_ids": [
+        464,
+        3139,
+        286,
+        4881,
+        318
+      ],
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ]
+    },
+    {
+      "prompt_ids": [
+        5211,
+        345,
+        892
+      ],
+      "generated_ids": [
+        345,
+        460,
+        466,
+        326
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 1740.6228600859977,
+      "generation_seconds": 25.344188755996583,
+      "position_seconds": [
+        3.9908597100002225,
+        2.8644808089957223,
+        3.0946252290013945,
+        3.274597122996056,
+        3.0110347099980572,
+        3.0382960839997395,
+        3.252722545999859,
+        2.817560424999101
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413
+      ],
+      "key_bundle_bytes": 8303072286,
+      "request": 1,
+      "request_wire_bytes": 10488992,
+      "reply_wire_bytes": 16781568
+    },
+    {
+      "generated_ids": [
+        345,
+        460,
+        466,
+        326
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 0,
+      "generation_seconds": 18.441610523994314,
+      "position_seconds": [
+        3.757468304000213,
+        2.904637908002769,
+        2.719228893001855,
+        3.198892298998544,
+        2.8429900739938603,
+        3.0183861760015134
+      ],
+      "encrypted_request_bytes": [
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052,
+        1311052
+      ],
+      "encrypted_reply_bytes": [
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413,
+        2097413
+      ],
+      "key_bundle_bytes": 0,
+      "request": 2,
+      "request_wire_bytes": 7866761,
+      "reply_wire_bytes": 12586174
+    }
+  ],
+  "setup": {
+    "kind": "setup",
+    "client_keygen_and_wait_s": 215.6967215538025,
+    "client_stream_send_s": 1492.5602967739105,
+    "bundle_bytes": 8303072286,
+    "evaluator": {
+      "session_s": 6.62,
+      "import_s": 2.25,
+      "keys": 184,
+      "has_secret": false,
+      "bundle_recv_s": 1712.54,
+      "load_s": 10.91
+    },
+    "waited_for_lock_s": 147.005884582999,
+    "native_keygen_s": 66.64133257800131
+  },
+  "positions": [
+    {
+      "kind": "position",
+      "position": 0,
+      "restart": false,
+      "client_round_trip_s": 3.9730581090043415,
+      "import_s": 0.0014317035675048828,
+      "fwd_s": 2.1740686893463135,
+      "server_s": 2.1740710735321045
+    },
+    {
+      "kind": "position",
+      "position": 1,
+      "restart": false,
+      "client_round_trip_s": 2.85048806299892,
+      "import_s": 0.001447916030883789,
+      "fwd_s": 1.1270942687988281,
+      "server_s": 1.1270956993103027
+    },
+    {
+      "kind": "position",
+      "position": 2,
+      "restart": false,
+      "client_round_trip_s": 3.0775396050012205,
+      "import_s": 0.0015606880187988281,
+      "fwd_s": 1.1117632389068604,
+      "server_s": 1.1117660999298096
+    },
+    {
+      "kind": "position",
+      "position": 3,
+      "restart": false,
+      "client_round_trip_s": 3.26169144299638,
+      "import_s": 0.0027413368225097656,
+      "fwd_s": 1.1134405136108398,
+      "server_s": 1.1134421825408936
+    },
+    {
+      "kind": "position",
+      "position": 4,
+      "restart": false,
+      "client_round_trip_s": 2.9848690910002915,
+      "import_s": 0.001497507095336914,
+      "fwd_s": 1.105952501296997,
+      "server_s": 1.1059536933898926
+    },
+    {
+      "kind": "position",
+      "position": 5,
+      "restart": false,
+      "client_round_trip_s": 3.0129628920039977,
+      "import_s": 0.0019154548645019531,
+      "fwd_s": 1.106309175491333,
+      "server_s": 1.1063127517700195
+    },
+    {
+      "kind": "position",
+      "position": 6,
+      "restart": false,
+      "client_round_trip_s": 3.2248051639980986,
+      "import_s": 0.0014650821685791016,
+      "fwd_s": 1.1034355163574219,
+      "server_s": 1.1034369468688965
+    },
+    {
+      "kind": "position",
+      "position": 7,
+      "restart": false,
+      "client_round_trip_s": 2.788510647995281,
+      "import_s": 0.002802610397338867,
+      "fwd_s": 1.1059558391571045,
+      "server_s": 1.1059575080871582
+    },
+    {
+      "kind": "position",
+      "position": 0,
+      "restart": true,
+      "client_round_trip_s": 3.744027205997554,
+      "import_s": 0.0027801990509033203,
+      "fwd_s": 1.8689098358154297,
+      "server_s": 1.8689124584197998
+    },
+    {
+      "kind": "position",
+      "position": 1,
+      "restart": false,
+      "client_round_trip_s": 2.890372413006844,
+      "import_s": 0.0015614032745361328,
+      "fwd_s": 1.1002531051635742,
+      "server_s": 1.1002562046051025
+    },
+    {
+      "kind": "position",
+      "position": 2,
+      "restart": false,
+      "client_round_trip_s": 2.6950748470044346,
+      "import_s": 0.0014765262603759766,
+      "fwd_s": 1.100287914276123,
+      "server_s": 1.1002895832061768
+    },
+    {
+      "kind": "position",
+      "position": 3,
+      "restart": false,
+      "client_round_trip_s": 3.174409834005928,
+      "import_s": 0.001645803451538086,
+      "fwd_s": 1.1003625392913818,
+      "server_s": 1.1003644466400146
+    },
+    {
+      "kind": "position",
+      "position": 4,
+      "restart": false,
+      "client_round_trip_s": 2.8196580239964533,
+      "import_s": 0.001561880111694336,
+      "fwd_s": 1.100208044052124,
+      "server_s": 1.100210428237915
+    },
+    {
+      "kind": "position",
+      "position": 5,
+      "restart": false,
+      "client_round_trip_s": 2.995967572001973,
+      "import_s": 0.0013654232025146484,
+      "fwd_s": 1.0998170375823975,
+      "server_s": 1.099818229675293
+    }
+  ],
+  "warm_positions": {
+    "count": 13,
+    "first_session_position_excluded": true,
+    "round_trip_median_s": 2.995967572001973,
+    "round_trip_min_s": 2.6950748470044346,
+    "round_trip_max_s": 3.744027205997554,
+    "evaluator_forward_median_s": 1.105952501296997
+  }
+}

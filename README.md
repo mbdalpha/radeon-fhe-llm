@@ -18,6 +18,8 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 
 The default 32,768-degree bootstrap parameters exceed the published modulus limit at the 128-bit target for their secret distribution. Use public inputs for reproduction. [Measured results and parameter comparison](results/radeon-5700xt.md)
 
+A separate Blackwell experiment ran a 12-block GPT-2 HEAT checkpoint on encrypted prompts from the Radeon devbox. The client matched all eight reference tokens and retained its secret key locally. [Cross-host results](results/perseus-blackwell.md#run-the-compact-folded-decoder-across-hosts)
+
 ## Reproduce the two-block check
 
 Use Linux with a working OpenCL ICD, a C compiler, Go 1.24 or newer, and Python 3.12. The commands below use the Mesa Rusticl AMD driver.
