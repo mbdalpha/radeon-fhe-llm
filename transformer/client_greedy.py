@@ -1,6 +1,8 @@
 """Select GPT-2 tokens locally while Perseus evaluates encrypted embeddings."""
 
 import argparse
+from contextlib import closing
+from itertools import chain
 import json
 from pathlib import Path
 import sys
@@ -12,26 +14,40 @@ import numpy as np
 
 VOCABULARY = 50257
 MAX_POSITIONS = 16
+MAX_PROMPT_BYTES = 4096
+SESSION_PROTOCOL = "greedy-session-v1"
 
 
 def read_prompt(source, count):
-    raw = source.read(4097)
-    if len(raw) > 4096:
-        raise ValueError("prompt exceeds 4096 bytes")
+    return parse_prompt(source.read(MAX_PROMPT_BYTES + 1), count, MAX_POSITIONS)
+
+
+def parse_prompt(raw, count, capacity):
+    if len(raw) > MAX_PROMPT_BYTES:
+        raise ValueError(f"prompt exceeds {MAX_PROMPT_BYTES} bytes")
     tokens = json.loads(raw)
     if (not isinstance(tokens, list) or not tokens or count < 1
-            or len(tokens) + count - 1 > MAX_POSITIONS
+            or len(tokens) + count - 1 > capacity
             or any(type(token) is not int or not 0 <= token < VOCABULARY for token in tokens)):
-        raise ValueError("provide GPT-2 token IDs and a positive reply count within 16 input positions")
+        raise ValueError(f"provide GPT-2 token IDs and a positive reply count within {capacity} input positions")
     return tokens
 
 
-def generate(args, prompt):
+def read_requests(source, count, capacity):
+    while raw := source.readline(MAX_PROMPT_BYTES + 1):
+        yield parse_prompt(raw, count, capacity)
+
+
+def generate(args, prompts):
     from perseus import config
     from perseus.client import Client, ClientSecret, Remote, contract_hash, pack_token_rows
     from perseus.examples.gpt2.head import decode_logits
     from perseus.impl.layout import Dims
 
+    first = next(prompts, None)
+    if first is None:
+        raise ValueError("provide at least one prompt")
+    capacity = args.session_positions
     dims = Dims.gpt2()
     with np.load(args.embeddings, allow_pickle=False) as archive:
         wte, wpe = archive["wte"], archive["wpe"]
@@ -42,47 +58,61 @@ def generate(args, prompt):
     crypto = Client(ClientSecret.generate(), chain=cfg["chain.preset"] or "n32", complex=True)
     started = time.monotonic()
     remote = Remote(str(args.socket), crypto, str(args.work), log=lambda message: print(message, file=sys.stderr))
-    generated, sent, received, step_seconds = [], [], [], []
-    input_count = len(prompt) + args.tokens - 1
-    try:
-        manifest = remote.handshake(contract_hash(cfg), tokens=input_count, argmax=False)
+    with closing(remote.conn):
+        hello = {"tokens": capacity or max(3, len(first) + args.tokens - 1), "argmax": False}
+        if capacity is not None:
+            hello["request_protocol"] = SESSION_PROTOCOL
+        manifest = remote.handshake(contract_hash(cfg), **hello)
         level = manifest["input"]["level"]
         if manifest["n_layers"] != 12 or type(level) is not int or manifest["input"]["deg"] != 1:
             raise ValueError("evaluator manifest does not describe the 12-block GPT-2 decoder")
+        if capacity is not None and manifest.get("request_protocol") != SESSION_PROTOCOL:
+            raise ValueError("evaluator does not support independent requests on one session")
         keys = remote.provide_keys(threads=args.threads)
         if keys["ready"]["has_secret"] is not False:
             raise ValueError("evaluator session reports an unexpected secret key")
-        ready = time.monotonic()
+        setup = time.monotonic() - started
         decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]),
                                   dims=dims)
-        for pos in range(input_count):
-            step_start = time.monotonic()
-            token = prompt[pos] if pos < len(prompt) else generated[-1]
-            row = np.asarray(wte[token], dtype=np.float64) + wpe[pos]
-            if not np.isfinite(row).all():
-                raise ValueError("client embedding has non-finite values")
-            frame = crypto.encrypt(pack_token_rows([row], dims.N, dims.hid, dims.dim), level, seeded=True)
-            header, outputs = remote.run([frame], t=pos, argmax=False)
-            if header.get("t") != pos or len(outputs) != 1:
-                raise ValueError("expected one encrypted logit frame for the current position")
-            sent.append(len(frame))
-            received.append(len(outputs[0]))
-            if pos + 1 == input_count:
-                remote.close()
-            if pos + 1 >= len(prompt):
-                logits = decode_logits(decoder, outputs, VOCABULARY, dims.N)
-                if logits.shape != (VOCABULARY,) or not np.isfinite(logits).all():
-                    raise ValueError("decrypted logit frame has an invalid shape or non-finite values")
-                generated.append(int(np.argmax(logits)))
-            step_seconds.append(time.monotonic() - step_start)
-    finally:
-        remote.conn.close()
-
-    return {"generated_ids": generated, "evaluator_blocks": manifest["n_layers"],
-            "evaluator_has_secret": keys["ready"]["has_secret"], "setup_seconds": ready - started,
-            "generation_seconds": time.monotonic() - ready, "position_seconds": step_seconds,
-            "encrypted_request_bytes": sent, "encrypted_reply_bytes": received,
-            "key_bundle_bytes": keys["info"]["bytes"]}
+        for request, prompt in enumerate(chain((first,), prompts)):
+            generated, sent, received, step_seconds = [], [], [], []
+            started = time.monotonic()
+            sent_before, received_before = remote.conn.sent, remote.conn.received
+            input_count = len(prompt) + args.tokens - 1
+            for pos in range(input_count):
+                step_start = time.monotonic()
+                token = prompt[pos] if pos < len(prompt) else generated[-1]
+                row = np.asarray(wte[token], dtype=np.float64) + wpe[pos]
+                if not np.isfinite(row).all():
+                    raise ValueError("client embedding has non-finite values")
+                frame = crypto.encrypt(pack_token_rows([row], dims.N, dims.hid, dims.dim), level, seeded=True)
+                meta = {"t": pos, "argmax": False}
+                if request and pos == 0:
+                    meta["restart"] = True
+                header, outputs = remote.run([frame], **meta)
+                if header.get("t") != pos or len(outputs) != 1:
+                    raise ValueError("expected one encrypted logit frame for the current position")
+                sent.append(len(frame))
+                received.append(len(outputs[0]))
+                if capacity is None and pos + 1 == input_count:
+                    remote.close()
+                if pos + 1 >= len(prompt):
+                    logits = decode_logits(decoder, outputs, VOCABULARY, dims.N)
+                    if logits.shape != (VOCABULARY,) or not np.isfinite(logits).all():
+                        raise ValueError("decrypted logit frame has an invalid shape or non-finite values")
+                    generated.append(int(np.argmax(logits)))
+                step_seconds.append(time.monotonic() - step_start)
+            report = {"generated_ids": generated, "evaluator_blocks": manifest["n_layers"],
+                      "evaluator_has_secret": keys["ready"]["has_secret"], "setup_seconds": setup if request == 0 else 0,
+                      "generation_seconds": time.monotonic() - started, "position_seconds": step_seconds,
+                      "encrypted_request_bytes": sent, "encrypted_reply_bytes": received,
+                      "key_bundle_bytes": keys["info"]["bytes"] if request == 0 else 0}
+            if capacity is not None:
+                report.update(request=request + 1, request_wire_bytes=remote.conn.sent - sent_before,
+                              reply_wire_bytes=remote.conn.received - received_before)
+            yield report
+        if capacity is not None:
+            remote.close()
 
 
 def main():
@@ -93,16 +123,26 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--tokens", type=int, default=4)
     parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--session-positions", type=int, choices=range(3, MAX_POSITIONS + 1), metavar="3..16",
+                        help="read one JSON prompt per line and reuse the session up to this many positions per prompt")
     args = parser.parse_args()
     if not args.socket.is_absolute():
         parser.error("--socket must be an absolute Unix-domain socket path")
     if args.threads < 1:
         parser.error("--threads must be positive")
+    if args.tokens < 1:
+        parser.error("--tokens must be positive")
     try:
-        report = generate(args, read_prompt(sys.stdin.buffer, args.tokens))
+        source = sys.stdin.buffer
+        if args.session_positions is None:
+            prompts = iter((read_prompt(source, args.tokens),))
+        else:
+            prompts = read_requests(source, args.tokens, args.session_positions)
+        with closing(generate(args, prompts)) as results:
+            for report in results:
+                print(json.dumps(report, allow_nan=False), flush=True)
     except (OSError, KeyError, ValueError, RuntimeError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
-    print(json.dumps(report, allow_nan=False))
 
 
 if __name__ == "__main__":

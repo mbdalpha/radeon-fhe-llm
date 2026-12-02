@@ -20,6 +20,7 @@
 !/results/tuned-radeon-compact.json
 !/results/perseus-blackwell.md
 !/results/perseus-heat-client.json
+!/results/perseus-heat-key-reuse.json
 !/ckks/
 /ckks/*
 !/ckks/*.go
@@ -50,3 +51,4 @@
 !/transformer/
 /transformer/*
 !/transformer/client_greedy.py
+!/transformer/serve_greedy.py

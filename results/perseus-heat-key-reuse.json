@@ -1,0 +1,467 @@
+{
+  "gpu": {
+    "model": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "memory_mib": 97887,
+    "driver": "595.112.07",
+    "cuda": "13.2.86"
+  },
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "checkpoint_revision": "3fd32c8ea2df198a08f626755a6dfda171643b4e",
+  "client_sha256": "74061b68bae6be5e0dcc1c7c02281d45ee461077db37432aa193f4c03f4ec4e2",
+  "server_sha256": "b3f1e4c1acb2b49a67adb2500d998420b4cf4fc76ddf33e6381e8967efce1685",
+  "embeddings_sha256": "c8826828ffed99289681342f6a8a23e08dfd705beaea5db889f28a7e594e2a9e",
+  "weights_sha256": "5fbda135a37484af1c3ed5c8b915647af17745c65ee8359ac0bca04d96fe734d",
+  "model": "gladia/heat-gpt2-small-openwebtext",
+  "transport": "Unix socket between separate OS users on one GPU host",
+  "experiment": "Fresh development prompt, one persistent connection with five prompts, fresh France prompt. Each persistent prompt was written after the previous report.",
+  "session_positions": 8,
+  "keygen_workers": 2,
+  "timing": "Setup times the client connection through evaluator readiness. Each generation time includes prompt evaluation, feedback and client decryption. Time waiting for the next prompt is excluded.",
+  "runs": [
+    {
+      "mode": "fresh-development",
+      "evaluator_ready": {
+        "session_s": 15.26,
+        "import_s": 4.36,
+        "keys": 184,
+        "has_secret": false,
+        "bundle_recv_s": 53.91,
+        "load_s": 22.65
+      },
+      "evaluator_wire": {
+        "sent": 12606383,
+        "received": 8348692683
+      },
+      "bundle_uploads": 1,
+      "requests": [
+        {
+          "fixture": "public-dev",
+          "prompt_ids": [
+            5211,
+            345,
+            892
+          ],
+          "expected_ids": [
+            345,
+            460,
+            466,
+            326
+          ],
+          "generated_ids": [
+            345,
+            460,
+            466,
+            326
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 101.59140338608995,
+          "generation_seconds": 10.279469686793163,
+          "position_seconds": [
+            3.4767164648510516,
+            1.418792556039989,
+            1.3545287158340216,
+            1.3655546051450074,
+            1.3207876810338348,
+            1.3430105929728597
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 8303072274
+        }
+      ]
+    },
+    {
+      "mode": "resident",
+      "evaluator_ready": {
+        "session_s": 15.58,
+        "import_s": 4.44,
+        "keys": 184,
+        "has_secret": false,
+        "bundle_recv_s": 53.51,
+        "load_s": 26.53
+      },
+      "evaluator_wire": {
+        "sent": 75537289,
+        "received": 8576793437,
+        "requests": 5
+      },
+      "bundle_uploads": 1,
+      "requests": [
+        {
+          "fixture": "public-dev",
+          "prompt_ids": [
+            5211,
+            345,
+            892
+          ],
+          "expected_ids": [
+            345,
+            460,
+            466,
+            326
+          ],
+          "generated_ids": [
+            345,
+            460,
+            466,
+            326
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 96.56403117789887,
+          "generation_seconds": 10.647324383957312,
+          "position_seconds": [
+            3.691661626799032,
+            1.3999215909279883,
+            1.4139080620370805,
+            1.39537364221178,
+            1.3868315969593823,
+            1.3595876360777766
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 8303072299,
+          "request": 1,
+          "request_wire_bytes": 45620124,
+          "reply_wire_bytes": 12586174
+        },
+        {
+          "fixture": "france",
+          "prompt_ids": [
+            464,
+            3139,
+            286,
+            4881,
+            318
+          ],
+          "expected_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 0,
+          "generation_seconds": 12.332181760109961,
+          "position_seconds": [
+            3.0619989328552037,
+            1.3363584300968796,
+            1.3022540910169482,
+            1.3245953780133277,
+            1.3055513030849397,
+            1.3337273269426078,
+            1.312281351070851,
+            1.355387913994491
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 0,
+          "request": 2,
+          "request_wire_bytes": 60826849,
+          "reply_wire_bytes": 16781565
+        },
+        {
+          "fixture": "france",
+          "prompt_ids": [
+            464,
+            3139,
+            286,
+            4881,
+            318
+          ],
+          "expected_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 0,
+          "generation_seconds": 12.138923736056313,
+          "position_seconds": [
+            2.8760695038363338,
+            1.3330025339964777,
+            1.3126966911368072,
+            1.3257653350010514,
+            1.3196235538925976,
+            1.348773174919188,
+            1.3001285209320486,
+            1.322845447808504
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 0,
+          "request": 3,
+          "request_wire_bytes": 60826849,
+          "reply_wire_bytes": 16781567
+        },
+        {
+          "fixture": "public-dev",
+          "prompt_ids": [
+            5211,
+            345,
+            892
+          ],
+          "expected_ids": [
+            345,
+            460,
+            466,
+            326
+          ],
+          "generated_ids": [
+            345,
+            460,
+            466,
+            326
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 0,
+          "generation_seconds": 9.513370940927416,
+          "position_seconds": [
+            2.8467701538465917,
+            1.3199790290091187,
+            1.3276767688803375,
+            1.3660721299238503,
+            1.3178265490569174,
+            1.335027921013534
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 0,
+          "request": 4,
+          "request_wire_bytes": 45620141,
+          "reply_wire_bytes": 12586173
+        },
+        {
+          "fixture": "france",
+          "prompt_ids": [
+            464,
+            3139,
+            286,
+            4881,
+            318
+          ],
+          "expected_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 0,
+          "generation_seconds": 12.245089397998527,
+          "position_seconds": [
+            2.9167335079982877,
+            1.3240540928673,
+            1.3105387948453426,
+            1.3260851139202714,
+            1.3096636889968067,
+            1.3172336160205305,
+            1.3474203781224787,
+            1.3933240319602191
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 0,
+          "request": 5,
+          "request_wire_bytes": 60826849,
+          "reply_wire_bytes": 16781563
+        }
+      ]
+    },
+    {
+      "mode": "fresh-france",
+      "evaluator_ready": {
+        "session_s": 14.88,
+        "import_s": 4.29,
+        "keys": 184,
+        "has_secret": false,
+        "bundle_recv_s": 55.44,
+        "load_s": 24.43
+      },
+      "evaluator_wire": {
+        "sent": 16801774,
+        "received": 8363899412
+      },
+      "bundle_uploads": 1,
+      "requests": [
+        {
+          "fixture": "france",
+          "prompt_ids": [
+            464,
+            3139,
+            286,
+            4881,
+            318
+          ],
+          "expected_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262
+          ],
+          "evaluator_blocks": 12,
+          "evaluator_has_secret": false,
+          "setup_seconds": 95.75387802300975,
+          "generation_seconds": 12.965937603032216,
+          "position_seconds": [
+            3.2923509848769754,
+            1.4009225049521774,
+            1.389022379880771,
+            1.4234887219499797,
+            1.4118358639534563,
+            1.3506104489788413,
+            1.3602024700958282,
+            1.3374415680300444
+          ],
+          "encrypted_request_bytes": [
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282,
+            7603282
+          ],
+          "encrypted_reply_bytes": [
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414,
+            2097414
+          ],
+          "key_bundle_bytes": 8303072295
+        }
+      ]
+    }
+  ]
+}

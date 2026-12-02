@@ -115,3 +115,32 @@ printf '%s\n' '[5211,345,892]' | python "$radeon_repo/transformer/client_greedy.
 wait "$server_pid"
 trap - EXIT
 ```
+
+## Reuse the evaluation keys across prompts
+
+Start the session evaluator in a fresh directory. Pass `--session-positions` to the client to read one JSON array of token IDs per line. The client prints each reply as a JSON line while the session stays open. It closes the connection at end of input. The position limit includes the prompt and all but the final generated token. Use a limit from 3 to 16.
+
+```bash
+run=$(mktemp -d)
+CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_greedy.py" \
+  --socket "$run/decode.sock" --plan "$plan" --weights "$model/weights.bin.zip" \
+  --work-dir "$run/server" &
+server_pid=$!
+trap 'kill -TERM "$server_pid" 2>/dev/null || true' EXIT
+development='[5211,345,892]'
+france='[464,3139,286,4881,318]'
+printf '%s\n' "$development" "$france" "$france" "$development" "$france" | \
+  python "$radeon_repo/transformer/client_greedy.py" --session-positions 8 \
+  --socket "$run/decode.sock" --plan "$plan" --embeddings "$model/client.npz" \
+  --work "$run/client" --tokens 4
+wait "$server_pid"
+trap - EXIT
+```
+
+One client owns each evaluator session. At the start of each later request, the evaluator stages the position-zero plaintexts and supplies zeroes as inputs to the attention cache. Position zero writes the cache that later positions read. The compiled programs and evaluation keys stay loaded for the connection. Starting a new connection requires a new evaluator session and key exchange. [Client](../transformer/client_greedy.py) · [Session evaluator](../transformer/serve_greedy.py)
+
+On one RTX PRO 6000, a single session handled five requests and returned all 20 reference tokens. The test sent each new prompt after receiving the previous reply. Each of the four follow-up requests sent zero evaluation-key bytes. The evaluator's full wire counter accounted for one 8.3 GB bundle and 36 encrypted input positions. The follow-up requests took 9.51 to 12.33 seconds each, including prompt evaluation and four generated tokens.
+
+The test bracketed the five requests with two fresh sessions on the same GPU. Each fresh session sent an 8.3 GB bundle. Setup took 101.59 seconds for the development prompt and 95.75 seconds for the France prompt. The earlier fresh session populated the model's disk cache. The key-reuse session used that cache and took 96.56 seconds to set up its own connection. All fresh and reused requests matched the plaintext reference. [Per-request measurements](perseus-heat-key-reuse.json)
+
+Use public prompts with a trusted evaluator for this experiment. The client decrypts replies while the socket is open. The evaluator sees each request boundary and the number of positions.
