@@ -90,7 +90,7 @@ def serve(args, cfg, fingerprint):
             if hello['model'] != fingerprint:
                 raise ValueError('Client and evaluator model fingerprints differ')
             model, dims = generation_model(args)
-            self.rows = [np.zeros(dims.dim)] * (self.prompt + self.tokens)
+            self.rows = [np.zeros(dims.dim)] * max(3, self.prompt + self.tokens - 1)
             keys = _pc.KeySource.generate([], conj=True, layout='packed')
             run = ServedGeneration(GenRecorder(model, model.n_layers), args.plan, cfg, keys,
                                    work_dir=str(args.work / 'ref'), pt_rows=28, stc_cache=64)
@@ -109,6 +109,9 @@ def serve(args, cfg, fingerprint):
             run.setup(self.rows, argmax=True)
             if run.sess.has_secret or run.fhe.has_secret_key:
                 raise RuntimeError('The evaluator unexpectedly holds a decryption key')
+            if args.cache_positions:
+                run.precompute(self.rows, argmax=True)
+                run.fhe.device_sync()
             return {'has_secret': False, 'model': fingerprint}
 
         def run(self, _metadata, frames):
@@ -212,6 +215,8 @@ def main():
     parser.add_argument('--configs', type=Path)
     parser.add_argument('--selector-plan', type=Path)
     parser.add_argument('--device', type=int, default=0)
+    parser.add_argument('--cache-positions', action='store_true',
+                        help='Precompute public position data during evaluator setup')
     parser.add_argument('--tokenizer', type=Path)
     parser.add_argument('--embeddings', type=Path)
     prompt = parser.add_mutually_exclusive_group()
@@ -224,6 +229,8 @@ def main():
         parser.error('--addr must be an absolute Unix-domain socket path')
     if args.role == 'server' and (args.weights is None or args.configs is None):
         parser.error('server requires --weights and --configs')
+    if args.role == 'client' and args.cache_positions:
+        parser.error('--cache-positions applies to the evaluator')
     if args.role == 'client' and args.prompt_ids is None and (args.prompt is None or args.tokenizer is None):
         parser.error('client requires --prompt-ids or --prompt and --tokenizer')
     from perseus import config as pcfg

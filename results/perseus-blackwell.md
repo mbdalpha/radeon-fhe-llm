@@ -638,3 +638,21 @@ CUDA_VISIBLE_DEVICES='' python -u "$driver" client \
   --embeddings "$decode/folded/client.npz" --prompt-ids '[464,3139,286,4881,318]' \
   --tokens 4 --output "$client_work/report.json"
 ```
+
+### Cache the public position data
+
+Pass `--cache-positions` to the evaluator to prepare its public masks and position embeddings during setup. In the synchronized diagnostic, caching reduced the number of plaintexts the evaluator staged per follow-up token from 474 to 69.
+
+| Position cache | Follow-up token median | Full request median |
+|---|---:|---:|
+| Off | 2.219 s | 14.010 s |
+| Host | 1.670 s | 11.031 s |
+| GPU | 1.661 s | 10.932 s |
+
+Each mode ran five timing requests for the public France prompt. Each request generated four tokens with encrypted feedback. The follow-up median uses 15 token steps. The evaluator imported fresh evaluation keys for each mode and held no client secret key. All three modes returned the expected tokens and valid one-hot selections. The requests exclude key setup and client cryptography. Each run used a Unix socket on the GPU host.
+
+The host cache added 6.30 seconds to setup. The GPU cache left 3.27 GB less free device memory at setup and had a similar follow-up time, so the evaluator flag uses the host cache. The modes ran sequentially on one GPU. In a separate synchronized host-cache request, the median follow-up forward pass took 1.097 seconds, selection took 0.524 seconds, and feedback took 0.057 seconds. [Measurements](perseus-heat-position-cache.json)
+
+The evaluator CLI with `--cache-positions` also returned all four expected tokens for the three-token public development prompt. It completed the request in 10.67 seconds after setup and exited cleanly.
+
+To reproduce the timings, apply the [benchmark patch](perseus-heat-position-profile.patch) to the driver in a separate checkout. Start a fresh evaluator and client session per mode. Give the evaluator `--position-cache none`, `--position-cache host`, or `--position-cache device`. Use the same public fixture and send `--repeats 5` to the client. The client runs a sixth request with stage synchronization for the diagnostic.

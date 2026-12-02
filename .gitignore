@@ -113,3 +113,5 @@
 !/transformer/capture_heat_selector.py
 !/transformer/serve_hybrid_generate.py
 !/results/perseus-heat-hybrid-generation.json
+!/results/perseus-heat-position-cache.json
+!/results/perseus-heat-position-profile.patch
