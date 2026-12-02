@@ -1,0 +1,219 @@
+--- /dev/null
++++ b/ckks/transform_layout_test.go
+@@ -0,0 +1,216 @@
++package main
++
++import (
++	"math"
++	"os"
++	"runtime"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	commonlintrans "github.com/tuneinsight/lattigo/v6/circuits/common/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestRadeonTransformLayoutLatency(t *testing.T) {
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	residual := ckks.NewEvaluator(params, nil)
++	type refreshInput struct {
++		name        string
++		level       int
++		scaleFactor float64
++		expected    []float64
++		ciphertext  *rlwe.Ciphertext
++	}
++	inputs := []refreshInput{
++		{name: "time_norm", level: 0, scaleFactor: 1, expected: fixture.samples[0].timeNorm},
++		{name: "time_residual", level: 1, scaleFactor: 1, expected: fixture.samples[1].timeResidual},
++		{name: "output", level: 1, scaleFactor: 1.017, expected: fixture.samples[1].output},
++	}
++	for i := range inputs {
++		input := &inputs[i]
++		plain := ckks.NewPlaintext(params, input.level)
++		plain.LogDimensions.Cols = blockLogSlots
++		plain.Scale = plain.Scale.Mul(rlwe.NewScale(input.scaleFactor))
++		if err := encoder.Encode(input.expected, plain); err != nil {
++			t.Fatal(err)
++		}
++		input.ciphertext, err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	type transformLayout struct {
++		Diagonals     [2]int            `json:"transform_diagonals"`
++		Products      int               `json:"expected_radeon_products"`
++		Exposure      parameterExposure `json:"bootstrap_exposure"`
++		Encapsulation parameterExposure `json:"encapsulation_exposure"`
++		Name          string            `json:"name"`
++		LogP          []int             `json:"auxiliary_prime_log_sizes"`
++		LogQP         float64           `json:"bootstrap_log_qp"`
++		Digits        int               `json:"top_level_decomposition_digits"`
++		KeyBytes      int               `json:"bootstrap_key_bytes"`
++		RotationKeys  int               `json:"bootstrap_rotation_keys"`
++		LargestDigit  float64           `json:"largest_q_digit_log_bits"`
++		AuxiliaryBits float64           `json:"auxiliary_log_bits"`
++	}
++	layouts := []transformLayout{
++		{Name: "stock", LogP: []int{56, 56, 56, 56, 56, 56}},
++		{Name: "factored", LogP: []int{56, 56, 56, 56, 56}},
++	}
++	gpuName := os.Getenv("RADEON_TEST_GPU")
++	if gpuName == "" {
++		t.Fatal("set RADEON_TEST_GPU")
++	}
++	devices := make([]*gadgetGPUEvaluator, len(layouts))
++	evaluators := make([]*bootstrapping.Evaluator, len(layouts))
++	for i := range layouts {
++		layout := &layouts[i]
++		literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++		literal.LogN = utils.Pointy(params.LogN())
++		literal.LogSlots = utils.Pointy(blockLogSlots)
++		if layout.Name == "factored" {
++			literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++			literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++		}
++		literal.LogP = layout.LogP
++		settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++		if err != nil {
++			t.Fatal(err)
++		}
++		bootParams := settings.BootstrappingParameters
++		layout.LogQP = bootParams.LogQP()
++		layout.Digits = bootParams.BaseRNSDecompositionVectorSize(bootParams.MaxLevelQ(), bootParams.MaxLevelP())
++		for primes := range slices.Chunk(bootParams.Q(), bootParams.PCount()) {
++			var bits float64
++			for _, prime := range primes {
++				bits += math.Log2(float64(prime))
++			}
++			layout.LargestDigit = max(layout.LargestDigit, bits)
++		}
++		for _, prime := range bootParams.P() {
++			layout.AuxiliaryBits += math.Log2(float64(prime))
++		}
++		t.Logf("%s modulus layout: %.3f auxiliary bits, %.3f bits in the largest decomposition digit",
++			layout.Name, layout.AuxiliaryBits, layout.LargestDigit)
++		// Use the measured session's level-trimmed key plan on both sides.
++		plan := bootstrapSeededKeyPlan(settings, true)
++		keys, err := seededBootstrapKeys(settings, secret, plan)
++		if err != nil {
++			t.Fatal(err)
++		}
++		layout.KeyBytes = keys.BinarySize()
++		if err := expandSeededKeySet(keys.MemEvaluationKeySet, bootParams, plan); err != nil {
++			t.Fatal(err)
++		}
++		bp := bootParams.GetRLWEParameters()
++		layout.Exposure, err = describeExposure(bp, bp.XsHammingWeight(), bp.Q(), bp.P())
++		if err != nil {
++			t.Fatal(err)
++		}
++		layout.Encapsulation, err = describeExposure(bp, settings.EphemeralSecretWeight, bp.Q()[:1], bp.P()[:1])
++		if err != nil {
++			t.Fatal(err)
++		}
++		layout.RotationKeys = len(keys.GaloisKeys)
++		evaluators[i], err = bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		boot := evaluators[i]
++		devices[i] = &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: gpuName,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++		defer devices[i].close()
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(devices[i])
++		for stage, transform := range []dft.Matrix{boot.C2SDFTMatrix, boot.S2CDFTMatrix} {
++			for _, factor := range transform.Matrices {
++				layout.Diagonals[stage] += len(factor.Vec)
++				_, giants, _ := commonlintrans.LinearTransformation(factor).BSGSIndex()
++				for _, offset := range giants {
++					if offset != 0 {
++						layout.Products++
++					}
++				}
++			}
++		}
++		t.Logf("%s ready: %d bytes, %d decomposition digits, %v diagonals, %d expected Radeon products, log QP %.5f",
++			layout.Name, layout.KeyBytes, layout.Digits, layout.Diagonals, layout.Products, layout.LogQP)
++	}
++
++	if layouts[0].Products != 36 || layouts[1].Products >= layouts[0].Products ||
++		layouts[1].LogQP > layouts[0].LogQP || layouts[1].Encapsulation.LogQP > layouts[0].Encapsulation.LogQP {
++		t.Fatal("comparison needs the measured 36-product control and a smaller candidate modulus and transform")
++	}
++	type sample struct {
++		Products      int        `json:"radeon_products"`
++		Decomposition float64    `json:"decomposition_seconds"`
++		Packing       float64    `json:"packing_seconds"`
++		Upload        float64    `json:"key_upload_seconds"`
++		OpenCL        float64    `json:"opencl_seconds"`
++		Round         int        `json:"round"`
++		Warmup        bool       `json:"warmup"`
++		Layout        string     `json:"layout"`
++		Input         string     `json:"input"`
++		InputLevel    int        `json:"input_level"`
++		ScaleFactor   float64    `json:"input_scale_factor"`
++		Seconds       float64    `json:"seconds"`
++		Error         valueError `json:"error"`
++	}
++	var timings []sample
++	for round := 0; round < 6; round++ {
++		input := inputs[round%len(inputs)]
++		for offset := range layouts {
++			arm := (round + offset) % len(layouts)
++			device := devices[arm]
++			before := *device
++			start := time.Now()
++			output, err := refreshCiphertext(residual, evaluators[arm], input.ciphertext)
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if output.Level() != params.MaxLevel() || !output.Scale.Equal(params.DefaultScale()) {
++				t.Fatalf("%s did not restore the expected level and scale", layouts[arm].Name)
++			}
++			gap, err := checkBlockValues(encoder, client, output, input.expected, 2e-5, 5e-3)
++			if err != nil {
++				t.Fatalf("%s %s: %v", layouts[arm].Name, input.name, err)
++			}
++			products := device.calls - before.calls
++			if products == 0 || products != layouts[arm].Products || device.parallelCalls-before.parallelCalls != products {
++				t.Fatalf("%s used %d products, want %d two-worker Radeon products", layouts[arm].Name, products, layouts[arm].Products)
++			}
++			timings = append(timings, sample{Round: round, Warmup: round == 0, Layout: layouts[arm].Name,
++				Input: input.name, InputLevel: input.level, ScaleFactor: input.scaleFactor,
++				Seconds: elapsed.Seconds(), Error: gap, Products: products,
++				Decomposition: (device.decomposition - before.decomposition).Seconds(),
++				Packing:       (device.pack - before.pack).Seconds(), Upload: (device.keyUpload - before.keyUpload).Seconds(),
++				OpenCL: (device.groupTime - before.groupTime).Seconds()})
++			t.Logf("round %d %s %s: %.3f s, max error %.3g", round, layouts[arm].Name, input.name, elapsed.Seconds(), gap.MaxAbsolute)
++		}
++	}
++	if err := writeJSONReport(os.Getenv("RADEON_DFT_REPORT"), map[string]any{
++		"fixture_sha256": fixture.digest, "ring_degree": params.N(), "values_per_activation": fixture.width,
++		"go_max_procs": runtime.GOMAXPROCS(0), "go_version": runtime.Version(),
++		"layouts": layouts, "timings": timings, "device": gpuName, "checked_values": len(timings) * fixture.width,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}

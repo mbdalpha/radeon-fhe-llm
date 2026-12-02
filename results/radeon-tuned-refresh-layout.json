@@ -1,0 +1,432 @@
+{
+  "checked_values": 12288,
+  "device": "RX 5700 XT",
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "go_max_procs": 2,
+  "go_version": "go1.26.10",
+  "layouts": [
+    {
+      "transform_diagonals": [
+        95,
+        158
+      ],
+      "expected_radeon_products": 36,
+      "bootstrap_exposure": {
+        "log_n": 16,
+        "secret_hamming_weight": 192,
+        "error_sigma": 3.2,
+        "q": [
+          "8796090007553",
+          "1125899908022273",
+          "34359214081",
+          "34362228737",
+          "34362359809",
+          "34357116929",
+          "34356068353",
+          "34353184769",
+          "34352398337",
+          "34367471617",
+          "34367733761",
+          "34367864833",
+          "34368258049",
+          "34351742977",
+          "1152921504606584833",
+          "1125899903827969",
+          "1125899911168001",
+          "1125899902124033",
+          "1125899913527297",
+          "1125899915100161",
+          "1125899915231233",
+          "1125899915886593",
+          "1125899921391617",
+          "562949951979521",
+          "562949955125249"
+        ],
+        "p": [
+          "72057594038321153",
+          "72057594036879361",
+          "72057594035306497",
+          "72057594040680449",
+          "72057594034913281",
+          "72057594042646529"
+        ],
+        "log_qp": 1407.0003680157306
+      },
+      "encapsulation_exposure": {
+        "log_n": 16,
+        "secret_hamming_weight": 32,
+        "error_sigma": 3.2,
+        "q": [
+          "8796090007553"
+        ],
+        "p": [
+          "72057594038321153"
+        ],
+        "log_qp": 98.99999950555784
+      },
+      "name": "stock",
+      "auxiliary_prime_log_sizes": [
+        56,
+        56,
+        56,
+        56,
+        56,
+        56
+      ],
+      "bootstrap_log_qp": 1407.0003680157304,
+      "top_level_decomposition_digits": 5,
+      "bootstrap_key_bytes": 2894646861,
+      "bootstrap_rotation_keys": 37,
+      "largest_q_digit_log_bits": 299.0000000564318,
+      "auxiliary_log_bits": 336.0000000000236
+    },
+    {
+      "transform_diagonals": [
+        46,
+        61
+      ],
+      "expected_radeon_products": 22,
+      "bootstrap_exposure": {
+        "log_n": 16,
+        "secret_hamming_weight": 192,
+        "error_sigma": 3.2,
+        "q": [
+          "8796090007553",
+          "1125899908022273",
+          "34359214081",
+          "34362228737",
+          "34362359809",
+          "34357116929",
+          "34356068353",
+          "34353184769",
+          "34352398337",
+          "34367471617",
+          "34367733761",
+          "34367864833",
+          "34368258049",
+          "34351742977",
+          "134348801",
+          "18014398510661633",
+          "1125899903827969",
+          "1125899911168001",
+          "1125899902124033",
+          "1125899913527297",
+          "1125899915100161",
+          "1125899915231233",
+          "1125899915886593",
+          "1125899921391617",
+          "17592186175489",
+          "17592187617281",
+          "17592187748353"
+        ],
+        "p": [
+          "72057594038321153",
+          "72057594036879361",
+          "72057594035306497",
+          "72057594040680449",
+          "72057594034913281"
+        ],
+        "log_qp": 1406.0017764996621
+      },
+      "encapsulation_exposure": {
+        "log_n": 16,
+        "secret_hamming_weight": 32,
+        "error_sigma": 3.2,
+        "q": [
+          "8796090007553"
+        ],
+        "p": [
+          "72057594038321153"
+        ],
+        "log_qp": 98.99999950555784
+      },
+      "name": "factored",
+      "auxiliary_prime_log_sizes": [
+        56,
+        56,
+        56,
+        56,
+        56
+      ],
+      "bootstrap_log_qp": 1406.001776499662,
+      "top_level_decomposition_digits": 6,
+      "bootstrap_key_bytes": 2827535853,
+      "bootstrap_rotation_keys": 27,
+      "largest_q_digit_log_bits": 254.00000000429327,
+      "auxiliary_log_bits": 279.9999999999291
+    }
+  ],
+  "ring_degree": 65536,
+  "timings": [
+    {
+      "radeon_products": 36,
+      "decomposition_seconds": 2.855242154,
+      "packing_seconds": 1.269112246,
+      "key_upload_seconds": 0.328866035,
+      "opencl_seconds": 0.489190193,
+      "round": 0,
+      "warmup": true,
+      "layout": "stock",
+      "input": "time_norm",
+      "input_level": 0,
+      "input_scale_factor": 1,
+      "seconds": 17.515060565,
+      "error": {
+        "max_absolute": 1.0523855611677124e-06,
+        "relative_rms": 1.0901345759840934e-06
+      }
+    },
+    {
+      "radeon_products": 22,
+      "decomposition_seconds": 2.316722961,
+      "packing_seconds": 1.121341889,
+      "key_upload_seconds": 0.352548648,
+      "opencl_seconds": 0.406846453,
+      "round": 0,
+      "warmup": true,
+      "layout": "factored",
+      "input": "time_norm",
+      "input_level": 0,
+      "input_scale_factor": 1,
+      "seconds": 19.004560181,
+      "error": {
+        "max_absolute": 2.676079080027316e-06,
+        "relative_rms": 2.747089965167371e-06
+      }
+    },
+    {
+      "radeon_products": 22,
+      "decomposition_seconds": 2.164303412,
+      "packing_seconds": 0.995186556,
+      "key_upload_seconds": 0.194631164,
+      "opencl_seconds": 0.274193513,
+      "round": 1,
+      "warmup": false,
+      "layout": "factored",
+      "input": "time_residual",
+      "input_level": 1,
+      "input_scale_factor": 1,
+      "seconds": 18.373311195,
+      "error": {
+        "max_absolute": 2.6319093533351545e-06,
+        "relative_rms": 0.00017862860483963534
+      }
+    },
+    {
+      "radeon_products": 36,
+      "decomposition_seconds": 3.353581927,
+      "packing_seconds": 1.309087773,
+      "key_upload_seconds": 0.246839717,
+      "opencl_seconds": 0.376053931,
+      "round": 1,
+      "warmup": false,
+      "layout": "stock",
+      "input": "time_residual",
+      "input_level": 1,
+      "input_scale_factor": 1,
+      "seconds": 21.134714842,
+      "error": {
+        "max_absolute": 1.3651060631590401e-06,
+        "relative_rms": 7.30842750386212e-05
+      }
+    },
+    {
+      "radeon_products": 36,
+      "decomposition_seconds": 3.028842789,
+      "packing_seconds": 1.133267445,
+      "key_upload_seconds": 0.246324506,
+      "opencl_seconds": 0.366118255,
+      "round": 2,
+      "warmup": false,
+      "layout": "stock",
+      "input": "output",
+      "input_level": 1,
+      "input_scale_factor": 1.017,
+      "seconds": 19.346082539,
+      "error": {
+        "max_absolute": 1.4084899707184008e-06,
+        "relative_rms": 7.805019627643788e-05
+      }
+    },
+    {
+      "radeon_products": 22,
+      "decomposition_seconds": 2.084652713,
+      "packing_seconds": 1.014407491,
+      "key_upload_seconds": 0.187849416,
+      "opencl_seconds": 0.274056143,
+      "round": 2,
+      "warmup": false,
+      "layout": "factored",
+      "input": "output",
+      "input_level": 1,
+      "input_scale_factor": 1.017,
+      "seconds": 18.259897655,
+      "error": {
+        "max_absolute": 2.659736845501623e-06,
+        "relative_rms": 0.00018188677696839373
+      }
+    },
+    {
+      "radeon_products": 22,
+      "decomposition_seconds": 2.089613383,
+      "packing_seconds": 0.910548968,
+      "key_upload_seconds": 0.188560185,
+      "opencl_seconds": 0.265845662,
+      "round": 3,
+      "warmup": false,
+      "layout": "factored",
+      "input": "time_norm",
+      "input_level": 0,
+      "input_scale_factor": 1,
+      "seconds": 18.672445545,
+      "error": {
+        "max_absolute": 2.676079080027316e-06,
+        "relative_rms": 2.747089965167371e-06
+      }
+    },
+    {
+      "radeon_products": 36,
+      "decomposition_seconds": 3.186383256,
+      "packing_seconds": 1.143118514,
+      "key_upload_seconds": 0.24653933,
+      "opencl_seconds": 0.374596506,
+      "round": 3,
+      "warmup": false,
+      "layout": "stock",
+      "input": "time_norm",
+      "input_level": 0,
+      "input_scale_factor": 1,
+      "seconds": 19.088254372,
+      "error": {
+        "max_absolute": 1.0523855611677124e-06,
+        "relative_rms": 1.0901345759840934e-06
+      }
+    },
+    {
+      "radeon_products": 36,
+      "decomposition_seconds": 3.040528958,
+      "packing_seconds": 1.150183067,
+      "key_upload_seconds": 0.247339547,
+      "opencl_seconds": 0.368187517,
+      "round": 4,
+      "warmup": false,
+      "layout": "stock",
+      "input": "time_residual",
+      "input_level": 1,
+      "input_scale_factor": 1,
+      "seconds": 19.124708801,
+      "error": {
+        "max_absolute": 1.3651060631590401e-06,
+        "relative_rms": 7.30842750386212e-05
+      }
+    },
+    {
+      "radeon_products": 22,
+      "decomposition_seconds": 2.087319373,
+      "packing_seconds": 0.953080822,
+      "key_upload_seconds": 0.187246664,
+      "opencl_seconds": 0.264454285,
+      "round": 4,
+      "warmup": false,
+      "layout": "factored",
+      "input": "time_residual",
+      "input_level": 1,
+      "input_scale_factor": 1,
+      "seconds": 18.352434629,
+      "error": {
+        "max_absolute": 2.6319093533351545e-06,
+        "relative_rms": 0.00017862860483963534
+      }
+    },
+    {
+      "radeon_products": 22,
+      "decomposition_seconds": 2.109431873,
+      "packing_seconds": 0.938425565,
+      "key_upload_seconds": 0.18679699,
+      "opencl_seconds": 0.26227538,
+      "round": 5,
+      "warmup": false,
+      "layout": "factored",
+      "input": "output",
+      "input_level": 1,
+      "input_scale_factor": 1.017,
+      "seconds": 18.018272109,
+      "error": {
+        "max_absolute": 2.659736845501623e-06,
+        "relative_rms": 0.00018188677696839373
+      }
+    },
+    {
+      "radeon_products": 36,
+      "decomposition_seconds": 3.12494295,
+      "packing_seconds": 1.129796941,
+      "key_upload_seconds": 0.247359609,
+      "opencl_seconds": 0.371557501,
+      "round": 5,
+      "warmup": false,
+      "layout": "stock",
+      "input": "output",
+      "input_level": 1,
+      "input_scale_factor": 1.017,
+      "seconds": 19.35021707,
+      "error": {
+        "max_absolute": 1.4084899707184008e-06,
+        "relative_rms": 7.805019627643788e-05
+      }
+    }
+  ],
+  "values_per_activation": 1024,
+  "summary": {
+    "timed_pairs": 5,
+    "warm_seconds": {
+      "stock": {
+        "median": 19.346082539,
+        "min": 19.088254372,
+        "max": 21.134714842
+      },
+      "factored": {
+        "median": 18.352434629,
+        "min": 18.018272109,
+        "max": 18.672445545
+      }
+    },
+    "paired_reduction": {
+      "median": 0.0561449524372879,
+      "min": 0.021783491507214037,
+      "max": 0.13065724650859245
+    },
+    "factored_wins": 5,
+    "max_abs_error": 2.676079080027316e-06,
+    "advance_to_split_check": false
+  },
+  "checkpoint_block_zero_based": 4,
+  "evaluator_base_git_revision": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "evaluator_patches": [
+    "scale-aligned-14-prime.patch",
+    "seeded-session.patch",
+    "radeon-refresh.patch",
+    "trimmed-seeded-session.patch",
+    "compact-time-branch.patch",
+    "combined-compact-session.patch",
+    "exact-time-normalization.patch",
+    "packed-channel-layout.patch"
+  ],
+  "benchmark_patch": "radeon-tuned-refresh-layout-benchmark.patch",
+  "rejected_layout": {
+    "auxiliary_prime_log_sizes": [
+      40,
+      40,
+      40,
+      40,
+      40,
+      40,
+      40
+    ],
+    "control_warmup_passed": true,
+    "first_candidate_arm_failed": true,
+    "channel": 0,
+    "decrypted_value_printed": -6.18355681e+144,
+    "reference_value_printed": -0.217155528,
+    "absolute_tolerance_printed": 2e-05
+  }
+}

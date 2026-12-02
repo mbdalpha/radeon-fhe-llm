@@ -690,6 +690,27 @@ exec "$binary" -evaluate -block-log-n 16 -gpu 'RX 5700 XT' \
 
 After the session exits, inspect the bootstrap samples with `go tool pprof -top -cum -tagfocus='phase=bootstrap' radeon-refresh.pprof`.
 
+#### Factor the tuned refresh transforms
+
+The factored layout reduced the two transforms from 253 to 107 total diagonals and from 36 to 22 measured Radeon key-switch products per refresh. The tuned residual parameters stayed fixed at degree 65,536 with 14 modulus primes. Five 56-bit auxiliary primes kept the candidate's bootstrap modulus below the stock layout's value. An earlier run with seven 40-bit auxiliary primes failed the first decrypted comparison. [Matched measurements and rejected trial](radeon-tuned-refresh-layout.json)
+
+| Layout | Median complete refresh | Range | Radeon products per refresh |
+|---|---:|---:|---:|
+| Stock | 19.346 s | 19.088–21.135 s | 36 |
+| Factored | 18.352 s | 18.018–18.672 s | 22 |
+
+The factored layout finished sooner in all five timed pairs. The median paired reduction was 5.6%. Each pair used the same encrypted checkpoint activation and alternated the leading layout. One earlier pair warmed both evaluators. Across all six pairs, the client verified 12,288 decrypted values, with a maximum absolute error of 2.68 × 10⁻⁶. The timing includes key switches, transfers, and computation inside the refresh. Setup and the client checks ran outside the timer. The full decoder continues to use the stock layout.
+
+Apply the [benchmark patch](radeon-tuned-refresh-layout-benchmark.patch) after the full packed patch stack. Start the same Radeon heartbeat and use the trained block-4 reference fixture.
+
+```bash
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=17GiB \
+  RADEON_TEST_GPU='RX 5700 XT' RADEON_DFT_FIXTURE="$reference/pbd430a-block-04.bin" \
+  RADEON_DFT_REPORT="$PWD/tuned-refresh-layout.json" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 8m \
+  -run '^TestRadeonTransformLayoutLatency$' .
+```
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
