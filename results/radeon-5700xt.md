@@ -94,6 +94,8 @@ The paired key and receptance projections share baby-step rotations across all f
 
 On the RX 5700 XT, the median for the full channel-mix branch fell from 7.92 s to 6.10 s across five alternating pairs after warm-up. The candidate saved 1.55–2.07 s in each pair. The two variants used the same encrypted activation, evaluation key set and checkpoint weights. Each variant used an OpenCL context sized for its paired projection and both shared the output projection context. The timer covered evaluation and device transfers. Setup and the client-side reference checks ran outside the timer. The client checked all 10,240 timed output values with maximum absolute error below 3.52 × 10⁻⁶. The result covers one activation of one trained block. Full-model latency and the effect on key transfer remain unmeasured. [Paired measurements](radeon-channel-packing.json)
 
+A second run through the repository test used a fresh key set and the same activation. It passed another 10,240 timed output checks at the same tolerance. The median fell from 8.00 s to 6.33 s, and the 64-step variant was again faster in all five pairs. [Repeat measurements](radeon-channel-packing.json)
+
 With the checkpoint fixture exported and OpenCL configured, run the opt-in test from the repository root.
 
 ```bash

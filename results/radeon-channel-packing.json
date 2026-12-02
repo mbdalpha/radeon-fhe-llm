@@ -5,6 +5,152 @@
   "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
   "output_baby_steps": 32,
   "public_fixture_positions": 1,
+  "repeat": {
+    "baseline_rotation_keys": 64,
+    "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+    "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+    "harness_revision": "8426ac63a457a0f803df80fdfb09401a07b698fd",
+    "output_baby_steps": 32,
+    "public_fixture_positions": 1,
+    "ring_degree": 32768,
+    "union_rotation_keys": 95,
+    "values_checked": 12288,
+    "values_checked_per_result": 1024,
+    "warm_pairs": [
+      [
+        {
+          "error": {
+            "max_absolute": 3.5116090790765497e-06,
+            "relative_rms": 2.8583432978221463e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 64,
+          "wall_seconds": 6.5184089830000005
+        },
+        {
+          "error": {
+            "max_absolute": 3.4947842458554756e-06,
+            "relative_rms": 2.8647962133874462e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 32,
+          "wall_seconds": 8.124310813
+        }
+      ],
+      [
+        {
+          "error": {
+            "max_absolute": 3.4947842458554756e-06,
+            "relative_rms": 2.8647962133874462e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 32,
+          "wall_seconds": 7.999802212
+        },
+        {
+          "error": {
+            "max_absolute": 3.5116090790765497e-06,
+            "relative_rms": 2.8583432978221463e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 64,
+          "wall_seconds": 6.262595976
+        }
+      ],
+      [
+        {
+          "error": {
+            "max_absolute": 3.5116090790765497e-06,
+            "relative_rms": 2.8583432978221463e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 64,
+          "wall_seconds": 6.328643568
+        },
+        {
+          "error": {
+            "max_absolute": 3.4947842458554756e-06,
+            "relative_rms": 2.8647962133874462e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 32,
+          "wall_seconds": 7.618739268
+        }
+      ],
+      [
+        {
+          "error": {
+            "max_absolute": 3.4947842458554756e-06,
+            "relative_rms": 2.8647962133874462e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 32,
+          "wall_seconds": 7.52972886
+        },
+        {
+          "error": {
+            "max_absolute": 3.5116090790765497e-06,
+            "relative_rms": 2.8583432978221463e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 64,
+          "wall_seconds": 6.386203084
+        }
+      ],
+      [
+        {
+          "error": {
+            "max_absolute": 3.5116090790765497e-06,
+            "relative_rms": 2.8583432978221463e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 64,
+          "wall_seconds": 5.942953788
+        },
+        {
+          "error": {
+            "max_absolute": 3.4947842458554756e-06,
+            "relative_rms": 2.8647962133874462e-05
+          },
+          "output_level": 1,
+          "paired_baby_steps": 32,
+          "wall_seconds": 8.211205684
+        }
+      ]
+    ],
+    "warm_summary": {
+      "32": {
+        "max_seconds": 8.211205684,
+        "median_seconds": 7.999802212,
+        "min_seconds": 7.52972886
+      },
+      "64": {
+        "max_seconds": 6.5184089830000005,
+        "median_seconds": 6.328643568,
+        "min_seconds": 5.942953788
+      }
+    },
+    "warmup": [
+      {
+        "error": {
+          "max_absolute": 3.4947842458554756e-06,
+          "relative_rms": 2.8647962133874462e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 32,
+        "wall_seconds": 15.163383236
+      },
+      {
+        "error": {
+          "max_absolute": 3.5116090790765497e-06,
+          "relative_rms": 2.8583432978221463e-05
+        },
+        "output_level": 1,
+        "paired_baby_steps": 64,
+        "wall_seconds": 6.0743143
+      }
+    ]
+  },
   "ring_degree": 32768,
   "union_rotation_keys": 95,
   "values_checked": 12288,
