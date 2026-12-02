@@ -1,0 +1,15 @@
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -49,7 +49,11 @@
+ 		return ct, nil
+ 	}
+ 	start := time.Now()
+-	out, err := refreshCiphertext(b.eval, b.boot, ct)
++	var out *rlwe.Ciphertext
++	var err error
++	pprof.Do(context.Background(), pprof.Labels("phase", "bootstrap"), func(context.Context) {
++		out, err = refreshCiphertext(b.eval, b.boot, ct)
++	})
+ 	if err != nil {
+ 		return nil, err
+ 	}

@@ -1,0 +1,59 @@
+{
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "residual_modulus_primes": 14,
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "evaluator_base_git_revision": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "evaluator_patches": [
+    "scale-aligned-14-prime.patch",
+    "seeded-session.patch",
+    "radeon-refresh.patch",
+    "trimmed-seeded-session.patch",
+    "compact-time-branch.patch",
+    "combined-compact-session.patch",
+    "exact-time-normalization.patch",
+    "packed-channel-layout.patch",
+    "packed-refresh-profile.patch"
+  ],
+  "instrumented_binary_sha256": "cc08654b318f33da33e22e21a133b895ceee5b9f0e25d09ceabd01bbeeb97cd8",
+  "checkpoint_blocks_zero_based": [
+    4,
+    5
+  ],
+  "refreshes_per_frame_per_block": [
+    [
+      1,
+      2
+    ],
+    [
+      1,
+      2
+    ]
+  ],
+  "packed_channel_opencl_groups": 256,
+  "radeon_refresh_products": 216,
+  "frames": [
+    {
+      "frame": 1,
+      "checked_values": 1024,
+      "max_absolute_error": 8.76e-07
+    },
+    {
+      "frame": 2,
+      "checked_values": 1024,
+      "max_absolute_error": 9.07e-07
+    }
+  ],
+  "profile": {
+    "whole_evaluator_wall_seconds": 245.31,
+    "whole_evaluator_sampled_cpu_seconds": 219.93,
+    "bootstrap_tag_sampled_cpu_seconds": 98.7,
+    "bootstrap_caller_sampled_cpu_seconds": 88.7,
+    "bootstrap_caller_cumulative_cpu_seconds": {
+      "coefficients_to_slots": 32.08,
+      "slots_to_coefficients": 21.6,
+      "modular_reduction": 19.89,
+      "modulus_raise": 15.13
+    }
+  }
+}

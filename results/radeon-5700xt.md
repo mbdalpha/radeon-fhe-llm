@@ -676,6 +676,20 @@ python3 "$patches/verify-full-radeon.py" --exact-time --packed-channel \
   tuned-radeon-tokens.jsonl tuned-radeon-evaluator.log
 ```
 
+#### Profile ciphertext refreshes
+
+A profiled split evaluator ran blocks 4 and 5 across two encrypted replies. It performed six refreshes and used the Radeon for all 216 transform key-switch products. The client verified all 2,048 output values, with a maximum absolute error of 9.07 × 10⁻⁷. The coefficient and slot transforms accounted for 53.68 of the 88.70 sampled CPU seconds on the bootstrap caller. Modular reduction accounted for 19.89 seconds and the modulus raise accounted for 15.13 seconds. The labeled interval includes 98.70 sampled CPU seconds across the caller and its workers. These are CPU profile samples from one two-block diagnostic. [Profile measurements](radeon-packed-refresh-profile.json)
+
+Apply the [profile patch](packed-refresh-profile.patch) after the full packed patch stack and rebuild. Run `TestSplitSessionCarriesState` with the block-4 and block-5 reference fixtures as the first and final fixtures. Renumber the normalization fit rows for those two blocks from zero and pass them through `RADEON_VARIANCE_BIAS_FITS`. Keep `RADEON_SEEDED_SESSION=packed`, `RADEON_GPU_REFRESH=1`, `RADEON_COMPACT_TIME_BRANCH=1`, and `RADEON_BLOCK_LOG_N=16`. Use `RADEON_EVALUATOR_LAUNCHER` to start the evaluator below, with the same OpenCL loader and heartbeat as the full run. Set `binary` and `model` to the evaluator binary and weights-only directory.
+
+```bash
+exec "$binary" -evaluate -block-log-n 16 -gpu 'RX 5700 XT' \
+  -cpuprofile radeon-refresh.pprof \
+  -model "$model/pbd430a-block-04.bin" -model "$model/pbd430a-block-05.bin"
+```
+
+After the session exits, inspect the bootstrap samples with `go tool pprof -top -cum -tagfocus='phase=bootstrap' radeon-refresh.pprof`.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
