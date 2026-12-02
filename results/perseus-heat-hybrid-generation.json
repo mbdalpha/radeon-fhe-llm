@@ -1,0 +1,82 @@
+{
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Server Edition, 595.112.07",
+  "cuda_compiler": "Cuda compilation tools, release 13.2, V13.2.86",
+  "upstream_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "model": "12-layer folded HEAT GPT-2 small with bounded softmax",
+  "packed_weights_sha256": "3535bd5237d14a9287b16ddd969c9226ea77816c891f33080a521ffb697a0756",
+  "config_sha256": "536118c9a23f33776f7c93f5df9b34ecc2dd748c9c0f6c4fe093ac2d02dee697",
+  "selector_plan": "gpt2_tfhe_argmax_ship_hyb512",
+  "driver_sha256": "6586a726d9cedf5115feaec826b056186e4930e8764676a9a1356af20beb0b62",
+  "capture_sha256": "8f298101cde0a89fb9fd3e216b824b4a69e2ffad92150138fb7e0629bf206d9c",
+  "placement_sha256": {
+    "block_0_feedback_placement.json": "da28352fb791f76b319cfe77cb976dc67d23ab48fe43c6d3c5947c4f42f5b3fb",
+    "block_13_placement.json": "96c6f6f1f39e66183a26fb2abfd40f59d7d8f2db2c1cab6f717f044e108f2bd2",
+    "block_14_placement.json": "85d77e0fd32314430c4174b5097d38f7bcc771956f1878d253e70be62e1c3b76"
+  },
+  "scope": "Fixed-length greedy generation for one public prompt. Fresh client keys. One Unix-domain socket with separate operating-system users. No cross-host timing.",
+  "prompt_ids": [
+    464,
+    3139,
+    286,
+    4881,
+    318
+  ],
+  "client_uid": 0,
+  "evaluator_uid": 65534,
+  "completed_generation_requests": 1,
+  "encrypted_feedback_transitions": 3,
+  "evaluator_client_work_directory_access_denied": true,
+  "run": {
+    "generated_ids": [
+      262,
+      3139,
+      286,
+      262
+    ],
+    "expected_ids": [
+      262,
+      3139,
+      286,
+      262
+    ],
+    "exact_parity": true,
+    "setup_seconds": 52.23240149207413,
+    "evaluation_bundle_bytes": 9024404905,
+    "evaluator_has_secret": false,
+    "request_seconds": 15.364712354028597,
+    "request_frames": 5,
+    "response_frames": 4,
+    "sent_ciphertext_bytes": 38016410,
+    "received_ciphertext_bytes": 4195348,
+    "server": {
+      "token_seconds": [
+        1.7045710769016296,
+        2.065759024117142,
+        1.8859467790462077,
+        2.129670055117458
+      ],
+      "evaluation_seconds": 15.35895583499223,
+      "generated_tokens": 4,
+      "tfhe_calls": 26
+    }
+  },
+  "followup_token_seconds_median": 2.065759024117142,
+  "followup_token_seconds_range": [
+    1.8859467790462077,
+    2.129670055117458
+  ],
+  "request_time_definition": "From sending the already encrypted prompt to receiving all encrypted selections. Excludes key setup and client encryption and decryption.",
+  "token_time_definition": "For each token after the first, the server times encrypted feedback, the next forward pass, selection, and ciphertext export together.",
+  "evaluator_exit": 0,
+  "prior_run": {
+    "exact_parity": true,
+    "request_seconds": 15.33662020880729,
+    "token_seconds": [
+      1.6978001969400793,
+      1.9333761369343847,
+      1.7921842511277646,
+      2.1120627589989454
+    ],
+    "issue": "Evaluator emitted cross-thread runtime-object teardown errors after returning all four replies. The clean run waits for the recording thread and closes the session on its owner thread."
+  }
+}

@@ -589,6 +589,52 @@ CUDA_VISIBLE_DEVICES=0 python -m perseus.examples.gpt2.tfhe_head --mode argmax \
 
 The client now generates the seeded TFHE switching keys and places them in the existing evaluation bundle. The GPU runtime imports them and checks that the bundle matches the requested ring, modulus chain, plan, and key shape. The optional entry covers the default seeded parameters. Existing CKKS-only manifests still leave out the TFHE entry. The CPU test opened a 134,086,820-byte TFHE payload at the production ring degree. A smaller host test reproduced the original switch's ciphertext words after importing the same evaluation keys. [Runtime patch](perseus-tfhe-enrollment.patch)
 
-On one RTX PRO 6000, an unprivileged evaluator imported a fresh client-generated bundle. It used 39 TFHE calls to select three tokens from synthetic public logits. The client decrypted valid one-hots for all three expected token IDs. The evaluator's attempt to decrypt a reply raised a missing-secret error. The full standalone selector bundle occupied 7.88 GB. This check covers the selector and its key boundary on one host. Full generation requires binding the selector to the transformer's packed vocabulary output and returning its encrypted selection to block zero. [Split-process measurements](perseus-tfhe-enrollment.json)
+On one RTX PRO 6000, an unprivileged evaluator imported a fresh client-generated bundle. It used 39 TFHE calls to select three tokens from synthetic public logits. The client decrypted valid one-hots for all three expected token IDs. The evaluator's attempt to decrypt a reply raised a missing-secret error. The full standalone selector bundle occupied 7.88 GB. This check covers the selector and its key boundary on one host. [Split-process measurements](perseus-tfhe-enrollment.json)
 
 Apply the patch to Perseus at the pinned revision and rebuild the CUDA extension. Run the [split probe](verify-tfhe-enrollment.py) with `evaluator EXCHANGE PLAN` under an unprivileged user and `client EXCHANGE PLAN` as the key holder. Use a fresh shared exchange directory for each run. Give both processes access to the exchange and the `gpt2_tfhe_argmax_ship_hyb512` plan. The exchange carries the evaluator manifest, the evaluation bundle, ciphertexts, and the result report. The client holds its test decryption key in memory.
+
+## Generate with encrypted server-side feedback
+
+The client sends the encrypted prompt in one request. The evaluator runs the 12 folded HEAT blocks and vocabulary projection, then uses a hybrid CKKS and TFHE selector to obtain an encrypted one-hot over the vocabulary. The evaluator multiplies that selection by the public embedding table, adds the next position embedding, and feeds the result into block zero. After generating the requested number of tokens, it returns encrypted selections for the client to decrypt. The key-value cache stays encrypted in the evaluator. [Generation driver](../transformer/serve_hybrid_generate.py)
+
+One RTX PRO 6000 returned all four expected tokens for a five-token public prompt. Separate operating-system users ran the client and evaluator over a Unix socket on the same host. The evaluator had only evaluation keys, made 26 native TFHE calls, and completed three encrypted feedback transitions. The request took 15.36 seconds from sending the encrypted prompt to receiving all four encrypted replies. The three follow-up tokens took a median of 2.07 seconds each, with a range of 1.89 to 2.13 seconds. The client generated and sent 9.02 GB of evaluation keys during the separate 52.23-second setup. This fixed-length test covers one short public prompt. [Measurements](perseus-heat-hybrid-generation.json)
+
+Start with the unmodified block-zero placement from the bounded softmax run. Apply the TFHE enrollment patch to the CUDA build. From the Perseus checkout, set `rad` to the absolute path of this repository and `decode` to the absolute path of the bounded softmax export. Generate the selector and feedback placements from the public oracle.
+
+```bash
+export PYTHONPATH="$PWD/python" STEPS_T=16
+export GPT2_SAMPLER="$PWD/bootstrap_placements/gpt2_tfhe_argmax_ship_hyb512"
+plan_name=heat_folded_hybrid
+plan="$PWD/bootstrap_placements/$plan_name"
+graph="$decode/hybrid-graph"
+cfg="$decode/bounded-configs.json"
+weights="$decode/folded/weights.bin.zip"
+cp -a bootstrap_placements/heat_folded_bounded "$plan"
+read -ra runtime <<< "$(sed -n 's/^runtime=//p' "$plan/PLAN_CMD.txt")"
+read -ra recipe <<< "$(sed -n 's/^recipe=//p' "$plan/PLAN_CMD.txt")"
+switches=()
+for setting in "${runtime[@]}"; do switches+=(--set "$setting"); done
+python "$rad/transformer/capture_heat_selector.py" --fake --tokens 1 --argmax \
+  --capture "$graph" --configs "$cfg" --weights "$weights" \
+  --io-dir "$decode/oracle" "${switches[@]}"
+for stage in argmax feedback; do
+  env PYTHON="$(command -v python)" "${recipe[@]}" bash \
+    python/perseus/examples/gpt2/make_plan.sh "$graph" "$plan_name" "$stage"
+done
+```
+
+In the split test, the evaluator had read access to the plan, weights, configuration, and public reference JSON. The client had its own working directory and embedding archive. The reference JSON contains `packed_weights_sha256`, `client_embeddings_sha256`, and `cases`. Each case supplies `prompt_ids` and `greedy_ids`. For the France case, use `[464,3139,286,4881,318]` and `[262,3139,286,262]`. Supply the SHA-256 digests of the local weight and client embedding archives.
+
+Run the evaluator and client under separate operating-system users. Give the client user permission to connect to the Unix socket. Use private work directories, and use the same plan and public reference on both sides.
+
+```bash
+driver="$rad/transformer/serve_hybrid_generate.py"
+CUDA_VISIBLE_DEVICES=0 python -u "$driver" server \
+  --addr "$socket" --plan "$plan" --selector-plan "$GPT2_SAMPLER" \
+  --work "$server_work" --reference "$reference" --weights "$weights" --configs "$cfg"
+
+CUDA_VISIBLE_DEVICES='' python -u "$driver" client \
+  --addr "$socket" --plan "$plan" --work "$client_work" --reference "$reference" \
+  --embeddings "$decode/folded/client.npz" --prompt-ids '[464,3139,286,4881,318]' \
+  --tokens 4 --output "$client_work/report.json"
+```

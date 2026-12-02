@@ -110,3 +110,6 @@
 !/results/verify-tfhe-enrollment.py
 !/results/verify-heat-enrollment.py
 !/transformer/heat_enrollment.py
+!/transformer/capture_heat_selector.py
+!/transformer/serve_hybrid_generate.py
+!/results/perseus-heat-hybrid-generation.json
