@@ -1,0 +1,1389 @@
+{
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "driver": "595.112.07",
+  "cuda_compiler": "13.2.86",
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "model": "12-layer folded HEAT GPT-2 small with bounded softmax",
+  "scope": "Five public five-token prompts and six generated tokens per prompt. Five timed requests per selector, then one synchronized diagnostic. The client and evaluator used separate OS users and a Unix-domain socket.",
+  "ordering": "Control session followed by alternative session on the same board. Fresh evaluator keys for each session. Host position cache in both sessions.",
+  "timing": "Timed requests exclude evaluation-key setup, client cryptography, and diagnostic logits. Each follow-up interval includes encrypted feedback, the next forward pass, selection, and ciphertext export.",
+  "diagnostic": "The client decrypts one test request\u2019s selector outputs and exported model logits. Comparisons with the exact reference stay aligned only until the first generated token differs.",
+  "strict_compiler_refresh_counts": {
+    "control": {
+      "block_0": 7,
+      "block_0_feedback": 7,
+      "block_1": 6,
+      "block_2": 7,
+      "block_3": 6,
+      "block_4": 7,
+      "block_5": 6,
+      "block_6": 6,
+      "block_7": 6,
+      "block_8": 6,
+      "block_9": 6,
+      "block_10": 6,
+      "block_11": 5,
+      "block_12": 5,
+      "block_13": 15,
+      "block_14": 2
+    },
+    "h512": {
+      "block_0": 7,
+      "block_0_feedback": 7,
+      "block_1": 6,
+      "block_2": 7,
+      "block_3": 6,
+      "block_4": 7,
+      "block_5": 6,
+      "block_6": 6,
+      "block_7": 6,
+      "block_8": 6,
+      "block_9": 6,
+      "block_10": 6,
+      "block_11": 5,
+      "block_12": 5,
+      "block_13": 24,
+      "block_14": 2
+    }
+  },
+  "changed_plan_file_sha256": {
+    "block_13_placement.json": [
+      "96c6f6f1f39e66183a26fb2abfd40f59d7d8f2db2c1cab6f717f044e108f2bd2",
+      "5723c36870b60318affb4ace0661ca6ea02b7975ac2049a9b9c5274810878c25"
+    ]
+  },
+  "reference": {
+    "packed_weights_sha256": "3535bd5237d14a9287b16ddd969c9226ea77816c891f33080a521ffb697a0756",
+    "client_embeddings_sha256": "f4f26dd2fffb1cc564665fc7176e604bd2ea0f7bcf774f5722e65bc47861f7ea",
+    "cases": {
+      "france": {
+        "prompt_ids": [
+          464,
+          3139,
+          286,
+          4881,
+          318
+        ],
+        "greedy_ids": [
+          262,
+          3139,
+          286,
+          262,
+          2066,
+          286
+        ]
+      },
+      "life": {
+        "prompt_ids": [
+          464,
+          3280,
+          284,
+          1204,
+          318
+        ],
+        "greedy_ids": [
+          284,
+          307,
+          257,
+          1365,
+          1048,
+          764
+        ]
+      },
+      "planet": {
+        "prompt_ids": [
+          464,
+          4387,
+          5440,
+          318,
+          1444
+        ],
+        "greedy_ids": [
+          262,
+          366,
+          22840,
+          286,
+          262,
+          6869
+        ]
+      },
+      "beginning": {
+        "prompt_ids": [
+          818,
+          262,
+          3726,
+          1793,
+          2727
+        ],
+        "greedy_ids": [
+          262,
+          995,
+          764,
+          383,
+          995,
+          373
+        ]
+      },
+      "cat": {
+        "prompt_ids": [
+          464,
+          3797,
+          21256,
+          739,
+          262
+        ],
+        "greedy_ids": [
+          5509,
+          290,
+          373,
+          407,
+          1775,
+          757
+        ]
+      }
+    }
+  },
+  "make_fixtures_sha256": "2e19fa1339b91e6609509ec207d6c00f935a3cbf51ffaa8eed39f1a22e038ece",
+  "benchmark_sha256": "07ff885dc3078f7d098ff18b1415395e35c6d8f207d6e70a1582756822180248",
+  "arms": {
+    "control": {
+      "expected_ids": {
+        "france": [
+          262,
+          3139,
+          286,
+          262,
+          2066,
+          286
+        ],
+        "life": [
+          284,
+          307,
+          257,
+          1365,
+          1048,
+          764
+        ],
+        "planet": [
+          262,
+          366,
+          22840,
+          286,
+          262,
+          6869
+        ],
+        "beginning": [
+          262,
+          995,
+          764,
+          383,
+          995,
+          373
+        ],
+        "cat": [
+          5509,
+          290,
+          373,
+          407,
+          1775,
+          757
+        ]
+      },
+      "trials": [
+        {
+          "case": "france",
+          "profiled": false,
+          "request_seconds": 16.337052548013162,
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262,
+            2066,
+            286
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.7162051089690067,
+                "host": null
+              },
+              {
+                "total_s": 1.7405071289977059,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.019,
+                  "issue_s": 0.123,
+                  "staged": 69,
+                  "served": "crrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6711341979680583,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.066,
+                  "issue_s": 0.051,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.667882174020633,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.067,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6678833259502426,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.067,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6676679080119357,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.067,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 16.3280369900167,
+            "generated_tokens": 6,
+            "tfhe_calls": 26
+          }
+        },
+        {
+          "case": "life",
+          "profiled": false,
+          "request_seconds": 14.329964515054598,
+          "generated_ids": [
+            284,
+            307,
+            257,
+            1365,
+            1048,
+            764
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.5984049499966204,
+                "host": null
+              },
+              {
+                "total_s": 1.6663243530201726,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6662717249710113,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6665223050513305,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6669406829751097,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.66667976800818,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 14.315862483053934,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "planet",
+          "profiled": false,
+          "request_seconds": 14.346372913976666,
+          "generated_ids": [
+            262,
+            366,
+            22840,
+            286,
+            262,
+            6869
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.5988424860406667,
+                "host": null
+              },
+              {
+                "total_s": 1.6664545750245452,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6666306360275485,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.666788479022216,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.666748350020498,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6670560839702375,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 14.334796261973679,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "beginning",
+          "profiled": false,
+          "request_seconds": 14.325475291989278,
+          "generated_ids": [
+            262,
+            995,
+            764,
+            383,
+            995,
+            373
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.599580757028889,
+                "host": null
+              },
+              {
+                "total_s": 1.667213877022732,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6678261519991793,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6677264839527197,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.005,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6679794280207716,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6681169510120526,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 14.31885802699253,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "cat",
+          "profiled": false,
+          "request_seconds": 14.377326779998839,
+          "generated_ids": [
+            5509,
+            290,
+            373,
+            407,
+            1775,
+            757
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.6004914619843476,
+                "host": null
+              },
+              {
+                "total_s": 1.6683873010333627,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.668568478024099,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6686905979877338,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.6689021810307167,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.66921890899539,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 14.365848734043539,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "france",
+          "profiled": true,
+          "request_seconds": 14.405382575001568,
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262,
+            2066,
+            286
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 0.5247782840160653,
+                "host": null,
+                "feedback_s": 0,
+                "forward_s": 0,
+                "selection_s": 0.524381778028328,
+                "export_s": 0.0003965059877373278
+              },
+              {
+                "total_s": 1.6785163140157238,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.016,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05748695199145004,
+                "forward_s": 1.0963107960415073,
+                "selection_s": 0.52435278496705,
+                "export_s": 0.00036578101571649313
+              },
+              {
+                "total_s": 1.6766971669858322,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.015,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05734865798149258,
+                "forward_s": 1.0948453809833154,
+                "selection_s": 0.5240945040131919,
+                "export_s": 0.00040862400783225894
+              },
+              {
+                "total_s": 1.6770859509706497,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.015,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05749792797723785,
+                "forward_s": 1.0948238800046965,
+                "selection_s": 0.5244034500210546,
+                "export_s": 0.0003606929676607251
+              },
+              {
+                "total_s": 1.6766233370290138,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.015,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05737803102238104,
+                "forward_s": 1.0948325420031324,
+                "selection_s": 0.5240635279915296,
+                "export_s": 0.00034923601197078824
+              },
+              {
+                "total_s": 1.6760941059910692,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.014,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05736432102276012,
+                "forward_s": 1.094057256996166,
+                "selection_s": 0.5243013789877295,
+                "export_s": 0.000371148984413594
+              }
+            ],
+            "evaluation_seconds": 14.396961995982565,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          },
+          "logit_checks": [
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 262,
+              "selected": 262,
+              "reference": 262,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 3139,
+              "selected": 3139,
+              "reference": 3139,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 286,
+              "selected": 286,
+              "reference": 286,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 262,
+              "selected": 262,
+              "reference": 262,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 2066,
+              "selected": 2066,
+              "reference": 2066,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 286,
+              "selected": 286,
+              "reference": 286,
+              "selected_logit_deficit": 0
+            }
+          ]
+        }
+      ],
+      "setup_seconds": 53.27887091500452,
+      "evaluation_bundle_bytes": 9024404877,
+      "evaluator_has_secret": false,
+      "position_cache": "host",
+      "precompute_seconds": 6.718870302021969,
+      "device_free_bytes": 23294705664,
+      "client_exit": 0,
+      "evaluator_exit": 0,
+      "evaluator_client_work_directory_access_denied": true,
+      "summary": {
+        "timed_requests": 5,
+        "timed_followup_tokens": 25,
+        "followup_median_seconds": 1.6677264839527197,
+        "followup_range_seconds": [
+          1.6662717249710113,
+          1.7405071289977059
+        ],
+        "request_median_seconds": 14.346372913976666,
+        "request_range_seconds": [
+          14.325475291989278,
+          16.337052548013162
+        ],
+        "matched_replies": 30,
+        "valid_onehots": 30,
+        "diagnostic_median_selection_seconds": 0.5243013789877295,
+        "cases": {
+          "france": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "life": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "planet": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "beginning": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "cat": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          }
+        }
+      }
+    },
+    "h512": {
+      "expected_ids": {
+        "france": [
+          262,
+          3139,
+          286,
+          262,
+          2066,
+          286
+        ],
+        "life": [
+          284,
+          307,
+          257,
+          1365,
+          1048,
+          764
+        ],
+        "planet": [
+          262,
+          366,
+          22840,
+          286,
+          262,
+          6869
+        ],
+        "beginning": [
+          262,
+          995,
+          764,
+          383,
+          995,
+          373
+        ],
+        "cat": [
+          5509,
+          290,
+          373,
+          407,
+          1775,
+          757
+        ]
+      },
+      "trials": [
+        {
+          "case": "france",
+          "profiled": false,
+          "request_seconds": 15.385079753992613,
+          "generated_ids": [
+            262,
+            3139,
+            286,
+            262,
+            2066,
+            286
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.5757657859940082,
+                "host": null
+              },
+              {
+                "total_s": 1.6015720180002972,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.018,
+                  "issue_s": 0.119,
+                  "staged": 69,
+                  "served": "crrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5542499820003286,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.049,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5542147499509156,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.067,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5540222749696113,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.067,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5542049950454384,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.066,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 15.376621409028303,
+            "generated_tokens": 6,
+            "tfhe_calls": 18
+          }
+        },
+        {
+          "case": "life",
+          "profiled": false,
+          "request_seconds": 13.651738281012513,
+          "generated_ids": [
+            284,
+            307,
+            257,
+            1365,
+            1048,
+            764
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.485366826003883,
+                "host": null
+              },
+              {
+                "total_s": 1.5611671300139278,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.073,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5531560460221954,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5529806669801474,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5529405880370177,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5530534039717168,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 13.637805528996978,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "planet",
+          "profiled": false,
+          "request_seconds": 13.635008707002271,
+          "generated_ids": [
+            262,
+            366,
+            22840,
+            286,
+            262,
+            6869
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.4854454710148275,
+                "host": null
+              },
+              {
+                "total_s": 1.5533171140123159,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.553492883045692,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5535478650126606,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5537250670022331,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5540811729733832,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 13.628083707008045,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "beginning",
+          "profiled": false,
+          "request_seconds": 13.650150159955956,
+          "generated_ids": [
+            262,
+            995,
+            287,
+            257,
+            835,
+            326
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.4860924099921249,
+                "host": null
+              },
+              {
+                "total_s": 1.5562715000123717,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.067,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5547989050392061,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5545880839927122,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5547478499938734,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5549104189849459,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.003,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 13.64479506801581,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "cat",
+          "profiled": false,
+          "request_seconds": 13.65288277901709,
+          "generated_ids": [
+            5509,
+            290,
+            373,
+            407,
+            1775,
+            757
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 1.4870656679850072,
+                "host": null
+              },
+              {
+                "total_s": 1.5551330790040083,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.555110956018325,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5551453169900924,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.555394184018951,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              },
+              {
+                "total_s": 1.5554326510173269,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.065,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                }
+              }
+            ],
+            "evaluation_seconds": 13.643135459977202,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          }
+        },
+        {
+          "case": "beginning",
+          "profiled": true,
+          "request_seconds": 13.675633076985832,
+          "generated_ids": [
+            262,
+            995,
+            764,
+            383,
+            995,
+            373
+          ],
+          "valid_onehots": 6,
+          "server": {
+            "steps": [
+              {
+                "total_s": 0.4117662649950944,
+                "host": null,
+                "feedback_s": 0,
+                "forward_s": 0,
+                "selection_s": 0.411401315999683,
+                "export_s": 0.000364948995411396
+              },
+              {
+                "total_s": 1.5644754790118895,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.014,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05767860304331407,
+                "forward_s": 1.0929606329882517,
+                "selection_s": 0.41138830699492246,
+                "export_s": 0.0024479359854012728
+              },
+              {
+                "total_s": 1.5585251290467568,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.01,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05769667000276968,
+                "forward_s": 1.0890036569908261,
+                "selection_s": 0.4114825770375319,
+                "export_s": 0.0003422250156290829
+              },
+              {
+                "total_s": 1.558474274002947,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.01,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.057648859976325184,
+                "forward_s": 1.0890601710416377,
+                "selection_s": 0.4114460519631393,
+                "export_s": 0.0003191910218447447
+              },
+              {
+                "total_s": 1.5585514179547317,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.01,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05764761700993404,
+                "forward_s": 1.0891743199899793,
+                "selection_s": 0.4113947660080157,
+                "export_s": 0.0003347149468027055
+              },
+              {
+                "total_s": 1.5586524870013818,
+                "host": {
+                  "record_s": 0,
+                  "patch_s": 0.01,
+                  "issue_s": 0.004,
+                  "staged": 69,
+                  "served": "rrrrrrrrrrrrr"
+                },
+                "feedback_s": 0.05762780801160261,
+                "forward_s": 1.0892804060131311,
+                "selection_s": 0.4113696399726905,
+                "export_s": 0.0003746330039575696
+              }
+            ],
+            "evaluation_seconds": 13.667967893008608,
+            "generated_tokens": 6,
+            "tfhe_calls": 0
+          },
+          "logit_checks": [
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 262,
+              "selected": 262,
+              "reference": 262,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 995,
+              "selected": 995,
+              "reference": 995,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 764,
+              "selected": 764,
+              "reference": 764,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 383,
+              "selected": 383,
+              "reference": 383,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 995,
+              "selected": 995,
+              "reference": 995,
+              "selected_logit_deficit": 0
+            },
+            {
+              "comparable_prefix": true,
+              "logit_argmax": 373,
+              "selected": 373,
+              "reference": 373,
+              "selected_logit_deficit": 0
+            }
+          ]
+        }
+      ],
+      "setup_seconds": 56.06111593201058,
+      "evaluation_bundle_bytes": 9024404883,
+      "evaluator_has_secret": false,
+      "position_cache": "host",
+      "precompute_seconds": 6.389067783951759,
+      "device_free_bytes": 22267101184,
+      "client_exit": 1,
+      "evaluator_exit": 0,
+      "evaluator_client_work_directory_access_denied": true,
+      "summary": {
+        "timed_requests": 5,
+        "timed_followup_tokens": 25,
+        "followup_median_seconds": 1.5542499820003286,
+        "followup_range_seconds": [
+          1.5529405880370177,
+          1.6015720180002972
+        ],
+        "request_median_seconds": 13.651738281012513,
+        "request_range_seconds": [
+          13.635008707002271,
+          15.385079753992613
+        ],
+        "matched_replies": 26,
+        "valid_onehots": 30,
+        "diagnostic_median_selection_seconds": 0.4113947660080157,
+        "cases": {
+          "france": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "life": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "planet": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          },
+          "beginning": {
+            "matched_replies": 2,
+            "different_positions": [
+              3,
+              4,
+              5,
+              6
+            ],
+            "valid_onehots": 6
+          },
+          "cat": {
+            "matched_replies": 6,
+            "different_positions": [],
+            "valid_onehots": 6
+          }
+        }
+      }
+    }
+  }
+}

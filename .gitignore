@@ -120,3 +120,6 @@
 !/transformer/export_parallel_heat.py
 !/results/perseus-heat-parallel.patch
 !/results/perseus-heat-parallel-device.json
+!/results/perseus-heat-selector-feedback.json
+!/results/perseus-heat-selector-feedback-benchmark.patch
+!/results/perseus-heat-selector-feedback-fixtures.py

@@ -1,0 +1,279 @@
+--- a/transformer/serve_hybrid_generate.py
++++ b/transformer/serve_hybrid_generate.py
+@@ -21,22 +21,43 @@
+         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+-def evaluate_request(run, rows, prompt_frames, tokens, import_frame, export_z):
++def evaluate_request(run, rows, prompt_frames, tokens, import_frame, export_z, profile=False, export_logits=None):
+     """The only prompt inputs are ciphertexts. Feedback stays in GPU registers."""
+     for pos, frame in enumerate(prompt_frames):
+         run.inputs[pos] = import_frame(frame)
+-        run.token(pos, rows, argmax=True)
+-    frames, token_seconds = [], []
++        tail, _ = run.token(pos, rows, argmax=True)
++    frames, steps, logits = [], [], []
+     pos = len(prompt_frames) - 1
+     for step in range(tokens):
++        if profile:
++            run.fhe.device_sync()
+         start = time.perf_counter()
++        feedback_done = forward_done = start
++        host = None
+         if step:
+             entry = run.feedback(pos)
++            if profile:
++                run.fhe.device_sync()
++                feedback_done = time.perf_counter()
+             pos += 1
+-            run.token(pos, rows, argmax=True, entry=entry, variant=run.FB_VARIANT)
+-        frames.append(export_z(run.argmax(pos)))
+-        token_seconds.append(time.perf_counter() - start)
+-    return frames, token_seconds
++            tail, host = run.token(pos, rows, argmax=True, entry=entry, variant=run.FB_VARIANT)
++            if profile:
++                run.fhe.device_sync()
++                forward_done = time.perf_counter()
++        reg = run.argmax(pos)
++        if profile:
++            run.fhe.device_sync()
++        selection_done = time.perf_counter()
++        frames.append(export_z(reg))
++        end = time.perf_counter()
++        record = {'total_s': end - start, 'host': host}
++        if profile:
++            record.update(feedback_s=feedback_done - start, forward_s=forward_done - feedback_done,
++                          selection_s=selection_done - forward_done, export_s=end - selection_done)
++        steps.append(record)
++        if export_logits is not None:
++            logits.append(export_logits(tail))
++    return frames, steps, logits
+
+
+ def generation_model(args):
+@@ -83,8 +104,6 @@
+             return value
+
+     class Handler:
+-        generated = False
+-
+         def manifest(self, hello):
+             self.prompt, self.tokens = require_shape(hello['prompt'], hello['tokens'])
+             if hello['model'] != fingerprint:
+@@ -93,7 +112,8 @@
+             self.rows = [np.zeros(dims.dim)] * max(3, self.prompt + self.tokens - 1)
+             keys = _pc.KeySource.generate([], conj=True, layout='packed')
+             run = ServedGeneration(GenRecorder(model, model.n_layers), args.plan, cfg, keys,
+-                                   work_dir=str(args.work / 'ref'), pt_rows=28, stc_cache=64)
++                                   work_dir=str(args.work / 'ref'), pt_rows=28, stc_cache=64,
++                                   pt_cache=args.position_cache == 'device')
+             run.tfhe_chunk = 4096 if model.sampler is not None else 0
+             run.inputs = {}
+             run.prepare(self.rows, argmax=True)
+@@ -107,26 +127,32 @@
+             run = self.program
+             run.bundle = bundle
+             run.setup(self.rows, argmax=True)
++            start = time.perf_counter()
++            if args.position_cache != 'none':
++                run.precompute(self.rows, argmax=True)
++                run.fhe.device_sync()
++            cache_s = time.perf_counter() - start
+             if run.sess.has_secret or run.fhe.has_secret_key:
+                 raise RuntimeError('The evaluator unexpectedly holds a decryption key')
+-            if args.cache_positions:
+-                run.precompute(self.rows, argmax=True)
+-                run.fhe.device_sync()
+-            return {'has_secret': False, 'model': fingerprint}
+-
+-        def run(self, _metadata, frames):
+-            if self.generated or len(frames) != self.prompt:
+-                raise ValueError('This session accepts one complete encrypted prompt')
+-            self.generated = True
++            return {'has_secret': False, 'model': fingerprint, 'position_cache': args.position_cache,
++                    'precompute_seconds': cache_s, 'device_free_bytes': run.fhe.mem_info()[0]}
++
++        def run(self, metadata, frames):
++            if len(frames) != self.prompt:
++                raise ValueError('Each request requires a complete encrypted prompt')
+             run = self.program
++            counters_before = run.sess.tfhe_stats().get('calls', 0) if run.tfhe_chunk else 0
+             start = time.perf_counter()
+-            output, token_seconds = evaluate_request(
++            profile = bool(metadata.get('profile'))
++            output, steps, logits = evaluate_request(
+                 run, self.rows, frames, self.tokens, lambda buf: _pc.import_ct(run.sess, buf),
+                 lambda reg: export_frame(run.sess, run.ct(reg), bound=4.0),
++                profile=profile,
++                export_logits=(lambda reg: export_frame(run.sess, run.ct(reg), bound=512.0)) if profile else None,
+             )
+             counters = run.sess.tfhe_stats() if run.tfhe_chunk else {}
+-            return {'token_seconds': token_seconds, 'evaluation_seconds': time.perf_counter() - start,
+-                    'generated_tokens': len(output), 'tfhe_calls': counters.get('calls', 0)}, output
++            return {'steps': steps, 'evaluation_seconds': time.perf_counter() - start,
++                    'generated_tokens': len(output), 'tfhe_calls': counters.get('calls', 0) - counters_before}, output + logits
+
+     handler = Handler()
+     try:
+@@ -139,69 +165,99 @@
+
+ def client(args, cfg, reference):
+     from perseus.client import Client, ClientSecret, Remote, contract_hash, pack_token_rows
+-    from perseus.examples.gpt2.head import decode_z
++    from perseus.examples.gpt2.head import decode_logits, decode_z
+     from perseus.impl.layout import Dims
+
+     if args.embeddings is None or args.output is None:
+         raise ValueError('The client requires --embeddings and --output')
+-    if args.prompt_ids is not None:
+-        ids = json.loads(args.prompt_ids)
+-        tokenizer = None
+-    else:
+-        from transformers import AutoTokenizer
+-        tokenizer = AutoTokenizer.from_pretrained(args.tokenizer, local_files_only=True)
+-        ids = tokenizer.encode(args.prompt, add_special_tokens=False)
+-    require_shape(len(ids), args.tokens)
++    cases = reference['cases']
++    first = next(iter(cases.values()))
++    prompt_length = len(first['prompt_ids'])
++    require_shape(prompt_length, args.tokens)
++    if len(cases) != 5 or any(len(c['prompt_ids']) != prompt_length or len(c['greedy_ids']) != args.tokens
++                              for c in cases.values()):
++        raise ValueError('The benchmark requires five plaintext references with the same prompt and output lengths')
+     if sha256(args.embeddings) != reference['client_embeddings_sha256']:
+         raise ValueError('Client embedding archive does not match the prepared model')
+     with np.load(args.embeddings) as embeddings:
+         wte = embeddings['wte']
+         wpe = embeddings['wpe']
+-        if any(type(token) is not int or not 0 <= token < len(wte) for token in ids):
+-            raise ValueError('Invalid prompt token ID')
+-        rows = wte[ids] + wpe[:len(ids)]
+         vocab = len(wte)
+-    dims = Dims.gpt2()
++        dims = Dims.gpt2()
++        packed = {}
++        for label, case in cases.items():
++            ids = case['prompt_ids']
++            if any(type(token) is not int or not 0 <= token < vocab for token in ids):
++                raise ValueError('Invalid prompt token ID')
++            rows = wte[ids] + wpe[:prompt_length]
++            packed[label] = [pack_token_rows([row], dims.N, dims.hid, dims.dim) for row in rows]
+     chain = cfg['chain.preset'] or 'n32'
+     secret = ClientSecret.generate(chain=chain)
+     crypto = Client(secret, chain=chain, complex=True)
+     remote = Remote(args.addr, crypto, str(args.work / 'client'))
++    decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]), dims=dims)
++    trials = []
+     try:
+-        manifest = remote.handshake(contract_hash(cfg), prompt=len(ids), tokens=args.tokens,
++        manifest = remote.handshake(contract_hash(cfg), prompt=prompt_length, tokens=args.tokens,
+                                     model=reference['packed_weights_sha256'])
+         started = time.perf_counter()
+         keys = remote.provide_keys(threads=2)
+         if keys['ready']['has_secret'] or keys['ready']['model'] != reference['packed_weights_sha256']:
+             raise RuntimeError('The evaluator reported an unexpected key or model state')
+         setup_seconds = time.perf_counter() - started
+-        frames = [crypto.encrypt(pack_token_rows([row], dims.N, dims.hid, dims.dim),
+-                                 manifest['level'], seeded=True) for row in rows]
+-        start = time.perf_counter()
+-        stats, outputs = remote.run(frames)
+-        request_seconds = time.perf_counter() - start
+-        if len(outputs) != args.tokens:
+-            raise RuntimeError(f'Expected {args.tokens} encrypted replies, received {len(outputs)}')
+-        decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]), dims=dims)
+-        vectors = [decode_z(decoder, [frame], vocab, dims.N) for frame in outputs]
+-        if any(not np.isfinite(vector).all() for vector in vectors):
+-            raise RuntimeError('The decrypted token payload contains non-finite values')
+-        generated = [int(np.argmax(vector)) for vector in vectors]
++        labels = list(cases)
++        for i in range(len(labels) + 1):
++            profile = i == len(labels)
++            if profile:
++                label = next((t['case'] for t in trials if t['generated_ids'] != cases[t['case']]['greedy_ids']), labels[0])
++            else:
++                label = labels[i]
++            frames = [crypto.encrypt(row, manifest['level'], seeded=True) for row in packed[label]]
++            start = time.perf_counter()
++            stats, outputs = remote.run(frames, profile=profile)
++            request_seconds = time.perf_counter() - start
++            expected_frames = 2 * args.tokens if profile else args.tokens
++            if len(outputs) != expected_frames:
++                raise RuntimeError(f'Expected {expected_frames} encrypted frames, received {len(outputs)}')
++            vectors = [decode_z(decoder, [frame], vocab, dims.N) for frame in outputs[:args.tokens]]
++            if any(not np.isfinite(vector).all() for vector in vectors):
++                raise RuntimeError('The decrypted token payload contains non-finite values')
++            generated = [int(np.argmax(vector)) for vector in vectors]
++            onehots = [
++                abs(vector[token] - 1) < 0.1 and np.max(np.abs(np.delete(vector, token))) < 0.1
++                for token, vector in zip(generated, vectors)
++            ]
++            record = {'case': label, 'profiled': profile, 'request_seconds': request_seconds, 'generated_ids': generated,
++                      'valid_onehots': int(sum(onehots)), 'server': stats}
++            if profile:
++                oracle = cases[label]['greedy_ids']
++                record['logit_checks'] = []
++                for step, frame in enumerate(outputs[args.tokens:]):
++                    values = decode_logits(decoder, [frame], vocab, dims.N)
++                    if not np.isfinite(values).all():
++                        raise RuntimeError('The decrypted logits contain non-finite values')
++                    best = int(values.argmax())
++                    record['logit_checks'].append({
++                        'comparable_prefix': generated[:step] == oracle[:step],
++                        'logit_argmax': best,
++                        'selected': generated[step],
++                        'reference': oracle[step],
++                        'selected_logit_deficit': float(values[best] - values[generated[step]]),
++                    })
++            trials.append(record)
++            print(json.dumps(record), flush=True)
+     finally:
+         remote.close()
+-    expected = next((case['greedy_ids'][:args.tokens] for case in reference['cases'].values()
+-                     if case['prompt_ids'] == ids and len(case['greedy_ids']) >= args.tokens), None)
+     report = {
+-        'prompt': args.prompt, 'generated_ids': generated, 'expected_ids': expected,
+-        'exact_parity': None if expected is None else generated == expected,
+-        'continuation': tokenizer.decode(generated) if tokenizer else None, 'setup_seconds': setup_seconds,
++        'expected_ids': {label: c['greedy_ids'] for label, c in cases.items()},
++        'trials': trials, 'setup_seconds': setup_seconds,
+         'evaluation_bundle_bytes': keys['info']['bytes'], 'evaluator_has_secret': keys['ready']['has_secret'],
+-        'request_seconds': request_seconds, 'request_frames': len(frames), 'response_frames': len(outputs),
+-        'sent_ciphertext_bytes': sum(map(len, frames)), 'received_ciphertext_bytes': sum(map(len, outputs)),
+-        'server': stats,
++        'position_cache': keys['ready']['position_cache'], 'precompute_seconds': keys['ready']['precompute_seconds'],
++        'device_free_bytes': keys['ready']['device_free_bytes'],
+     }
+     args.output.write_text(json.dumps(report, indent=2) + '\n')
+-    print(report['continuation'] if tokenizer else generated, flush=True)
+-    return 1 if report['exact_parity'] is False else 0
++    return 0 if all(trial['generated_ids'] == cases[trial['case']]['greedy_ids'] and trial['valid_onehots'] == args.tokens
++                    for trial in trials) else 1
+
+
+ def main():
+@@ -215,24 +271,15 @@
+     parser.add_argument('--configs', type=Path)
+     parser.add_argument('--selector-plan', type=Path)
+     parser.add_argument('--device', type=int, default=0)
+-    parser.add_argument('--cache-positions', action='store_true',
+-                        help='Precompute public position data during evaluator setup')
+-    parser.add_argument('--tokenizer', type=Path)
+     parser.add_argument('--embeddings', type=Path)
+-    prompt = parser.add_mutually_exclusive_group()
+-    prompt.add_argument('--prompt')
+-    prompt.add_argument('--prompt-ids')
+     parser.add_argument('--tokens', type=int, default=4)
+     parser.add_argument('--output', type=Path)
++    parser.add_argument('--position-cache', choices=('none', 'host', 'device'), default='none')
+     args = parser.parse_args()
+     if ':' in args.addr or not Path(args.addr).is_absolute():
+         parser.error('--addr must be an absolute Unix-domain socket path')
+     if args.role == 'server' and (args.weights is None or args.configs is None):
+         parser.error('server requires --weights and --configs')
+-    if args.role == 'client' and args.cache_positions:
+-        parser.error('--cache-positions applies to the evaluator')
+-    if args.role == 'client' and args.prompt_ids is None and (args.prompt is None or args.tokenizer is None):
+-        parser.error('client requires --prompt-ids or --prompt and --tokenizer')
+     from perseus import config as pcfg
+
+     reference = json.loads(args.reference.read_text())

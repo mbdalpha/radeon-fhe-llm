@@ -687,3 +687,18 @@ The strict compiler reported five CKKS refreshes for block 11 in each circuit. T
 The upstream `gpt2_tfhe_argmax_h512` plan moves more comparisons into CKKS. It reduced the standalone selector median from 0.716 to 0.639 seconds on the same RTX PRO 6000 with CUDA graphs enabled. Both plans returned 32 valid one-hots and 31 exact argmaxes. They missed on different rows. The alternative's miss trailed the reference by 0.0291 logit units. The shipped selector's miss trailed by 0.00608. This timing covers the selector on encrypted public logits, with a local test key for decryption. [Measurements](perseus-heat-selector.json)
 
 Use the standalone selector recipe above with `--graphs`. Run each plan once with the same 32-row logit array.
+
+### Test the alternative selector in encrypted feedback
+
+The comparison uses folded HEAT GPT-2 and the host position cache. Both evaluator sessions ran on one RTX PRO 6000. The client encrypted five public five-token prompts and decrypted six replies for each. The two processes used separate operating-system users. The evaluator received evaluation keys.
+
+| Selector | Follow-up token median | Full request median | Tokens matching plaintext |
+|---|---:|---:|---:|
+| Shipped hybrid | 1.668 s | 14.346 s | 30 of 30 |
+| Alternative `gpt2_tfhe_argmax_h512` | 1.554 s | 13.652 s | 26 of 30 |
+
+Both selectors returned 30 valid one-hots. The alternative first diverged at the third generated token on one prompt. Its encrypted feedback produced a different continuation after that. A diagnostic replay of that prompt matched all six reference tokens. The shipped selector remains the documented default. [Measurements](perseus-heat-selector-feedback.json)
+
+To reproduce the comparison, start with the working folded hybrid plan described above. Copy the full plan directory. Set `GPT2_SAMPLER` to `gpt2_tfhe_argmax_h512`, capture with the same folded weights, and regenerate only block 13 with the `argmax` planner stage. Keep the weights, prefill, and feedback circuits fixed.
+
+From the run directory, use the [fixture generator](perseus-heat-selector-feedback-fixtures.py) to prepare `selector-reference.json` and the client embeddings. It expects `folded/weights.bin.zip` in that directory. Apply the [benchmark patch](perseus-heat-selector-feedback-benchmark.patch) in a separate checkout. Start one client and evaluator per selector with `--position-cache host` on the evaluator and `--tokens 6` on the client. The timed requests omit the diagnostic ciphertexts.
