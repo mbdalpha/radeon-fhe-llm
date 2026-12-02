@@ -611,5 +611,123 @@
         "synchronized_head_seconds": 0.767
       }
     ]
+  },
+  "same_board_selector_comparison": {
+    "fixture_sha256": "fa5d9301de3d5ab3ecafddb8e0f669e61e211fa046a05b9ca19cf416224c7fe2",
+    "modes": {
+      "gpt2_tfhe_argmax_ship_hyb512": {
+        "seconds": [
+          0.842,
+          0.718,
+          0.716,
+          0.716,
+          0.715,
+          0.715,
+          0.717,
+          0.716,
+          0.723,
+          0.715,
+          0.717,
+          0.715,
+          0.715,
+          0.716,
+          0.717,
+          0.716,
+          0.716,
+          0.715,
+          0.716,
+          0.716,
+          0.715,
+          0.716,
+          0.716,
+          0.717,
+          0.716,
+          0.715,
+          0.718,
+          0.725,
+          0.724,
+          0.716,
+          0.717,
+          0.716
+        ],
+        "ckks_refresh_count": 20,
+        "host_tfhe_calls_last": 26,
+        "host_tfhe_values_last": 20474,
+        "valid_onehots": 32,
+        "exact_argmax": 31,
+        "misses": [
+          {
+            "case": 21,
+            "chosen": 366,
+            "expected": 3139,
+            "logit_deficit": 0.00608
+          }
+        ],
+        "exit_code": 0,
+        "median_seconds": 0.716,
+        "range_seconds": [
+          0.715,
+          0.842
+        ]
+      },
+      "gpt2_tfhe_argmax_h512": {
+        "seconds": [
+          0.79,
+          0.642,
+          0.64,
+          0.639,
+          0.64,
+          0.64,
+          0.639,
+          0.639,
+          0.639,
+          0.639,
+          0.639,
+          0.639,
+          0.639,
+          0.639,
+          0.639,
+          0.64,
+          0.639,
+          0.639,
+          0.639,
+          0.64,
+          0.639,
+          0.639,
+          0.639,
+          0.64,
+          0.638,
+          0.64,
+          0.639,
+          0.64,
+          0.639,
+          0.639,
+          0.639,
+          0.64
+        ],
+        "ckks_refresh_count": 32,
+        "host_tfhe_calls_last": 18,
+        "host_tfhe_values_last": 3066,
+        "valid_onehots": 32,
+        "exact_argmax": 31,
+        "misses": [
+          {
+            "case": 26,
+            "chosen": 198,
+            "expected": 366,
+            "logit_deficit": 0.0291
+          }
+        ],
+        "exit_code": 0,
+        "median_seconds": 0.639,
+        "range_seconds": [
+          0.638,
+          0.79
+        ]
+      }
+    },
+    "scope": "Same RTX PRO 6000, 32 public logit rows, separate fresh standalone sessions. CUDA graphs enabled. Timed from selector dispatch through synchronization. Setup and output decryption are outside the timed interval.",
+    "key_boundary": "The standalone diagnostic process owns the test secret. Its output checks run locally.",
+    "ordering": "The shipped selector ran before the alternative on the same board."
   }
 }

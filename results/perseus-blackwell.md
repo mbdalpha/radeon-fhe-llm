@@ -681,3 +681,9 @@ PYTHONPATH="$perseus/python" python transformer/export_parallel_heat.py \
 Capture with the candidate weights and configuration using the hybrid selector recipe above. Copy only blocks 11 and 12 into the graph directory you pass to the block planner. Set `BLOCKS_ENTRY_LEVEL=24` and `BLOCKS_ENTRY_DEG=1` from the measured serial block 10 exit. Copy the new placements for blocks 11 and 12 into a copy of the full serial plan. Regenerate block 13 there with the `argmax` planner stage. Keep the existing feedback programs.
 
 The strict compiler reported five CKKS refreshes for block 11 in each circuit. The tail and selection programs also had equal counts. On one RTX PRO 6000, both models returned 24 correct encrypted token selections across five timed requests and one synchronized diagnostic. The client held the secret key. The follow-up token medians were 1.668 seconds for serial and 1.670 seconds for parallel. The ranges overlapped. Both models used the host position cache. [Measurements](perseus-heat-parallel-device.json)
+
+### Compare two hybrid token selectors
+
+The upstream `gpt2_tfhe_argmax_h512` plan moves more comparisons into CKKS. It reduced the standalone selector median from 0.716 to 0.639 seconds on the same RTX PRO 6000 with CUDA graphs enabled. Both plans returned 32 valid one-hots and 31 exact argmaxes. They missed on different rows. The alternative's miss trailed the reference by 0.0291 logit units. The shipped selector's miss trailed by 0.00608. This timing covers the selector on encrypted public logits, with a local test key for decryption. [Measurements](perseus-heat-selector.json)
+
+Use the standalone selector recipe above with `--graphs`. Run each plan once with the same 32-row logit array.
