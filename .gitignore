@@ -85,3 +85,10 @@
 !/results/perseus-heat-client-head.patch
 !/results/perseus-heat-client-head.json
 !/transformer/serve_hidden_probe.py
+!/results/perseus-heat-monic.patch
+!/results/perseus-heat-monic-plan.patch
+!/results/perseus-heat-monic.json
+!/transformer/fit_quadratic_heat.py
+!/transformer/export_quadratic_heat.py
+!/results/desilo-blackwell-bootstrap.json
+!/results/verify-desilo-blackwell.py

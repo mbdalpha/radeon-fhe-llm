@@ -1,0 +1,60 @@
+--- a/python/perseus/impl/config.py
++++ b/python/perseus/impl/config.py
+@@ -310,6 +310,8 @@
+         return dataclasses.replace(base, perm=tuple(int(i) for i in j["perm"]),
+                                    blocks=tuple(parse_gelu(b) for b in j["blocks"]))
+     method = j["method"]
++    if method == "monic":
++        return GeluCfg(method=method)
+     if method == "thor_composite":
+         return GeluCfg(method=method, xmax=float(j["xmax"]), thor_p1=_tup(j["thor_p1"]),
+                        thor_p2=_tup(j["thor_p2"]), thor_p1_cheb=_tup(j.get("thor_p1_cheb")),
+--- a/python/perseus/impl/activation.py
++++ b/python/perseus/impl/activation.py
+@@ -90,6 +90,11 @@
+     expanded layout; `mask`: (key, build(scale)) replacing the expanded-layout mask."""
+     ops, d = rt.ops, rt.dims
+     L = () if lanes is None else ("L", int(lanes))
++    if cfg.method == "monic":
++        y = ops.add(ops.square(x), x)
++        if mask is not None:
++            return rt.mult_mask(y, (mask[0], "monic"), lambda: mask[1](1.0))
++        return rt.mult_mask(y, ("gelu.monic",) + L, lambda: _expanded(d, 1.0, lanes))
+     if mask is not None and ops.gelu_fold and cfg.method == "thor_composite":
+         if _ACT_FOLD:
+             m = np.asarray(mask[1](1.0))
+--- a/python/perseus/examples/gpt2/run_generate.py
++++ b/python/perseus/examples/gpt2/run_generate.py
+@@ -120,13 +120,14 @@
+         return self.reg[n + 2]["out"][0][1]
+
+
+-def greedy_reference(store, ids, n_tokens):
++def greedy_reference(store, ids, n_tokens, *, mlp_activations=None, capture_logits=None):
+     """Greedy decoding of the plaintext GPT-2 (float64 numpy, exact GELU / softmax / LayerNorm) from `ids`."""
+     from .weights import LNF, WPE, WTE, block_names
+     t = store.tensor
+     wte, wpe = t(WTE), t(WPE)
+     n_layers = sum(1 for k in store.names() if k.endswith(".attn.c_attn.weight"))
+     H = 12
++    mlp_activations = mlp_activations or {}
+
+     def ln(x, w, b):
+         m = x.mean(-1, keepdims=True)
+@@ -154,8 +155,14 @@
+             y = (p @ v).transpose(1, 0, 2).reshape(T, -1)
+             x = x + y @ t(nm["out_w"]).T + t(nm["out_b"])
+             h = block_norm(x, nm["ln2_w"], nm["ln2_b"])
+-            x = x + gelu(h @ t(nm["up_w"]).T + t(nm["up_b"])) @ t(nm["down_w"]).T + t(nm["down_b"])
+-        logits = ln(x[-1], t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
++            activation = mlp_activations.get(b, gelu)
++            x = x + activation(h @ t(nm["up_w"]).T + t(nm["up_b"])) @ t(nm["down_w"]).T + t(nm["down_b"])
++        if capture_logits is None:
++            logits = ln(x[-1], t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
++        else:
++            all_logits = ln(x, t(LNF + ".weight"), t(LNF + ".bias")) @ wte.T
++            capture_logits(all_logits)
++            logits = all_logits[-1]
+         out.append(int(np.argmax(logits)))
+         ids.append(out[-1])
+     return out

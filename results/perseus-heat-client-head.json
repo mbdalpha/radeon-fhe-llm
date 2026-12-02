@@ -2338,18 +2338,9 @@
       ]
     },
     "final_layer_float64_equivalence": {
-      "layer": 11,
-      "public_prompt_vectors": 44,
-      "simple": {
-        "folded_mlp_max_abs_error": 4.405364961712621e-13,
-        "quadratic_input_max_abs": 354.29711896272653,
-        "folded_down_weight_max_abs": 10.664379424402972
-      },
-      "with_input_shift": {
-        "folded_mlp_max_abs_error": 4.405364961712621e-13,
-        "quadratic_input_max_abs": 5.374210421251055,
-        "folded_down_weight_max_abs": 8.307698249816895
-      }
+      "status": "superseded",
+      "reason": "The check read the calibration tensor in raw storage order and permuted the coefficients across channels.",
+      "corrected_results": "perseus-heat-monic.json"
     }
   }
 }

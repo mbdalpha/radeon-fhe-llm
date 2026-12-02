@@ -458,4 +458,42 @@ printf '%s\n' '[464,3139,286,4881,318]' '[5211,345,892]' | \
 
 A quadratic fit shared by all channels in a layer raised held-out perplexity from 59.55 to 111.61 when three successive late blocks used it. Fitting each channel separately and replacing only the final block gave 61.19 on the same 2,048 WikiText-2 validation tokens. Both whole-model substitutions produced non-finite logits. [Calibration settings and scores](perseus-heat-client-head.json)
 
-Two float64 folds of the final-block quadratic matched the original quadratic MLP output to 4.41 × 10⁻¹³ across 44 real activations from the two public prompts. Folding an affine shift into the input projection lowered the largest input magnitude to the square from 354.30 to 5.37. The quadratic circuit still needs an encrypted GPU run.
+The first folding check read the calibration tensor in storage order and permuted the coefficients across channels. The perplexity screen used the correctly indexed tensor. The calibration script now writes a shaped NumPy array with one row per channel and columns for the quadratic, linear, and constant terms.
+
+On a disjoint sample of 8,192 WikiText-2 validation tokens, replacing GELU in the final block raised perplexity from 54.64 to 56.84. Top-1 next-token accuracy fell from 33.35% to 32.60%. These scores use plaintext inference. The numerical export check compares the original quadratic with its folded form separately.
+
+The export folds an affine shift and scale into the input projection, and a sign and constant correction into the output projection. Perseus evaluates the activation as `u * u + u`. The float64 reference kept all eight token IDs after exporting the weights, with a maximum logit difference of 1.35 × 10⁻⁶ across the two public prompts. The strict compiler accepted the revised block and placed four refreshes there. The compact client-head circuit now has 74 refresh sites across its 12 blocks, compared with 75 for the same circuit with GELU. [Results](perseus-heat-monic.json)
+
+The RTX PRO 6000 matched all 56 reference tokens across 14 public prompts in two sessions. The evaluator completed all 12 blocks for every position and reported that it had no secret key. The greatest absolute logit difference was 0.6851 in the 12-prompt session. Each initial evaluation-key bundle was 6.60 GB. These checks cover one candidate at short context lengths. [Per-prompt results](perseus-heat-monic.json)
+
+Use the all-block folded checkpoint, the bounded decoder export, and the compact client-head plan from the preceding sections. Set `monic` to an absolute output path. Apply the [monic activation patch](perseus-heat-monic.patch) after the [client head patch](perseus-heat-client-head.patch).
+
+```bash
+mkdir -p "$monic"
+python transformer/fit_quadratic_heat.py --base "$base" --checkpoint runs/frozen-heat/all.pt \
+  --train-data "$data/train.parquet" --out "$monic/coefficients.npy"
+PYTHONPATH="$perseus/python" python transformer/export_quadratic_heat.py \
+  --weights "$decode/folded/weights.bin.zip" --configs "$decode/bounded-configs.json" \
+  --coefficients "$monic/coefficients.npy" --out "$monic"
+
+mkdir -p "$monic/plan"
+for block in {0..11}; do
+  cp -L "$compact/block_${block}_placement.json" "$monic/plan/"
+done
+cp "$compact/PLAN_CMD.txt" "$monic/plan/"
+patch --directory "$monic/plan" -p1 < results/perseus-heat-monic-plan.patch
+sed -i "s|^configs=.*|configs=$monic/configs.json|" "$monic/plan/PLAN_CMD.txt"
+```
+
+In the preceding client-head commands, pass `"$monic/plan"` to both processes. Give the evaluator `"$monic/weights.bin.zip"` and give the client `"$monic/head.npz"` for its local vocabulary head. Keep using the folded export's original embeddings.
+
+## Check DESILO bootstrapping on Blackwell
+
+DESILO FHE 2.2.0 ran single and merged CKKS bootstrapping on the same RTX PRO 6000. Both operations restored level-zero synthetic ciphertexts to level 17. The maximum absolute error after decryption was 4.71 × 10⁻⁶. The merged call refreshed two ciphertexts under one key. This isolated check uses the DESILO vector engine.
+
+Over five synchronized GPU calls per operation after warmup, the single-call median was 84.7 ms and the range was 82.8 to 84.8 ms. The merged-call median was 85.6 ms and the range was 83.8 to 97.3 ms. Timings cover the bootstrap call and GPU synchronization. [Samples](desilo-blackwell-bootstrap.json) · [Verification program](verify-desilo-blackwell.py)
+
+```bash
+python -m pip install 'desilofhe-cu132==2.2.0' 'numpy==2.5.5'
+CUDA_VISIBLE_DEVICES=0 python results/verify-desilo-blackwell.py
+```

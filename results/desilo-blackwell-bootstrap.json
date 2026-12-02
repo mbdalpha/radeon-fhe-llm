@@ -1,0 +1,86 @@
+{
+  "run_date": "2026-12-02",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "driver": "595.112.07",
+  "cuda": "13.2",
+  "tool": "desilofhe-cu132",
+  "numpy": "2.5.5",
+  "workload": "Synthetic standalone level-zero ciphertexts under one key. Single bootstrap refreshes one ciphertext. Merged bootstrap refreshes two. The GPU is synchronized before and after the timed operation. First calls, key setup, encryption, and decryption are outside these observations.",
+  "version": "2.2.0",
+  "mode": "gpu",
+  "level_in": 0,
+  "level_out": 17,
+  "diagnostic_values_per_input": 1024,
+  "full_first_call_included": false,
+  "observations": {
+    "single": [
+      {
+        "seconds": 0.08277700701728463,
+        "max_abs_error": [
+          0.000004712204035778322
+        ]
+      },
+      {
+        "seconds": 0.08466676715761423,
+        "max_abs_error": [
+          0.000004712204035778322
+        ]
+      },
+      {
+        "seconds": 0.08479321398772299,
+        "max_abs_error": [
+          0.000004712204035778322
+        ]
+      },
+      {
+        "seconds": 0.08467802102677524,
+        "max_abs_error": [
+          0.000004712204035778322
+        ]
+      },
+      {
+        "seconds": 0.08413022803142667,
+        "max_abs_error": [
+          0.000004712204035778322
+        ]
+      }
+    ],
+    "merged": [
+      {
+        "seconds": 0.09728488186374307,
+        "max_abs_error": [
+          0.000004124092243248945,
+          0.0000045741479171163
+        ]
+      },
+      {
+        "seconds": 0.0838193551171571,
+        "max_abs_error": [
+          0.000004124092243248945,
+          0.0000045741479171163
+        ]
+      },
+      {
+        "seconds": 0.08479930483736098,
+        "max_abs_error": [
+          0.000004124092243248945,
+          0.0000045741479171163
+        ]
+      },
+      {
+        "seconds": 0.08622924610972404,
+        "max_abs_error": [
+          0.000004124092243248945,
+          0.0000045741479171163
+        ]
+      },
+      {
+        "seconds": 0.0856196410022676,
+        "max_abs_error": [
+          0.000004124092243248945,
+          0.0000045741479171163
+        ]
+      }
+    ]
+  }
+}
