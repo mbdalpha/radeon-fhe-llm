@@ -119,6 +119,18 @@ An experimental bootstrap compared CPU evaluation with Radeon key-switch multipl
 
 Each Radeon variant evaluated 36 key-switch products per refresh. With forward transforms on the device, host decomposition took 2.64–9.66 seconds and operand packing took 0.95–1.05 seconds per refresh. Transfers and the measured kernels took 0.54–0.74 seconds. The forward-transform variant showed no reliable speedup across these trials, and the full checkpoint uses CPU refreshes.
 
+### Host decomposition and Radeon wake-up
+
+A follow-up tested serial and two-worker host decomposition before the same Radeon key-switch multiplication. It kept the ciphertext and keys fixed and rotated the order with the full CPU refresh. The first round warmed each path. All 18 results restored the requested level and matched the CPU ciphertext residue by residue. The largest decrypted error was 1.15 × 10⁻⁶.
+
+| Refresh path | Median over five timed rounds | Range |
+|---|---:|---:|
+| CPU | 16.205 s | 13.791–17.553 s |
+| Radeon with serial host decomposition | 21.614 s | 16.698–25.343 s |
+| Radeon with two-worker host decomposition | 22.181 s | 14.794–23.588 s |
+
+Median decomposition time was 4.179 seconds with one worker and 2.335 seconds with two. The complete refresh timings did not establish a speedup. The Radeon used automatic runtime suspend with a five-second idle delay. During the final serial-host trial, the device spent about 6.91 seconds resuming, and the group's input transfer, kernel execution, and readback took 7.387 seconds in total. Future offload comparisons need to account for the device's runtime power state.
+
 ### Saving a refresh in channel normalization
 
 A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.
