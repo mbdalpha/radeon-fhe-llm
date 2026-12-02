@@ -21,6 +21,8 @@
 !/results/perseus-blackwell.md
 !/results/perseus-heat-client.json
 !/results/perseus-heat-key-reuse.json
+!/results/perseus-cpu-client.patch
+!/results/verify-perseus-cpu-client.py
 !/ckks/
 /ckks/*
 !/ckks/*.go

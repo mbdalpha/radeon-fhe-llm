@@ -1,0 +1,417 @@
+diff --git a/crates/pc-py/Cargo.toml b/crates/pc-py/Cargo.toml
+index 22ce5f5..7cffc78 100644
+--- a/crates/pc-py/Cargo.toml
++++ b/crates/pc-py/Cargo.toml
+@@ -9,16 +9,20 @@ description = "perseus: PyO3 bindings (perseus._pc): Config, Shadow, Tag, CtMeta
+ name = "_pc"
+ crate-type = ["cdylib"]
+ 
++[features]
++default = ["gpu"]
++gpu = ["dep:pc-shadow", "dep:pc-cuda", "dep:pc-gpu", "dep:pc-program", "dep:pc-kernels", "dep:pc-tfhe"]
++
+ [dependencies]
+ pyo3 = { workspace = true }
+ pc-core = { path = "../pc-core" }
+-pc-shadow = { path = "../pc-shadow" }
++pc-shadow = { path = "../pc-shadow", optional = true }
+ pc-config = { path = "../pc-config" }
+-pc-cuda = { path = "../pc-cuda" }
+-pc-gpu = { path = "../pc-gpu" }
+-pc-program = { path = "../pc-program", features = ["gpu"] }
+-pc-kernels = { path = "../pc-kernels" }
++pc-cuda = { path = "../pc-cuda", optional = true }
++pc-gpu = { path = "../pc-gpu", optional = true }
++pc-program = { path = "../pc-program", features = ["gpu"], optional = true }
++pc-kernels = { path = "../pc-kernels", optional = true }
+ pc-client = { path = "../pc-client" }
+-pc-tfhe = { path = "../pc-tfhe" }
++pc-tfhe = { path = "../pc-tfhe", optional = true }
+ serde_json = { workspace = true }
+ rayon = { workspace = true }
+diff --git a/crates/pc-py/src/client.rs b/crates/pc-py/src/client.rs
+index 10946d6..345e5b1 100644
+--- a/crates/pc-py/src/client.rs
++++ b/crates/pc-py/src/client.rs
+@@ -4,12 +4,19 @@
+ //! A client process only ever builds `ClientSecret` / `Client`: no `Session`, no device. A server session built
+ //! with `Session.from_bundle` holds no secret; ciphertexts cross between the two as wire frames (bytes).
+ use crate::config::PyConfig;
++#[cfg(feature = "gpu")]
+ use crate::fhe::PyCt;
+-use crate::session::{cerr, gerr, nogil, PySession, State};
++#[cfg(feature = "gpu")]
++use crate::session::{gerr, PySession, State};
++use crate::{cerr, nogil};
++#[cfg(feature = "gpu")]
+ use pc_client::wire::{CT_MAGIC, VERSION};
+-use pc_client::{Client, ClientSecret, CtHeader, CtWire, WireMeta};
++#[cfg(feature = "gpu")]
++use pc_client::CtHeader;
++use pc_client::{Client, ClientSecret, CtWire, WireMeta};
+ use pc_core::encode::{Complex, Payload};
+ use pc_core::keys::Prng;
++#[cfg(feature = "gpu")]
+ use pc_shadow::CtMeta;
+ use pyo3::buffer::PyBuffer;
+ use pyo3::exceptions::{PyRuntimeError, PyValueError};
+@@ -499,10 +506,11 @@ fn bundle_info<'py>(py: Python<'py>, path: std::path::PathBuf) -> PyResult<Bound
+ /// The plan contract of `config` (what `Session.key_manifest` puts in the request and the bundle must carry).
+ #[pyfunction]
+ fn contract_hash(config: &PyConfig) -> PyResult<String> {
+-    crate::session::contract_hash(&config.0)
++    crate::contract_hash(&config.0)
+ }
+ 
+ /// `import_ct(..., low=True, regen=True)`: a seeded regen frame kept as c0 and its seeds in a seeded low slot.
++#[cfg(feature = "gpu")]
+ fn import_regen(py: Python<'_>, session: &PySession, frame: &[u8]) -> PyResult<PyCt> {
+     let dev = session.dev.clone();
+     let w = CtWire::from_bytes(frame).map_err(cerr)?;
+@@ -549,15 +557,18 @@ fn import_regen(py: Python<'_>, session: &PySession, frame: &[u8]) -> PyResult<P
+ 
+ /// A frame `import_ct` uploaded with its checksum left to a thread, and the frame's buffer (held until the thread is
+ /// joined: the thread reads it).
++#[cfg(feature = "gpu")]
+ struct Pending {
+     ok: std::thread::JoinHandle<bool>,
+     _frame: PyBuffer<u8>,
+ }
+ 
+ /// The imports whose checksum is still being verified (`import_ct`), joined by `export_ct` before it writes a frame.
++#[cfg(feature = "gpu")]
+ static PENDING: std::sync::Mutex<Vec<Pending>> = std::sync::Mutex::new(Vec::new());
+ 
+ /// Wait for the checksums of every frame imported so far; an error if any of them did not match.
++#[cfg(feature = "gpu")]
+ fn checked_imports() -> PyResult<()> {
+     let v = std::mem::take(&mut *PENDING.lock().map_err(|_| PyRuntimeError::new_err("import_ct: checksum threads poisoned"))?);
+     let n = v.len();
+@@ -569,12 +580,14 @@ fn checked_imports() -> PyResult<()> {
+ }
+ 
+ /// `export_ct(bits=)`'s default `tol`: the largest estimated slot error a compressed frame may add.
++#[cfg(feature = "gpu")]
+ const COMPRESSED_TOL: f64 = 1.0 / 1024.0;
+ 
+ /// Estimated largest slot error a compressed frame (`bits`-bit words over the primes `q`) adds to a ciphertext of scale
+ /// `nf` in a ring of degree `n`: each part rounded to Q 2^-bits (uniform, variance (Q 2^-bits)^2 / 12 per
+ /// coefficient), c1's rounding multiplied by a dense ternary secret (weight ~2n/3), the n coefficients summed into a
+ /// slot, six standard deviations.
++#[cfg(feature = "gpu")]
+ fn compressed_error(q: &[u64], bits: u32, nf: f64, n: usize) -> f64 {
+     let step = q.iter().map(|&p| (p as f64).log2()).sum::<f64>() - bits as f64;
+     let var = step.exp2().powi(2) / 12.0 * (1.0 + 2.0 * n as f64 / 3.0);
+@@ -582,6 +595,7 @@ fn compressed_error(q: &[u64], bits: u32, nf: f64, n: usize) -> f64 {
+ }
+ 
+ /// A compressed frame needs the chain's bottom (the rows the client decodes); above it the modulus leaves no precision.
++#[cfg(feature = "gpu")]
+ fn check_compressed_rows(what: &str, rows: usize, unit: usize, level: u32, bits: u32) -> PyResult<()> {
+     if rows != unit {
+         return Err(PyValueError::new_err(format!("{what}(bits={bits}): a compressed frame needs a bottom-level ciphertext ({unit} rows), this one is at level {level} ({rows} rows): drop_to_level first")));
+@@ -593,6 +607,7 @@ fn check_compressed_rows(what: &str, rows: usize, unit: usize, level: u32, bits:
+ /// Every frame imported before it has passed its checksum (`import_ct`) when it returns. `bits`: compressed, one
+ /// `bits`-bit word per coefficient, for a bottom-level ciphertext only; refused when the estimated slot error it adds
+ /// (`compressed_error`) exceeds `tol` (default 2^-10), as at a low scale.
++#[cfg(feature = "gpu")]
+ #[pyfunction]
+ #[pyo3(signature = (session, ct, bits=None, tol=None))]
+ fn export_ct<'py>(py: Python<'py>, session: &PySession, ct: PyRef<'_, PyCt>, bits: Option<u32>, tol: Option<f64>) -> PyResult<Bound<'py, PyBytes>> {
+@@ -673,6 +688,7 @@ fn export_ct<'py>(py: Python<'py>, session: &PySession, ct: PyRef<'_, PyCt>, bit
+ /// The coefficient residues `export_ct_many(..., defer=True)` downloaded, framed by `frames()` (the compression, in
+ /// parallel on the host, the GIL released): a plain host object, so another thread can frame them while the caller
+ /// goes on with the session.
++#[cfg(feature = "gpu")]
+ #[pyclass(name = "PendingFrames", module = "perseus._pc")]
+ pub struct PyPendingFrames {
+     limbs: Vec<(pc_gpu::limbs::Limbs<crate::session::W>, CtMeta)>,
+@@ -689,12 +705,16 @@ pub struct PyPendingFrames {
+ 
+ /// Pinned row buffers of deferred exports, reused across calls (allocating pinned memory per call would cost more
+ /// than the copies).
++#[cfg(feature = "gpu")]
+ struct Pinned(pc_cuda::PinnedBuf<crate::session::W>);
+ // SAFETY: plain host memory; a buffer is only read after the event covering its copy has completed, and handed out
+ // to one owner at a time
++#[cfg(feature = "gpu")]
+ unsafe impl Send for Pinned {}
++#[cfg(feature = "gpu")]
+ static PINNED: std::sync::Mutex<Vec<Pinned>> = std::sync::Mutex::new(Vec::new());
+ 
++#[cfg(feature = "gpu")]
+ fn pinned(dev: &pc_cuda::Device, len: usize) -> PyResult<Pinned> {
+     let mut pool = PINNED.lock().map_err(|_| PyRuntimeError::new_err("pinned pool poisoned"))?;
+     match pool.iter().position(|b| b.0.len() == len) {
+@@ -703,6 +723,7 @@ fn pinned(dev: &pc_cuda::Device, len: usize) -> PyResult<Pinned> {
+     }
+ }
+ 
++#[cfg(feature = "gpu")]
+ struct Inflight {
+     done: pc_cuda::Event,
+     /// Per ciphertext: (parts 0 and 1, top limb, meta).
+@@ -710,9 +731,12 @@ struct Inflight {
+     moduli: Vec<u64>,
+ }
+ // SAFETY: the event is only synchronized (thread-safe in CUDA); the buffers as `Pinned`
++#[cfg(feature = "gpu")]
+ unsafe impl Send for Inflight {}
++#[cfg(feature = "gpu")]
+ unsafe impl Sync for Inflight {}
+ 
++#[cfg(feature = "gpu")]
+ impl Drop for Inflight {
+     fn drop(&mut self) {
+         // the copies must have landed before the buffers are reused (errors: the buffers are leaked instead)
+@@ -728,6 +752,7 @@ impl Drop for Inflight {
+     }
+ }
+ 
++#[cfg(feature = "gpu")]
+ impl PyPendingFrames {
+     fn frame_all(&self) -> pc_client::Result<Vec<Vec<u8>>> {
+         use rayon::prelude::*;
+@@ -762,6 +787,7 @@ impl PyPendingFrames {
+     }
+ }
+ 
++#[cfg(feature = "gpu")]
+ #[pymethods]
+ impl PyPendingFrames {
+     /// The wire frames, in the order of the exported ciphertexts.
+@@ -786,6 +812,7 @@ impl PyPendingFrames {
+ /// `pack`: switched through that pack key instead (`Session.add_pack_key`, bottom level): c1 lies in the subring of
+ /// the key's stride and only those coefficients are framed; the frames decrypt under the client's pack secret.
+ /// `defer`: return the downloaded residues as `PendingFrames` instead, framed by its `frames()` (on any thread).
++#[cfg(feature = "gpu")]
+ #[pyfunction]
+ #[pyo3(signature = (session, cts, bits, bits1=None, sparse=false, user=None, defer=false, pack=None))]
+ #[allow(clippy::too_many_arguments)]
+@@ -885,6 +912,7 @@ fn export_ct_many<'py>(py: Python<'py>, session: &PySession, cts: Vec<PyRef<'_,
+ /// `mult_sum` and `export_ct` only. `regen` (with `low`): a `regen` frame kept as c0 and its seeds in a seeded low
+ /// slot (`size={"lowSeeded"}`), half a low slot (c0 packed on upload when `size={"lowPacked": 1}`); an input of
+ /// `mult_sum_many` (first operands) only, which draws c1 from the seeds.
++#[cfg(feature = "gpu")]
+ #[pyfunction]
+ #[pyo3(signature = (session, frame, low=false, regen=false))]
+ fn import_ct(py: Python<'_>, session: &PySession, frame: &Bound<'_, PyAny>, low: bool, regen: bool) -> PyResult<PyCt> {
+@@ -1005,6 +1033,7 @@ fn expand_frame<'py>(py: Python<'py>, frame: &[u8], primes: Vec<u64>, n: Option<
+ /// A ciphertext frame (`CtWire::to_bytes`) read in place: its header, its words' little-endian bytes
+ /// (`[part][row][N]`) and their checksum, with the magic, version and size checked as `CtWire::from_bytes` checks them
+ /// (the checksum is the caller's to verify).
++#[cfg(feature = "gpu")]
+ fn ct_frame(frame: &[u8]) -> PyResult<(CtHeader, &[u8], u64)> {
+     let bad = |m: String| PyValueError::new_err(format!("import_ct: {m}"));
+     if frame.len() < 16 || &frame[..4] != CT_MAGIC {
+@@ -1029,6 +1058,7 @@ fn ct_frame(frame: &[u8]) -> PyResult<(CtHeader, &[u8], u64)> {
+ }
+ 
+ /// `pc_client::wire::sum64` of words given as their little-endian bytes (whole words).
++#[cfg(feature = "gpu")]
+ fn sum64_le(b: &[u8]) -> u64 {
+     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+     let mut it = b.chunks_exact(8);
+@@ -1046,12 +1076,15 @@ fn sum64_le(b: &[u8]) -> u64 {
+ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+     m.add_class::<PyClientSecret>()?;
+     m.add_class::<PyClient>()?;
+-    m.add_class::<PyPendingFrames>()?;
+     m.add_function(wrap_pyfunction!(bundle_info, m)?)?;
+     m.add_function(wrap_pyfunction!(contract_hash, m)?)?;
+-    m.add_function(wrap_pyfunction!(export_ct, m)?)?;
+-    m.add_function(wrap_pyfunction!(import_ct, m)?)?;
+     m.add_function(wrap_pyfunction!(expand_frame, m)?)?;
+-    m.add_function(wrap_pyfunction!(export_ct_many, m)?)?;
++    #[cfg(feature = "gpu")]
++    {
++        m.add_class::<PyPendingFrames>()?;
++        m.add_function(wrap_pyfunction!(export_ct, m)?)?;
++        m.add_function(wrap_pyfunction!(import_ct, m)?)?;
++        m.add_function(wrap_pyfunction!(export_ct_many, m)?)?;
++    }
+     Ok(())
+ }
+diff --git a/crates/pc-py/src/lib.rs b/crates/pc-py/src/lib.rs
+index 131c8a8..0871d48 100644
+--- a/crates/pc-py/src/lib.rs
++++ b/crates/pc-py/src/lib.rs
+@@ -2,28 +2,45 @@
+ //! `Shadow` rules engine and its value types (pc-shadow: `Tag`, `CtMeta`, `PtMeta`, `Route`, `Recipe`), and a
+ //! read-only `EmProgram` view; the device `Session` (`session.rs`) and the eager `Fhe` / `Ct` (`fhe.rs`); the
+ //! client (`client.rs`: keygen, encrypt, decrypt without a device) and the ciphertext wire frames.
++use pyo3::exceptions::PyValueError;
+ use pyo3::prelude::*;
+ 
+ mod client;
+ mod config;
++#[cfg(feature = "gpu")]
+ mod em;
++#[cfg(feature = "gpu")]
+ mod fbs;
++#[cfg(feature = "gpu")]
+ mod fhe;
++#[cfg(feature = "gpu")]
+ mod matmul;
++#[cfg(feature = "gpu")]
+ mod meta;
++#[cfg(feature = "gpu")]
+ mod pcmm;
++#[cfg(feature = "gpu")]
+ mod program;
++#[cfg(feature = "gpu")]
+ mod session;
++#[cfg(feature = "gpu")]
+ mod shadow;
++#[cfg(feature = "gpu")]
+ mod store;
++#[cfg(feature = "gpu")]
+ mod tag;
++#[cfg(feature = "gpu")]
+ mod tfhe;
++#[cfg(feature = "gpu")]
+ mod tfhe_plut;
++#[cfg(feature = "gpu")]
+ mod word64;
+ 
++#[cfg(feature = "gpu")]
+ pyo3::create_exception!(_pc, LevelError, pyo3::exceptions::PyRuntimeError, "A Shadow rule refused an op (level, degree, route or chain range).");
+ pyo3::create_exception!(_pc, ConfigError, pyo3::exceptions::PyValueError, "A Config value or field the typed config refuses.");
+ 
++#[cfg(feature = "gpu")]
+ pub(crate) fn level_err(e: pc_shadow::Error) -> PyErr {
+     LevelError::new_err(e.to_string())
+ }
+@@ -33,23 +50,53 @@ pub(crate) fn config_err(e: pc_config::Error) -> PyErr {
+ 
+ #[pymodule]
+ fn _pc(m: &Bound<'_, PyModule>) -> PyResult<()> {
+-    let py = m.py();
+-    m.add("LevelError", py.get_type::<LevelError>())?;
+-    m.add("ConfigError", py.get_type::<ConfigError>())?;
+-    tag::register(m)?;
+-    meta::register(m)?;
+-    shadow::register(m)?;
++    m.add("ConfigError", m.py().get_type::<ConfigError>())?;
+     config::register(m)?;
+-    em::register(m)?;
+-    session::register(m)?;
+-    fhe::register(m)?;
+-    program::register(m)?;
+-    pcmm::register(m)?;
+-    store::register(m)?;
+     client::register(m)?;
+-    m.add_function(pyo3::wrap_pyfunction!(fbs::fbs_landing, m)?)?;
+-    m.add_function(pyo3::wrap_pyfunction!(fbs::fbs_noise, m)?)?;
+-    m.add_class::<tfhe_plut::TfhePrivateLut>()?;
+-    word64::register(m)?; // _pc.w64 (u64 words, n64 chain)
++    #[cfg(feature = "gpu")]
++    {
++        let py = m.py();
++        m.add("LevelError", py.get_type::<LevelError>())?;
++        tag::register(m)?;
++        meta::register(m)?;
++        shadow::register(m)?;
++        em::register(m)?;
++        session::register(m)?;
++        fhe::register(m)?;
++        program::register(m)?;
++        pcmm::register(m)?;
++        store::register(m)?;
++        m.add_function(pyo3::wrap_pyfunction!(fbs::fbs_landing, m)?)?;
++        m.add_function(pyo3::wrap_pyfunction!(fbs::fbs_noise, m)?)?;
++        m.add_class::<tfhe_plut::TfhePrivateLut>()?;
++        word64::register(m)?; // _pc.w64 (u64 words, n64 chain)
++    }
+     Ok(())
+ }
++
++/// Run `f` with the GIL released (see the Session module doc for why this is sound with unsendable state).
++pub(crate) fn nogil<T, F: FnOnce() -> T>(py: Python<'_>, f: F) -> T {
++    struct Unsafe<X>(X);
++    // SAFETY: Python::detach runs the closure on this thread; only the GIL is released meanwhile
++    unsafe impl<X> Send for Unsafe<X> {}
++    impl<X> Unsafe<X> {
++        fn into_inner(self) -> X {
++            self.0
++        }
++    }
++    let w = Unsafe(f);
++    // a method call on `w` captures the whole wrapper (a field access would capture the non-Send field)
++    let r = py.detach(move || Unsafe(w.into_inner()()));
++    r.into_inner()
++}
++
++/// A client error as a Python ValueError (wire format, spec, chain mismatch).
++pub(crate) fn cerr(e: pc_client::Error) -> PyErr {
++    PyValueError::new_err(e.to_string())
++}
++
++/// The plan contract both sides check: FNV-1a 64 of the load-bearing Config's JSON.
++pub(crate) fn contract_hash(cfg: &pc_config::Config) -> PyResult<String> {
++    let j = cfg.load_bearing().to_json().map_err(crate::config_err)?;
++    Ok(format!("{:016x}", pc_client::spec::fnv1a64(j.as_bytes())))
++}
+diff --git a/crates/pc-py/src/session.rs b/crates/pc-py/src/session.rs
+index 035e16a..5c1c781 100644
+--- a/crates/pc-py/src/session.rs
++++ b/crates/pc-py/src/session.rs
+@@ -7,8 +7,9 @@
+ //! here); `Dev`'s field order is the drop order. Threads: `Session`, `Fhe` and `Ct` are `unsendable`; blocking
+ //! device calls release the GIL (`nogil`). Details: docs/ARCHITECTURE.md "pc-py Session".
+ use crate::config::PyConfig;
++pub(crate) use crate::nogil;
+ use crate::shadow::shadow_config;
+-use crate::LevelError;
++use crate::{cerr, contract_hash, LevelError};
+ use pc_core::keys::{Prng, SecretKey};
+ use pc_core::modmul::Barrett64;
+ use pc_core::params::Chain;
+@@ -51,22 +52,6 @@ pub(crate) fn gerr(e: pc_gpu::Error) -> PyErr {
+     }
+ }
+ 
+-/// Run `f` with the GIL released (see the module doc for why this is sound with unsendable state).
+-pub(crate) fn nogil<T, F: FnOnce() -> T>(py: Python<'_>, f: F) -> T {
+-    struct Unsafe<X>(X);
+-    // SAFETY: Python::detach runs the closure on this thread; only the GIL is released meanwhile
+-    unsafe impl<X> Send for Unsafe<X> {}
+-    impl<X> Unsafe<X> {
+-        fn into_inner(self) -> X {
+-            self.0
+-        }
+-    }
+-    let w = Unsafe(f);
+-    // a method call on `w` captures the whole wrapper (a field access would capture the non-Send field)
+-    let r = py.detach(move || Unsafe(w.into_inner()()));
+-    r.into_inner()
+-}
+-
+ /// Where the session's keys come from. `generate`: a fresh secret (OS entropy, or `seed` for reproducible tests)
+ /// and every key generated on the device.
+ #[pyclass(name = "KeySource", module = "perseus._pc", frozen)]
+@@ -986,11 +971,6 @@ fn manifest(cfg: &pc_config::Config, chain: &Chain, nd: &Needs, pcmm: &Option<cr
+     })
+ }
+ 
+-/// A client error as a Python ValueError (wire format, spec, chain mismatch).
+-pub(crate) fn cerr(e: pc_client::Error) -> PyErr {
+-    PyValueError::new_err(e.to_string())
+-}
+-
+ /// What a bundle carries besides the key set's keys, kept until the routes and services that take it are built.
+ pub(crate) struct BundleParts {
+     /// SPRU: (atob seed, packed b), (conj o rot(1) seed, packed b), (key ciphertexts: rows, nf, words)
+@@ -1146,12 +1126,6 @@ fn import_bundle(path: &std::path::Path, req: &pc_client::KeySpec, chain: &Chain
+     Ok(parts)
+ }
+ 
+-/// The plan contract both sides check: FNV-1a 64 of the load-bearing Config's JSON.
+-pub(crate) fn contract_hash(cfg: &pc_config::Config) -> PyResult<String> {
+-    let j = cfg.load_bearing().to_json().map_err(crate::config_err)?;
+-    Ok(format!("{:016x}", pc_client::spec::fnv1a64(j.as_bytes())))
+-}
+-
+ fn shape_req(s: &KskShape) -> pc_client::KeyShape {
+     pc_client::KeyShape { q_top: s.q_top, ndig: s.ndig, nq: s.nq, kp: s.kp }
+ }

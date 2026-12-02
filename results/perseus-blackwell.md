@@ -144,3 +144,26 @@ On one RTX PRO 6000, a single session handled five requests and returned all 20 
 The test bracketed the five requests with two fresh sessions on the same GPU. Each fresh session sent an 8.3 GB bundle. Setup took 101.59 seconds for the development prompt and 95.75 seconds for the France prompt. The earlier fresh session populated the model's disk cache. The key-reuse session used that cache and took 96.56 seconds to set up its own connection. All fresh and reused requests matched the plaintext reference. [Per-request measurements](perseus-heat-key-reuse.json)
 
 Use public prompts with a trusted evaluator for this experiment. The client decrypts replies while the socket is open. The evaluator sees each request boundary and the number of positions.
+
+## Build the client without CUDA
+
+Set `radeon_repo` to the absolute path of this repository. Apply the [client build patch](perseus-cpu-client.patch) to a separate checkout on the Linux client machine. Build with Cargo's default features disabled. The extension includes the upstream plan configuration, CKKS client, and wire formats. The GPU evaluator continues to use the normal Perseus build.
+
+```bash
+git clone https://github.com/gladia-research-group/perseus.git perseus-client
+cd perseus-client
+git checkout --detach d1728ff6c2011533f72c81d063da4c141d2e262f
+git apply "$radeon_repo/results/perseus-cpu-client.patch"
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy
+PYO3_PYTHON="$VIRTUAL_ENV/bin/python" cargo build --locked --release -p pc-py --no-default-features
+cp target/release/lib_pc.so python/perseus/_pc.abi3.so
+export PYTHONPATH="$PWD/python${PYTHONPATH:+:$PYTHONPATH}"
+python "$radeon_repo/results/verify-perseus-cpu-client.py" \
+  --plan "$PWD/bootstrap_placements/gpt2_decode"
+```
+
+The verifier checks seeded CKKS round trips, a rotation key's algebraic relation, and public-key encryption. It exercises the normal client CLI over a Unix socket. The test process encrypts synthetic logits and the client decodes four expected token IDs across two requests. The client sends one evaluation-key bundle. The test passed with the default `n32` client configuration and with the stock GPT-2 plan's `n32sph` configuration. The Linux extension links to standard system libraries and has no CUDA dependency.
+
+Give the client its own copy of the HEAT `client.npz` archive and plan directory. Pass those paths to `client_greedy.py`. The client generates and retains the secret key in its process. Full HEAT inference across two physical machines remains unverified.
