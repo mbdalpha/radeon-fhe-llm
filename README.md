@@ -121,6 +121,14 @@ printf '%s\n' '[510]' | ckks/radeon-ckks -block-log-n 16 \
 
 A local two-process check exercised the launcher with a separately built evaluator and the first two trained blocks at ring degree 65,536. Both replies matched all 2,048 reference values. The test launcher starts the evaluator directly. The SSH example uses the same standard input and output contract. [Separate evaluator check](results/radeon-5700xt.md#separate-evaluator-process)
 
+### Privacy boundary
+
+Use the prototype with public prompts and a trusted launcher. The client keeps decrypted hidden states and token choices local. The evaluator can observe the prompt length, the number of replies, the model it runs, and the timing.
+
+The ciphertext reader checks the session's component count, modulus count, ring degree, and slot layout before accepting a frame. Evaluation key setup uses Lattigo's key reader and assumes a trusted client. The generation loop assumes an evaluator that follows the circuit.
+
+Private-prompt use still requires independent cryptographic and protocol review. The review needs to cover evaluation integrity and any client feedback an evaluator can observe after supplying a ciphertext. [Security of approximate homomorphic encryption](https://eprint.iacr.org/2020/1533)
+
 ## Experimental 65,536-degree profile
 
 The block circuit uses ring degree 32,768 by default. Pass `-block-log-n 16` to select the experimental 65,536-degree profile for `-block`, `-normalization`, `-model`, or `-generate` runs. The client passes the selected value to its evaluator subprocess.

@@ -62,15 +62,7 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
 }
 
 func readBlockCiphertext(r *bufio.Reader, params ckks.Parameters) (*rlwe.Ciphertext, error) {
-	ct := new(rlwe.Ciphertext)
-	if _, err := ct.ReadFrom(r); err != nil {
-		return nil, err
-	}
-	if ct.Degree() != 1 || ct.MetaData == nil || ct.N() != params.N() ||
-		ct.Level() > params.MaxLevel() || ct.LogSlots() != blockLogSlots || !ct.IsNTT || !ct.IsBatched {
-		return nil, fmt.Errorf("invalid block ciphertext dimensions or representation")
-	}
-	return ct, nil
+	return readBoundedCiphertext(r, params, blockLogSlots)
 }
 
 func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
