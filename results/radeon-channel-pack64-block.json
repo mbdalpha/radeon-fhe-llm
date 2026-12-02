@@ -1,0 +1,64 @@
+{
+  "base_revision": "f077b91f6fac8fa6ae3dde94b967a23433440209",
+  "baseline_residual_key_bytes": 3271618982,
+  "baseline_rotation_keys": 64,
+  "bootstrap_degree": 65536,
+  "bootstrap_key_bytes": 4745936469,
+  "bootstrap_log_qp": 1367.0003460852547,
+  "bytes_per_full_level_rotation_key": 50332592,
+  "calculated_full_level_additional_rotation_key_bytes": 1560310600,
+  "channel_hidden_width": 4096,
+  "channel_pair_rotation_uploads_per_step": 1,
+  "ckks_output_level": 1,
+  "errors": {
+    "channel_norm": {
+      "max_absolute": 0.0007493715724010697,
+      "relative_rms": 0.0003024360102620217
+    },
+    "output": {
+      "max_absolute": 2.324211750496727e-05,
+      "relative_rms": 0.0005557322250396723
+    },
+    "scan": {
+      "max_absolute": 9.196606161679388e-08,
+      "relative_rms": 1.5464677359185595e-06
+    },
+    "time_norm": {
+      "max_absolute": 1.3049097979389579e-06,
+      "relative_rms": 2.3633671108218532e-06
+    },
+    "time_residual": {
+      "max_absolute": 6.206788055085344e-05,
+      "relative_rms": 0.0003414431968933101
+    }
+  },
+  "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+  "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+  "other_baby_steps": 32,
+  "paired_baby_steps": 64,
+  "patch_sha256": "0ada6a0f75a3a2af4da192de6c040e34956b118a5a1948f43ebf51ced6b08f4e",
+  "projection_applications_per_step": 10,
+  "refresh_count_per_step": [
+    3,
+    3
+  ],
+  "refresh_seconds_per_step": [
+    45.695861438,
+    48.58316533
+  ],
+  "residual_degree": 65536,
+  "residual_key_bytes": 3986762942,
+  "residual_log_default_scale": 35,
+  "scoped_additional_rotation_key_bytes": 715143960,
+  "scoped_rotation_key_q_level": 6,
+  "scoped_rotation_keys": 31,
+  "setup_keys_seconds": 38.308131564,
+  "step_seconds": [
+    85.907625519,
+    89.722729228
+  ],
+  "steps": 2,
+  "values_checked_per_site": 2048,
+  "verified_values": 10240,
+  "weight_encoding_seconds": 10.676893931
+}

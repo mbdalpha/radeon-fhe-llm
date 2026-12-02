@@ -105,6 +105,20 @@ RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=12GiB \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonPairPacking$' .
 ```
 
+The [complete-block experiment](radeon-channel-pack64.patch) ran at ring degree 65,536 on the Radeon. It generated the 31 additional rotation keys at CKKS level 6, the level used by the paired projections. The client checked all 10,240 values at five sites over two consecutive encrypted positions, including the recurrent scan and block output. The largest absolute errors were 9.20 × 10⁻⁸ in the scan and 2.32 × 10⁻⁵ at the output. Each position used three CPU refreshes.
+
+The residual evaluation keys have a serialized size of 3.99 GB with the new packing. The original keys account for 3.27 GB and the 31 additional keys account for 715 MB. At the original key level, those 31 keys would add 1.56 GB, calculated from the full-level key size and Lattigo's per-entry overhead. Restricting them to level 6 cuts that increment by 54%. The run measured one block with a local client-side verifier. Full-model latency and key transmission time still need measurement. [Complete-block measurements](radeon-channel-pack64-block.json)
+
+Apply the patch in a separate checkout for the standalone `-block` experiment. The split client still uses the original key setup. Build with the OpenCL loader and use the same trained checkpoint fixture as the shared-rotation block check.
+
+```bash
+git apply results/radeon-channel-pack64.patch
+go -C ckks build -p 2 -o radeon-ckks .
+RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin -count 2 \
+  -block-log-n 16 -gpu 'RX 5700 XT' -report channel-pack64-block.json
+```
+
 ## Compact encoding of weight diagonals
 
 The evaluator encodes each 1,024-slot weight diagonal at degree 2,048 with the ciphertext's active modulus primes and scale. The OpenCL kernel uses these compact coefficients at the original ciphertext degree.

@@ -1,0 +1,64 @@
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -19,6 +19,7 @@
+ 	timeProjectionLevel    = 10
+ 	timeOutputLevel        = 2
+ 	channelProjectionLevel = 6
++	channelPairBaby        = 64
+ 	channelOutputLevel     = 2
+ )
+ 
+@@ -237,7 +238,7 @@
+ 	for i := range tiles {
+ 		first, last := i*f.width, (i+1)*f.width
+ 		kr, err := preparePairedProjection(params, f.wk[first*f.width:last*f.width], f.wr[first*f.width:last*f.width],
+-			f.width, blockBaby, channelProjectionLevel)
++			f.width, channelPairBaby, channelProjectionLevel)
+ 		if err != nil {
+ 			return b, err
+ 		}
+@@ -280,7 +281,11 @@
+ 		}
+ 	}
+ 	for _, level := range []int{timeProjectionLevel, timeOutputLevel, channelProjectionLevel} {
+-		gpu, err := openGPU(device, params.N(), level+1, blockBaby, 2*blockWidth)
++		baby := blockBaby
++		if level == channelProjectionLevel {
++			baby = channelPairBaby
++		}
++		gpu, err := openGPU(device, params.N(), level+1, baby, 2*blockWidth)
+ 		if err != nil {
+ 			closeAll()
+ 			return nil, nil, err
+@@ -350,6 +355,21 @@
+ 	secret, public := keygen.GenKeyPairNew()
+ 	galois := blockGaloisElements(params)
+ 	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(galois, secret)...)
++	baselineKeyBytes := keys.BinarySize()
++	fullRotationKeyBytes := keys.GaloisKeys[galois[0]].BinarySize()
++	pairLevel := channelProjectionLevel
++	scopedKeyCount := 0
++	for _, element := range projectionElements(params, blockWidth, channelPairBaby, 1) {
++		if _, exists := keys.GaloisKeys[element]; exists {
++			continue
++		}
++		key := keygen.GenGaloisKeyNew(element, secret, rlwe.EvaluationKeyParameters{LevelQ: &pairLevel})
++		if key.LevelQ() != pairLevel {
++			return fmt.Errorf("paired rotation key %d has level %d, want %d", element, key.LevelQ(), pairLevel)
++		}
++		keys.GaloisKeys[element] = key
++		scopedKeyCount++
++	}
+ 	eval := ckks.NewEvaluator(params, keys)
+ 	b.eval, b.timeMix.eval = eval, eval
+ 	encoder := ckks.NewEncoder(params)
+@@ -428,6 +448,9 @@
+ 	payload := map[string]any{"gpu": b.outputGPU.name, "steps": count, "values_checked_per_site": count * f.width,
+ 		"weight_encoding_seconds": encodingSeconds, "setup_keys_seconds": keySeconds,
+ 		"bootstrap_key_bytes": keyBytes, "residual_key_bytes": keys.BinarySize(),
++		"paired_baby_steps": channelPairBaby, "other_baby_steps": blockBaby,
++		"baseline_rotation_keys": len(galois), "scoped_rotation_keys": scopedKeyCount, "scoped_rotation_key_q_level": pairLevel,
++		"baseline_residual_key_bytes": baselineKeyBytes, "bytes_per_full_level_rotation_key": fullRotationKeyBytes,
+ 		"projection_applications_per_step": 2 + len(b.channelTiles)*2, "channel_hidden_width": f.hidden,
+ 		"channel_pair_rotation_uploads_per_step": 1,
+ 		"residual_degree":                        params.N(), "bootstrap_degree": boot.BootstrappingParameters.N(),
