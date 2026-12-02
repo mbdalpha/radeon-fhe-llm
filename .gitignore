@@ -10,6 +10,8 @@
 !/results/radeon-refresh.patch
 !/results/radeon-heartbeat.c
 !/results/screen-time-mix-depth.py
+!/results/verify-full-radeon.py
+!/results/tuned-radeon-full.json
 !/ckks/
 /ckks/*
 !/ckks/*.go

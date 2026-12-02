@@ -1,6 +1,6 @@
 # Radeon FHE language-model experiments
 
-This research project adapts the 405M-parameter FHE-SSM checkpoint to run on encrypted inputs with an AMD Radeon GPU. OpenCL evaluates packed CKKS matrix products on the RX 5700 XT. Lattigo handles key switching, nonlinear arithmetic, and ciphertext refresh on the host. The full model has 24 recurrent blocks. [Checkpoint and architecture](https://github.com/xelananv/fhe-ssm/blob/e9a0662938b5fdc73299bd0eae9b513c385ab3e9/docs/ARCHITECTURE.md)
+This research project adapts the 405M-parameter FHE-SSM checkpoint to run on encrypted inputs with an AMD Radeon GPU. OpenCL evaluates packed CKKS matrix products on the RX 5700 XT. An experimental backend also runs key-switch products during ciphertext refresh on the Radeon. Lattigo handles decomposition and nonlinear arithmetic on the host. The full model has 24 recurrent blocks. [Checkpoint and architecture](https://github.com/xelananv/fhe-ssm/blob/e9a0662938b5fdc73299bd0eae9b513c385ab3e9/docs/ARCHITECTURE.md)
 
 ## Status
 
@@ -11,7 +11,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Run a two-block encrypted prefix with a separate evaluator and a client-held secret key.
 - [x] Verify a full 24-block encrypted prediction with the vocabulary head on the client.
 - [x] Verify that the evaluator carries encrypted state across separate requests through two trained blocks.
-- [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
+- [x] Measure two full encrypted replies with Radeon key switching during refresh. [Radeon refresh results](results/radeon-5700xt.md#full-tuned-generation-with-radeon-key-switching)
 - [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests, including with the tuned checkpoint. [Tuned results](results/radeon-5700xt.md#full-tuned-encrypted-generation)
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
 

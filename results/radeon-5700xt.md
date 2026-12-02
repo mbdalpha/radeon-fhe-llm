@@ -231,7 +231,7 @@ All 24 blocks of the 3,200-step checkpoint passed a comparison against the nativ
 
 ### Full tuned encrypted generation
 
-The RX 5700 XT evaluator completed all 24 blocks for each of two encrypted replies. Starting from the encrypted embedding of token 510, the client selected IDs 806 and 369, both matching the native tuned checkpoint. The three IDs decode to `The first was`. The client encrypted its first token's embedding for the second request. The same evaluator carried the encrypted recurrent state between requests.
+With ciphertext refresh on the CPU, the RX 5700 XT evaluator completed all 24 blocks for each of two encrypted replies. Starting from the encrypted embedding of token 510, the client selected IDs 806 and 369, both matching the native tuned checkpoint. The three IDs decode to `The first was`. The client encrypted its first token's embedding for the second request. The same evaluator carried the encrypted recurrent state between requests.
 
 | Reply | Encrypted blocks | CPU refreshes | Wall time | Sampled Radeon compute | Greedy logit margin |
 |---|---:|---:|---:|---:|---:|
@@ -285,7 +285,7 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
 
 A two-request session on the RX 5700 XT sent 5,721,140,373 bytes over a local pipe for one starting token, including the seeded rotation and relinearization keys, the refresh encapsulation keys, and the encrypted embedding. The corresponding full-format request accounts for 11,262,952,997 bytes in the original full-model run. Seeded serialization reduced request size by 49.2%.
 
-The evaluator spent 31.124 seconds expanding the residual and refresh keys before evaluating the first encrypted embedding. Across the two replies and the first two trained blocks, all 2,048 hidden values matched the reference within the specified tolerance. Maximum absolute error was 1.43 × 10⁻⁵ for the first reply and 1.41 × 10⁻⁵ for the second. This check measured local-pipe traffic and key expansion. Full-model latency with seeded keys remains unmeasured.
+The evaluator spent 31.124 seconds expanding the residual and refresh keys before evaluating the first encrypted embedding. Across the two replies and the first two trained blocks, all 2,048 hidden values matched the reference within the specified tolerance. Maximum absolute error was 1.43 × 10⁻⁵ for the first reply and 1.41 × 10⁻⁵ for the second. A separate 24-block run also used this seeded format. [Full Radeon run](#full-tuned-generation-with-radeon-key-switching)
 
 Apply the [seeded-session patch](seeded-session.patch) to a fresh checkout with the scale-aligned profile applied. Test each key variant in its own checkout.
 
@@ -301,7 +301,7 @@ In the same shell, run the two-request check under [Smaller residual rotation ke
 
 The evaluator used two CPU workers for decomposition and the RX 5700 XT for 360 key-switch products across 10 refreshes. The two replies matched all 2,048 reference values across the first two trained blocks. Maximum absolute error was 1.40 × 10⁻⁵ on the first reply and 1.37 × 10⁻⁵ on the second. The Radeon was active at every one of 2,235 power-state samples.
 
-The session took 557.27 seconds including setup, and the 10 refreshes accounted for 197.60 seconds. In an earlier trial with CPU refreshes, the same two-request check took 619.25 seconds, with 210.50 seconds in refreshes. These are separate trials. The 24-block generation times above still come from the CPU-refresh path.
+The session took 557.27 seconds including setup, and the 10 refreshes accounted for 197.60 seconds. In an earlier trial with CPU refreshes, the same two-request check took 619.25 seconds, with 210.50 seconds in refreshes. These are separate trials.
 
 Apply the [Radeon refresh patch](radeon-refresh.patch) after the scale-aligned and seeded-session patches. Use `RADEON_GPU_REFRESH=1` on the evaluator to enable Radeon key switching. The two-request check inherits this setting when it starts the evaluator.
 
@@ -318,6 +318,19 @@ cc -std=c11 -O2 -Ickks -Ickks/include results/radeon-heartbeat.c ckks/opencl.c \
   -lOpenCL -o radeon-heartbeat
 RUSTICL_ENABLE=radeonsi ./radeon-heartbeat 'RX 5700 XT'
 ```
+
+### Full tuned generation with Radeon key switching
+
+The evaluator completed two encrypted replies through all 24 trained blocks on the RX 5700 XT. The client decrypted each reply and selected tokens 806 and 369, which match the native model. The same evaluator carried encrypted recurrent state between requests. All 5,112 recorded refresh key-switch products used the Radeon with two CPU decomposition workers.
+
+| Reply | Encrypted blocks | Refreshes | Wall time | Sampled Radeon compute | Greedy logit margin |
+|---|---:|---:|---:|---:|---:|
+| 806 | 24 | 71 | 49 min 00 s | 44.41 s | 1.31478 |
+| 369 | 24 | 71 | 47 min 54 s | 44.45 s | 0.00584 |
+
+These intervals come from one run. The first includes key generation, transfer over a local pipe, and key expansion. The second begins at the first reply. The seeded request sent 5,721,140,373 bytes. The device was active at all 5,814 power-state samples. Refresh accounted for approximately 55% of recorded block evaluation time across both replies.
+
+The earlier full run used CPU refresh and unseeded keys. The Radeon run also used the heartbeat. A matched comparison would be needed to isolate the effect of Radeon key switching. [Verified run measurements](tuned-radeon-full.json) · [Reproduction commands](#reproduce-full-tuned-generation-with-radeon-key-switching)
 
 ### Time-mix depth screen
 
@@ -377,3 +390,39 @@ printf '%s\n' '[510]' | env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15Gi
   -head "$reference/client-head.bin" -generate 2 | tee tuned-token.jsonl
 jq -se 'map(.token_id) == [806,369]' tuned-token.jsonl
 ```
+
+### Reproduce full tuned generation with Radeon key switching
+
+Use the scale-aligned profile, checkpoint, and model paths above. Apply the seeded-session and Radeon refresh patches in that order. Rebuild the evaluator with the same OpenCL environment.
+
+```bash
+git apply --check results/seeded-session.patch
+git apply results/seeded-session.patch
+git apply --check results/radeon-refresh.patch
+git apply results/radeon-refresh.patch
+go -C ckks build -p 2 -o radeon-ckks .
+```
+
+To keep the Radeon active for the full run, build the heartbeat with a three-hour limit. Start it in a separate terminal with the same OpenCL loader as the evaluator.
+
+```bash
+sed 's/tick <= 720/tick <= 5400/' results/radeon-heartbeat.c > radeon-heartbeat-long.c
+cc -std=c11 -O2 -Ickks -Ickks/include radeon-heartbeat-long.c ckks/opencl.c \
+  -lOpenCL -o radeon-heartbeat-long
+RUSTICL_ENABLE=radeonsi ./radeon-heartbeat-long 'RX 5700 XT'
+```
+
+After the heartbeat prints its first verified tick, run generation and keep the client replies and evaluator log separate. Stop the heartbeat after generation finishes.
+
+```bash
+set -euo pipefail
+printf '%s\n' '[510]' | env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_VARIANCE_BIAS_FITS="$reference/variance-fits.json" \
+  RADEON_SEEDED_SESSION=1 RADEON_GPU_REFRESH=1 \
+  ckks/radeon-ckks -block-log-n 16 -gpu 'RX 5700 XT' "${blocks[@]}" \
+  -head "$reference/client-head.bin" -generate 2 2> tuned-radeon-evaluator.log \
+  | tee tuned-radeon-tokens.jsonl
+python3 results/verify-full-radeon.py tuned-radeon-tokens.jsonl tuned-radeon-evaluator.log
+```
+
+The verifier checks both native token choices, all 48 ordered block evaluations, the refresh totals, the seeded request size, and the Radeon key-switch product count for this checkpoint and profile.
