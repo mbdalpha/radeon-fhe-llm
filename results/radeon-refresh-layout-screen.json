@@ -1,0 +1,363 @@
+{
+  "base_revision": "a0c87048d5562f180ac827551e5c579a783a4e6b",
+  "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+  "ring_degree": 8192,
+  "values_per_activation": 1024,
+  "reference_vectors": [
+    "position 0 time normalization",
+    "position 1 time-mix residual",
+    "position 2 block output"
+  ],
+  "absolute_error_limit": 2e-05,
+  "execution": "Lattigo CPU CKKS refresh",
+  "runs": [
+    {
+      "name": "original_precision_budget",
+      "results": [
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            48.99999999840446,
+            48.99999999853043
+          ],
+          "bootstrap_log_qp": 1366.9999346154423,
+          "bootstrap_key_bytes": 547694045,
+          "bootstrap_rotation_keys": 34,
+          "max_absolute_errors": [
+            1.0817455633471695e-06,
+            1.1845722990098256e-06,
+            1.269221087854544e-06
+          ],
+          "layout": "control",
+          "coefficients_to_slots_literal_scales": [
+            [
+              49
+            ],
+            [
+              49
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              30,
+              30
+            ]
+          ],
+          "passed_error_limit": true
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            2
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            48.99999999840446,
+            48.99999999853043
+          ],
+          "bootstrap_log_qp": 1366.9999346154423,
+          "bootstrap_key_bytes": 593313365,
+          "bootstrap_rotation_keys": 37,
+          "max_absolute_errors": [
+            1.5137318767473336,
+            1.9822173658280542,
+            1.4865708773014046
+          ],
+          "layout": "shared-49",
+          "coefficients_to_slots_literal_scales": [
+            [
+              49
+            ],
+            [
+              24,
+              25
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              30,
+              30
+            ]
+          ],
+          "passed_error_limit": false
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            2
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            38.0000012038833,
+            59.99999999999988
+          ],
+          "bootstrap_log_qp": 1366.9999358223904,
+          "bootstrap_key_bytes": 593313365,
+          "bootstrap_rotation_keys": 37,
+          "max_absolute_errors": [
+            0.03250371434108076,
+            0.03842298295290055,
+            0.033523099652369145
+          ],
+          "layout": "shared-60",
+          "coefficients_to_slots_literal_scales": [
+            [
+              60
+            ],
+            [
+              19,
+              19
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              30,
+              30
+            ]
+          ],
+          "passed_error_limit": false
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            33.000038523767394,
+            32.00002751729762,
+            32.99998624149028
+          ],
+          "bootstrap_log_qp": 1366.9999869010626,
+          "bootstrap_key_bytes": 613763093,
+          "bootstrap_rotation_keys": 37,
+          "max_absolute_errors": [
+            0.0053310974233923,
+            0.00558090816172937,
+            0.006131522712859985
+          ],
+          "layout": "three-primes",
+          "coefficients_to_slots_literal_scales": [
+            [
+              33
+            ],
+            [
+              32
+            ],
+            [
+              33
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              30,
+              30
+            ]
+          ],
+          "passed_error_limit": false
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            33.000038523767394,
+            32.00002751729762,
+            32.99998624149028
+          ],
+          "bootstrap_log_qp": 1366.9999869010626,
+          "bootstrap_key_bytes": 409262797,
+          "bootstrap_rotation_keys": 24,
+          "max_absolute_errors": [
+            0.00495402019956423,
+            0.005735505640606252,
+            0.005543983718766576
+          ],
+          "layout": "three-primes-decode-three",
+          "coefficients_to_slots_literal_scales": [
+            [
+              33
+            ],
+            [
+              32
+            ],
+            [
+              33
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              20,
+              20,
+              20
+            ]
+          ],
+          "passed_error_limit": false
+        }
+      ]
+    },
+    {
+      "name": "higher_precision_factors",
+      "results": [
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            48.99999999840446,
+            48.99999999853043
+          ],
+          "bootstrap_log_qp": 1366.9999346154423,
+          "bootstrap_key_bytes": 547694045,
+          "bootstrap_rotation_keys": 34,
+          "max_absolute_errors": [
+            9.669068930240332e-07,
+            1.2559617965420683e-06,
+            1.0728624964466242e-06
+          ],
+          "layout": "control",
+          "coefficients_to_slots_literal_scales": [
+            [
+              49
+            ],
+            [
+              49
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              30,
+              30
+            ]
+          ],
+          "passed_error_limit": true
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            44.00000001881068,
+            44.000000010749,
+            43.99999999865647
+          ],
+          "bootstrap_log_qp": 1400.9999346467234,
+          "bootstrap_key_bytes": 613763093,
+          "bootstrap_rotation_keys": 37,
+          "max_absolute_errors": [
+            2.434928769515232e-06,
+            3.3901513697212615e-06,
+            2.8200354187189053e-06
+          ],
+          "layout": "precision44-standard-decode",
+          "coefficients_to_slots_literal_scales": [
+            [
+              44
+            ],
+            [
+              44
+            ],
+            [
+              44
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              30,
+              30
+            ]
+          ],
+          "passed_error_limit": true
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            44.00000001881068,
+            44.000000010749,
+            43.99999999865647
+          ],
+          "bootstrap_log_qp": 1400.9999346467234,
+          "bootstrap_key_bytes": 409262797,
+          "bootstrap_rotation_keys": 24,
+          "max_absolute_errors": [
+            4.541902584911245e-05,
+            4.893549287558752e-06,
+            3.0032419597049963e-06
+          ],
+          "layout": "precision44-shared-decode",
+          "coefficients_to_slots_literal_scales": [
+            [
+              44
+            ],
+            [
+              44
+            ],
+            [
+              44
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              20,
+              20,
+              20
+            ]
+          ],
+          "passed_error_limit": false
+        },
+        {
+          "coefficient_transform_factors_per_level": [
+            1,
+            1,
+            1
+          ],
+          "coefficient_transform_log_q_in_evaluation_order": [
+            44.00000001881068,
+            44.000000010749,
+            43.99999999865647
+          ],
+          "bootstrap_log_qp": 1422.0002868348633,
+          "bootstrap_key_bytes": 528554125,
+          "bootstrap_rotation_keys": 24,
+          "max_absolute_errors": [
+            2.3894115052935927e-06,
+            2.4905188335333853e-06,
+            2.611993446390709e-06
+          ],
+          "layout": "precision44-two-prime-decode",
+          "coefficients_to_slots_literal_scales": [
+            [
+              44
+            ],
+            [
+              44
+            ],
+            [
+              44
+            ]
+          ],
+          "slots_to_coefficients_literal_scales": [
+            [
+              13,
+              14
+            ],
+            [
+              54
+            ]
+          ],
+          "passed_error_limit": true
+        }
+      ]
+    }
+  ]
+}

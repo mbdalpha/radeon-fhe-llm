@@ -202,6 +202,12 @@ The CPU, streamed, and resident paths evaluated the same encrypted activation wi
 
 Runtime power was uncontrolled. Transfer, kernel, and readback time for the resident path ranged from 0.376 to 8.33 seconds per refresh. The spread exceeded the median difference between the Radeon paths. The benchmark establishes the reduction in uploads. The effect on refresh latency with the Radeon awake remains open.
 
+### Precision for a smaller refresh transform
+
+The original split transform put two factors on one 49-bit prime. Modular reduction amplified the resulting error. Within each CPU comparison, the candidates refreshed the same three encrypted checkpoint activations. Three separate primes distributed the original coefficient-transform modulus budget more evenly and still exceeded the 2 × 10⁻⁵ absolute error limit.
+
+The candidate uses three 44-bit coefficient-transform primes and two primes for the inverse transform. It restored the output level and scale for all three activations. Its largest absolute error was 2.61 × 10⁻⁶ at ring degree 8,192. The candidate required 24 rotation keys in this diagnostic. This ring was used to test numerical behavior with public fixtures. [Screen results](radeon-refresh-layout-screen.json)
+
 ### Saving a refresh in channel normalization
 
 A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.
