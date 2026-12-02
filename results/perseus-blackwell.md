@@ -228,13 +228,32 @@ python "$radeon_repo/transformer/bulk_bundle.py" send "$radeon_repo/transformer/
 
 The client reproduced the 7,603,282-byte input frame at level 22 on the `n32sph` chain. Fresh encryption at level 50 used five primes and produced a 1,311,052-byte frame. The client checked all 32,768 slots at each of 14 public HEAT input positions under two independently generated keys. The five-prime frame used the existing seeded wire format without coefficient rounding. [Round-trip measurements](perseus-heat-ingress.json)
 
-The CPU circuit compiler places one dense bootstrap at the ingress and reports a degree-1 output at level 24 for the level-50 frame. The verified decoder starts at level 22. Three-prime level-52 inputs land at level 30. Two-prime level-54 inputs exceed this plan's bootstrap input limit even though their local round trip succeeds. These results cover encryption, local decryption, and circuit compilation. They establish the wire sizes and the compiled metadata. GPU refresh accuracy, decoder parity, and request time for the compact frames remain unmeasured.
+The isolated dense bootstrap gives a degree-1 output at level 24 for the level-50 frame. The original decoder starts at level 22. Three-prime level-52 inputs land at level 30. Two-prime level-54 inputs exceed this plan's bootstrap input limit even though their local round trip succeeds.
 
 Run the check with the CPU-only client build active. Set `plan` to the HEAT plan directory and `embeddings` to the verified HEAT `client.npz` archive. The script checks the plan contract and embedding digest and prints the frame sizes and slot errors as JSON.
 
 ```bash
 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 RAYON_NUM_THREADS=2 \
   python "$radeon_repo/results/verify-heat-ingress.py" --plan "$plan" --embeddings "$embeddings"
+```
+
+### Run the compact input through the decoder
+
+The compact evaluator adds one dense bootstrap at the start of block 0. The output lands at level 24. The revised placement updates the affected level pins and preserves the six original refresh routes. The strict compiler accepted all 12 blocks and the vocabulary head. Block 1 still starts at level 42.
+
+On one RTX PRO 6000, the control and compact evaluators each completed six requests over a Unix socket. Both evaluators ran as a separate user from the client and reported that they held no secret key. Each profile matched all 24 reference tokens on the two repeated public prompts. The compact profile reduced upload per position by 82.8%. Each session still sent about 8.3 GB of evaluation keys. [GPU measurements](perseus-heat-compact-gpu.json)
+
+The median warm position took 1.28 s for the control and 1.22 s for the compact profile, over 36 positions per profile. The ranges were 1.24 to 2.89 s and 1.20 to 3.08 s. The control group ran first, followed by the compact group. The result establishes token parity and the byte reduction on GPU. It does not isolate a compute speedup or measure latency over a remote link.
+
+Use the archived capped HEAT placement from the diagnostic. Its original `block_0_placement.json` has SHA-256 `a466791e725bb38e3b8788ec78860417a56dfb82bcfc17fe48475b801a93f0c4`. Copy the plan and apply the [compact placement patch](heat-compact-block0.patch). Start the [experimental evaluator](../transformer/serve_compact_probe.py) with the patched plan. Use `client_greedy.py` with that plan and `--session-positions 8`, as in the key reuse example. The client reads the level from the evaluator and uses the existing seeded wire format.
+
+```bash
+compact="$run/compact-plan"
+cp -a "$plan" "$compact"
+patch --directory "$compact" -p1 < "$radeon_repo/results/heat-compact-block0.patch"
+CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_compact_probe.py" \
+  --socket "$run/compact.sock" --plan "$compact" --weights "$model/weights.bin.zip" \
+  --work-dir "$run/compact-server"
 ```
 
 Read the one-time transfer code from `sender-private.log` in the client's `HEAT_BULK_WORK` directory. Deliver the code privately to the evaluator operator. On the GPU host, run the receiver as the evaluator's OS user.

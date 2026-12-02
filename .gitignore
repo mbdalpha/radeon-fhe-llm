@@ -27,6 +27,8 @@
 !/results/perseus-heat-cross-host.json
 !/results/perseus-heat-ingress.json
 !/results/verify-heat-ingress.py
+!/results/perseus-heat-compact-gpu.json
+!/results/heat-compact-block0.patch
 !/ckks/
 /ckks/*
 !/ckks/*.go
@@ -58,5 +60,6 @@
 /transformer/*
 !/transformer/client_greedy.py
 !/transformer/serve_greedy.py
+!/transformer/serve_compact_probe.py
 !/transformer/forward_once.py
 !/transformer/bulk_bundle.py
