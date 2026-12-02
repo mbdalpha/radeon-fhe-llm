@@ -37,10 +37,21 @@ def seconds(value):
     return sum(float(amount) * units[unit] for amount, unit in pairs)
 
 
-def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False):
+def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False, parallel_plan=None):
+    parallel = []
+    expected_ids = TOKEN_IDS
+    if parallel_plan is not None:
+        require(exact_time and packed_channel, "parallel blocks require the exact-time and packed channel profiles")
+        parallel = parallel_plan["parallel_blocks"]
+        require(type(parallel) is list and parallel and all(type(i) is int and 0 <= i < LAYERS for i in parallel),
+                "the generation oracle must identify the parallel model blocks")
+        require(parallel == sorted(set(parallel)), "parallel blocks must be unique and in checkpoint order")
+        expected_ids = parallel_plan["generated_token_ids"]
+        require(type(expected_ids) is list and len(expected_ids) == 2 and all(type(i) is int for i in expected_ids),
+                "the generation oracle must contain two integer token IDs")
     replies = [json.loads(line) for line in token_log.splitlines()]
     ids = [row["token_id"] for row in replies]
-    require(ids == TOKEN_IDS, "client tokens do not match the tuned native model")
+    require(ids == expected_ids, "client tokens do not match the plaintext reference model")
     require(all(type(token) is int for token in ids), "a token ID is not an integer")
     margins = [row["logit_margin"] for row in replies]
     require(all(type(margin) in (float, int) and math.isfinite(margin) and margin > 0
@@ -54,15 +65,21 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     if compact or exact_time:
         streaming_blocks = set() if exact_time else COMPACT_STREAMING_BLOCKS
         pattern = re.compile(r"Block (\d+) time mix uses (compact|streaming)")
-        modes, phases = [], []
+        normalized = re.compile(r"Block (\d+) shares input normalization across both branches")
+        modes, shared, phases = [], [], []
         for line in evaluator_log.splitlines():
             if match := pattern.fullmatch(line):
                 modes.append((int(match[1]), match[2]))
+            elif match := normalized.fullmatch(line):
+                shared.append(int(match[1]))
             else:
                 phases.append(line)
         expected = [(i, "streaming" if i in streaming_blocks else "compact") for i in range(LAYERS)]
         require(modes == expected * len(ids), "compact branch selection or order differs")
+        require(shared == parallel * len(ids), "shared normalization block selection or order differs")
         counts = [1] + [3 if i in streaming_blocks else 2 for i in range(1, LAYERS)]
+        for i in parallel:
+            counts[i] -= 1
         require([int(count) for _, count in block_records] == counts * len(ids), "compact block refresh counts differ")
         evaluator_log = "\n".join(phases)
         startup_bytes = 4_626_932_477
@@ -84,7 +101,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         refreshes = sum(int(count) for _, count in block_records[start:stop])
         require(refreshes == refreshes_per_reply, f"unexpected refresh total for reply {i + 1}")
         times = [[seconds(value) for value in row[1:]] for row in phase_records[start:stop]]
-        require(all(0 <= prep and 0 < refresh <= evaluation for prep, refresh, evaluation in times),
+        require(all(0 <= prep and 0 <= refresh <= evaluation and (refresh > 0) == (int(count) > 0)
+                    for (prep, refresh, evaluation), (_, count) in zip(times, block_records[start:stop], strict=True)),
                 f"invalid phase timing for reply {i + 1}")
         preparation, refresh, evaluation = (round(sum(column), 3) for column in zip(*times, strict=True))
         frames.append({"token_id": token, "blocks": LAYERS, "refreshes": refreshes,
@@ -101,6 +119,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
               "radeon_key_switch_products": int(expected_products)}
     if packed_channel:
         result["packed_channel_opencl_groups"] = expected_groups
+    if parallel_plan is not None:
+        result["parallel_blocks"] = parallel
     return result
 
 
@@ -112,10 +132,12 @@ def main():
     circuit.add_argument("--compact", action="store_true", help="verify the combined compact time-mix run")
     circuit.add_argument("--exact-time", action="store_true", help="verify compact time mixing in all 24 blocks")
     parser.add_argument("--packed-channel", action="store_true", help="verify the packed channel groups and extra rotation key")
+    parser.add_argument("--parallel-plan", type=Path, help="verify shared normalization and tokens from the adapted-model oracle")
     args = parser.parse_args()
     try:
         result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(),
-                        args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel)
+                        args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel,
+                        parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))

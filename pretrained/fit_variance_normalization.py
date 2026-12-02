@@ -76,12 +76,16 @@ def run():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixtures", type=Path, default=Path("pretrained/work/full"),
                         help="directory with metadata from export_block.py --layers 24")
-    root = parser.parse_args().fixtures
-    names = ["pbd430a-block.json", *(f"pbd430a-block-{index:02d}.json" for index in range(1, BLOCKS))]
+    parser.add_argument("--first-block", type=int, default=0, help="first zero-based block to include")
+    parser.add_argument("--last-block", type=int, default=BLOCKS - 1, help="last zero-based block to include")
+    args = parser.parse_args()
+    if not 0 <= args.first_block <= args.last_block < BLOCKS:
+        parser.error(f"choose consecutive block indices between 0 and {BLOCKS - 1}")
     rows = []
     source = None
-    for index, name in enumerate(names):
-        path = root / name
+    for index in range(args.first_block, args.last_block + 1):
+        name = f"pbd430a-block-{index:02d}.json" if index else "pbd430a-block.json"
+        path = args.fixtures / name
         data = json.loads(path.read_text())
         if data["block_index"] != index:
             raise ValueError(f"{path.name}: expected block {index}")
@@ -93,7 +97,7 @@ def run():
         for site, norm in zip(("time", "channel"), data["norms"], strict=True):
             if norm["site"] != f"{site}_mix":
                 raise ValueError(f"{path.name}: expected {site} normalization metadata")
-            rows.append({"block": index, "site": site, **inspect_norm(norm)})
+            rows.append({"block": index - args.first_block, "site": site, **inspect_norm(norm)})
     print(json.dumps(rows, indent=2, allow_nan=False))
 
 

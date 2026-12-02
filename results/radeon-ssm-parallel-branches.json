@@ -1,0 +1,1075 @@
+{
+  "initial_quality_screen": {
+    "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+    "tokenizer_sha256": "c24618a1b3e6a38167beff1c72cffd126c3a66254347304b50547d12c5f25624",
+    "dataset": "Salesforce/wikitext wikitext-2-raw-v1 b08601e04326c79dfdd32d625aee71d232d685c3",
+    "splits": {
+      "train": {
+        "sha256": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+        "windows": 12,
+        "starts": [
+          0,
+          219968,
+          439936,
+          659904,
+          879872,
+          1099840,
+          1319808,
+          1539776,
+          1759744,
+          1979712,
+          2199680,
+          2419648
+        ]
+      },
+      "validation": {
+        "sha256": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+        "windows": 12,
+        "starts": [
+          0,
+          22825,
+          45650,
+          68475,
+          91300,
+          114125,
+          136950,
+          159775,
+          182600,
+          205425,
+          228250,
+          251075
+        ]
+      },
+      "test": {
+        "sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+        "windows": 20,
+        "starts": [
+          0,
+          15108,
+          30216,
+          45324,
+          60432,
+          75540,
+          90648,
+          105756,
+          120864,
+          135972,
+          151081,
+          166189,
+          181297,
+          196405,
+          211513,
+          226621,
+          241729,
+          256837,
+          271945,
+          287054
+        ]
+      }
+    },
+    "context_tokens": 96,
+    "unscored_context_tokens": 16,
+    "calibration_fit_windows": 8,
+    "calibration_ranking_windows": 4,
+    "train_ranking_relative_rms": [
+      {
+        "direct": 1.6779705741321869,
+        "diagonal": 0.8311318142938284,
+        "ridge": 0.5209210190485853
+      },
+      {
+        "direct": 0.26716536721981216,
+        "diagonal": 0.25881358865394005,
+        "ridge": 0.24326036227820197
+      },
+      {
+        "direct": 0.17735537150633704,
+        "diagonal": 0.17732278680943267,
+        "ridge": 0.17492189045423326
+      },
+      {
+        "direct": 0.14358963038775246,
+        "diagonal": 0.13963542787043298,
+        "ridge": 0.13213084510984155
+      },
+      {
+        "direct": 0.129773147966584,
+        "diagonal": 0.12726499798026567,
+        "ridge": 0.12498361137177073
+      },
+      {
+        "direct": 0.1173715582610988,
+        "diagonal": 0.11630194931416026,
+        "ridge": 0.11537968470573201
+      },
+      {
+        "direct": 0.11688560718181851,
+        "diagonal": 0.11593137748522563,
+        "ridge": 0.12232669077217222
+      },
+      {
+        "direct": 0.10730081782457301,
+        "diagonal": 0.10559669544910619,
+        "ridge": 0.11193271639850341
+      },
+      {
+        "direct": 0.10394707720013861,
+        "diagonal": 0.10341871203394397,
+        "ridge": 0.10742523932616302
+      },
+      {
+        "direct": 0.11203983546653157,
+        "diagonal": 0.11148273513823986,
+        "ridge": 0.11457744211832858
+      },
+      {
+        "direct": 0.1143215067016335,
+        "diagonal": 0.11264843644200612,
+        "ridge": 0.11876153004123668
+      },
+      {
+        "direct": 0.14690274178182564,
+        "diagonal": 0.1392858374067558,
+        "ridge": 0.12490352203728326
+      },
+      {
+        "direct": 0.16721664836858238,
+        "diagonal": 0.15938298632861947,
+        "ridge": 0.11751186277459155
+      },
+      {
+        "direct": 0.14798753183656224,
+        "diagonal": 0.14338334101688,
+        "ridge": 0.11512591451122367
+      },
+      {
+        "direct": 0.07453972501432336,
+        "diagonal": 0.07419065199584599,
+        "ridge": 0.07029236072182628
+      },
+      {
+        "direct": 0.13482836994935382,
+        "diagonal": 0.13492093478758213,
+        "ridge": 0.11187500992557145
+      },
+      {
+        "direct": 0.0666558950618498,
+        "diagonal": 0.06528324372332414,
+        "ridge": 0.0559308092063782
+      },
+      {
+        "direct": 0.06067481835229359,
+        "diagonal": 0.06210087402933474,
+        "ridge": 0.05628026198677865
+      },
+      {
+        "direct": 0.05853461111089408,
+        "diagonal": 0.05774157784872266,
+        "ridge": 0.05853839573619979
+      },
+      {
+        "direct": 0.06069601732243084,
+        "diagonal": 0.060265994271646556,
+        "ridge": 0.05403616848526622
+      },
+      {
+        "direct": 0.046503008930043443,
+        "diagonal": 0.04668509036881406,
+        "ridge": 0.04557911925088533
+      },
+      {
+        "direct": 0.040163491005016684,
+        "diagonal": 0.039181938416890556,
+        "ridge": 0.03588983121965992
+      },
+      {
+        "direct": 0.044826852321035726,
+        "diagonal": 0.04255587736818228,
+        "ridge": 0.03764315614866427
+      },
+      {
+        "direct": 0.025301313159210838,
+        "diagonal": 0.023874796663739584,
+        "ridge": 0.021081463834405036
+      }
+    ],
+    "gate": {
+      "max_perplexity_ratio": 1.05,
+      "min_teacher_top1_agreement": 0.9
+    },
+    "validation_baseline": {
+      "scored_tokens": 960,
+      "nll": 3.1777307845652105,
+      "perplexity": 23.99224815338245,
+      "gold_top1_count": 394
+    },
+    "validation_trials": [
+      {
+        "method": "direct",
+        "parallel_blocks": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 6.739715298265219,
+          "perplexity": 845.3200375079209,
+          "gold_top1_count": 153,
+          "teacher_top1_matches": 225,
+          "teacher_top1_agreement": 0.234375
+        },
+        "meets_validation_gate": false
+      },
+      {
+        "method": "direct",
+        "parallel_blocks": [
+          17,
+          18,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.1851895175874234,
+          "perplexity": 24.17186896607299,
+          "gold_top1_count": 389,
+          "teacher_top1_matches": 898,
+          "teacher_top1_agreement": 0.9354166666666667
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "diagonal",
+        "parallel_blocks": [
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.183839436993003,
+          "perplexity": 24.139257014186246,
+          "gold_top1_count": 392,
+          "teacher_top1_matches": 892,
+          "teacher_top1_agreement": 0.9291666666666667
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "diagonal",
+        "parallel_blocks": [
+          7,
+          8,
+          9,
+          14,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.2125055853898328,
+          "perplexity": 24.841250187041584,
+          "gold_top1_count": 385,
+          "teacher_top1_matches": 866,
+          "teacher_top1_agreement": 0.9020833333333333
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.1801809274901944,
+          "perplexity": 24.051104664438046,
+          "gold_top1_count": 398,
+          "teacher_top1_matches": 927,
+          "teacher_top1_agreement": 0.965625
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          16,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.1902494322508574,
+          "perplexity": 24.29448651585414,
+          "gold_top1_count": 392,
+          "teacher_top1_matches": 917,
+          "teacher_top1_agreement": 0.9552083333333333
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          7,
+          8,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.2040351618081333,
+          "perplexity": 24.631722920770336,
+          "gold_top1_count": 386,
+          "teacher_top1_matches": 881,
+          "teacher_top1_agreement": 0.9177083333333333
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.8765645997598766,
+          "perplexity": 48.25814393500271,
+          "gold_top1_count": 332,
+          "teacher_top1_matches": 630,
+          "teacher_top1_agreement": 0.65625
+        },
+        "meets_validation_gate": false
+      }
+    ],
+    "test_baseline": {
+      "scored_tokens": 1600,
+      "nll": 3.288490359224379,
+      "perplexity": 26.802371146650973,
+      "gold_top1_count": 639
+    },
+    "test_trial": {
+      "method": "ridge",
+      "parallel_blocks": [
+        7,
+        8,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "validation": {
+        "scored_tokens": 960,
+        "nll": 3.2040351618081333,
+        "perplexity": 24.631722920770336,
+        "gold_top1_count": 386,
+        "teacher_top1_matches": 881,
+        "teacher_top1_agreement": 0.9177083333333333
+      },
+      "meets_validation_gate": true,
+      "test": {
+        "scored_tokens": 1600,
+        "nll": 3.331868292838335,
+        "perplexity": 27.990587496979686,
+        "gold_top1_count": 626,
+        "teacher_top1_matches": 1434,
+        "teacher_top1_agreement": 0.89625
+      }
+    },
+    "promote_to_encrypted": false
+  },
+  "extended_quality_screen": {
+    "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+    "tokenizer_sha256": "c24618a1b3e6a38167beff1c72cffd126c3a66254347304b50547d12c5f25624",
+    "dataset": "Salesforce/wikitext wikitext-2-raw-v1 b08601e04326c79dfdd32d625aee71d232d685c3",
+    "splits": {
+      "train": {
+        "sha256": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+        "windows": 80,
+        "starts": [
+          0,
+          30628,
+          61256,
+          91885,
+          122513,
+          153142,
+          183770,
+          214399,
+          245027,
+          275656,
+          306284,
+          336913,
+          367541,
+          398169,
+          428798,
+          459426,
+          490055,
+          520683,
+          551312,
+          581940,
+          612569,
+          643197,
+          673826,
+          704454,
+          735082,
+          765711,
+          796339,
+          826968,
+          857596,
+          888225,
+          918853,
+          949482,
+          980110,
+          1010739,
+          1041367,
+          1071995,
+          1102624,
+          1133252,
+          1163881,
+          1194509,
+          1225138,
+          1255766,
+          1286395,
+          1317023,
+          1347652,
+          1378280,
+          1408908,
+          1439537,
+          1470165,
+          1500794,
+          1531422,
+          1562051,
+          1592679,
+          1623308,
+          1653936,
+          1684565,
+          1715193,
+          1745821,
+          1776450,
+          1807078,
+          1837707,
+          1868335,
+          1898964,
+          1929592,
+          1960221,
+          1990849,
+          2021478,
+          2052106,
+          2082734,
+          2113363,
+          2143991,
+          2174620,
+          2205248,
+          2235877,
+          2266505,
+          2297134,
+          2327762,
+          2358391,
+          2389019,
+          2419648
+        ]
+      },
+      "validation": {
+        "sha256": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+        "windows": 12,
+        "starts": [
+          0,
+          22825,
+          45650,
+          68475,
+          91300,
+          114125,
+          136950,
+          159775,
+          182600,
+          205425,
+          228250,
+          251075
+        ]
+      },
+      "test": {
+        "sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+        "windows": 32,
+        "starts": [
+          5036,
+          10072,
+          20144,
+          25180,
+          35252,
+          40288,
+          55396,
+          65468,
+          70504,
+          80576,
+          85612,
+          100720,
+          110792,
+          115828,
+          125900,
+          130936,
+          146045,
+          156117,
+          161153,
+          171225,
+          176261,
+          191369,
+          201441,
+          206477,
+          216549,
+          221585,
+          236693,
+          246765,
+          251801,
+          261873,
+          266909,
+          282017
+        ]
+      }
+    },
+    "context_tokens": 96,
+    "unscored_context_tokens": 16,
+    "calibration_fit_windows": 64,
+    "calibration_ranking_windows": 16,
+    "train_ranking_relative_rms": [
+      {
+        "direct": 1.6955333873322898,
+        "diagonal": 0.842052467262451,
+        "ridge": 0.4261109110952454
+      },
+      {
+        "direct": 0.2818606826734794,
+        "diagonal": 0.2754778588094731,
+        "ridge": 0.22767139413351725
+      },
+      {
+        "direct": 0.1929509554275019,
+        "diagonal": 0.19589582255780935,
+        "ridge": 0.16486330234090818
+      },
+      {
+        "direct": 0.1385175176939266,
+        "diagonal": 0.13689297198927555,
+        "ridge": 0.10307463357353872
+      },
+      {
+        "direct": 0.12162876701381936,
+        "diagonal": 0.11991190337635377,
+        "ridge": 0.09286944114874839
+      },
+      {
+        "direct": 0.10624565808104687,
+        "diagonal": 0.10464987830518042,
+        "ridge": 0.08459772283053266
+      },
+      {
+        "direct": 0.11609537655467268,
+        "diagonal": 0.11488022338154993,
+        "ridge": 0.09350537671856603
+      },
+      {
+        "direct": 0.11001860968755883,
+        "diagonal": 0.10818832567271301,
+        "ridge": 0.08918779589913536
+      },
+      {
+        "direct": 0.1036436412487943,
+        "diagonal": 0.10277321014402531,
+        "ridge": 0.08441944863266755
+      },
+      {
+        "direct": 0.10677420949099782,
+        "diagonal": 0.1058579761041766,
+        "ridge": 0.08873142852944191
+      },
+      {
+        "direct": 0.11278902693766081,
+        "diagonal": 0.11120237494075368,
+        "ridge": 0.09126927334955406
+      },
+      {
+        "direct": 0.13458879531324192,
+        "diagonal": 0.12911117985350207,
+        "ridge": 0.09725996133749319
+      },
+      {
+        "direct": 0.15736978368647864,
+        "diagonal": 0.15196157671613264,
+        "ridge": 0.09780142523263467
+      },
+      {
+        "direct": 0.15321516628926715,
+        "diagonal": 0.13909982925549513,
+        "ridge": 0.09271422757297942
+      },
+      {
+        "direct": 0.06993314652170497,
+        "diagonal": 0.07019688557525401,
+        "ridge": 0.05553058170473206
+      },
+      {
+        "direct": 0.14666542519251302,
+        "diagonal": 0.14287501781353606,
+        "ridge": 0.08743630206363709
+      },
+      {
+        "direct": 0.07014980611127877,
+        "diagonal": 0.06747218553986846,
+        "ridge": 0.04536784520321258
+      },
+      {
+        "direct": 0.059293221523886885,
+        "diagonal": 0.06007743229869685,
+        "ridge": 0.04393730991917082
+      },
+      {
+        "direct": 0.06449218291774583,
+        "diagonal": 0.06367376919925492,
+        "ridge": 0.04851572086952916
+      },
+      {
+        "direct": 0.0557100597473754,
+        "diagonal": 0.055303612023533566,
+        "ridge": 0.04033720930192665
+      },
+      {
+        "direct": 0.04451527354892458,
+        "diagonal": 0.044390378538685896,
+        "ridge": 0.03240124277641591
+      },
+      {
+        "direct": 0.0422344034295225,
+        "diagonal": 0.04159063623638179,
+        "ridge": 0.03077970444393564
+      },
+      {
+        "direct": 0.046263194581468915,
+        "diagonal": 0.044039582808607265,
+        "ridge": 0.029490392612773756
+      },
+      {
+        "direct": 0.026327121608199482,
+        "diagonal": 0.024113853100078037,
+        "ridge": 0.014756020758690577
+      }
+    ],
+    "gate": {
+      "max_perplexity_ratio": 1.05,
+      "min_teacher_top1_agreement": 0.9
+    },
+    "validation_baseline": {
+      "scored_tokens": 960,
+      "nll": 3.1777307845652105,
+      "perplexity": 23.99224815338245,
+      "gold_top1_count": 394
+    },
+    "validation_trials": [
+      {
+        "method": "diagonal",
+        "parallel_blocks": [
+          8,
+          14,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.191241596887509,
+          "perplexity": 24.318602607829288,
+          "gold_top1_count": 388,
+          "teacher_top1_matches": 872,
+          "teacher_top1_agreement": 0.9083333333333333
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          17,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.188550328587492,
+          "perplexity": 24.25324271348573,
+          "gold_top1_count": 391,
+          "teacher_top1_matches": 910,
+          "teacher_top1_agreement": 0.9479166666666666
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.18786027704676,
+          "perplexity": 24.236512499002547,
+          "gold_top1_count": 391,
+          "teacher_top1_matches": 898,
+          "teacher_top1_agreement": 0.9354166666666667
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          8,
+          14,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.1877682791401942,
+          "perplexity": 24.234282893151292,
+          "gold_top1_count": 387,
+          "teacher_top1_matches": 889,
+          "teacher_top1_agreement": 0.9260416666666667
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          5,
+          8,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.2008814604332048,
+          "perplexity": 24.554164185155987,
+          "gold_top1_count": 387,
+          "teacher_top1_matches": 883,
+          "teacher_top1_agreement": 0.9197916666666667
+        },
+        "meets_validation_gate": true
+      },
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          5,
+          7,
+          8,
+          9,
+          10,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.220310705900192,
+          "perplexity": 25.035897774158286,
+          "gold_top1_count": 387,
+          "teacher_top1_matches": 869,
+          "teacher_top1_agreement": 0.9052083333333333
+        },
+        "meets_validation_gate": true
+      }
+    ],
+    "test_baseline": {
+      "scored_tokens": 2560,
+      "nll": 3.4964864510577174,
+      "perplexity": 32.99930336386399,
+      "gold_top1_count": 984
+    },
+    "test_trial": {
+      "method": "ridge",
+      "parallel_blocks": [
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "validation": {
+        "scored_tokens": 960,
+        "nll": 3.18786027704676,
+        "perplexity": 24.236512499002547,
+        "gold_top1_count": 391,
+        "teacher_top1_matches": 898,
+        "teacher_top1_agreement": 0.9354166666666667
+      },
+      "meets_validation_gate": true,
+      "test": {
+        "scored_tokens": 2560,
+        "nll": 3.509013354266062,
+        "perplexity": 33.4152824683146,
+        "gold_top1_count": 981,
+        "teacher_top1_matches": 2434,
+        "teacher_top1_agreement": 0.95078125
+      }
+    },
+    "test_trials": [
+      {
+        "method": "ridge",
+        "parallel_blocks": [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23
+        ],
+        "validation": {
+          "scored_tokens": 960,
+          "nll": 3.18786027704676,
+          "perplexity": 24.236512499002547,
+          "gold_top1_count": 391,
+          "teacher_top1_matches": 898,
+          "teacher_top1_agreement": 0.9354166666666667
+        },
+        "meets_validation_gate": true,
+        "test": {
+          "scored_tokens": 2560,
+          "nll": 3.509013354266062,
+          "perplexity": 33.4152824683146,
+          "gold_top1_count": 981,
+          "teacher_top1_matches": 2434,
+          "teacher_top1_agreement": 0.95078125
+        }
+      }
+    ],
+    "promote_to_encrypted": true
+  },
+  "encrypted_split_session": {
+    "device": "RX 5700 XT",
+    "ring_degree": 65536,
+    "residual_modulus_primes": 14,
+    "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+    "adapter_sha256": "de14af94f0be88507c8dcb0632278abf1fef6523dbdeabaa2515fe5f00f67362",
+    "checkpoint_blocks": [
+      15,
+      16,
+      17
+    ],
+    "shared_normalization_blocks": [
+      16,
+      17
+    ],
+    "exported": [
+      {
+        "block": 15,
+        "parallel_branches": false,
+        "max_fold_absolute_error": 0.0,
+        "model_sha256": "927f5b8714e81096101605930a7ed3b1aa8a163ca37c7ecbe38292568a35710e",
+        "fixture_sha256": "b7bd13161cd3bdbd582b65e090e4341d26e65e58619d56e226e095252201516d"
+      },
+      {
+        "block": 16,
+        "parallel_branches": true,
+        "max_fold_absolute_error": 1.0408340855860843e-17,
+        "model_sha256": "f967f41a11bda44c1d85028211d7a63b58c974ed62073267a4e8c22d3e85ce86",
+        "fixture_sha256": "9ffcbd8e2cc1b0dc45d18555fc1c8718b77ecc289bbd3845fc63d3104af11cac"
+      },
+      {
+        "block": 17,
+        "parallel_branches": true,
+        "max_fold_absolute_error": 1.734723475976807e-17,
+        "model_sha256": "2dc093ba7ec0cf04f58306283612cabdb56137572e7982baf7078aa7bcf5e7c1",
+        "fixture_sha256": "30f821a30e69d1c5d7a266d07de7c678f2321cc96ad9322140e84ba4dfca4690"
+      }
+    ],
+    "seeded_request_bytes": 4630078357,
+    "radeon_key_switch_products": 216,
+    "packed_channel_opencl_groups": 384,
+    "frames": [
+      {
+        "frame": 1,
+        "checked_values": 1024,
+        "max_absolute_error_printed": 1.27e-06,
+        "blocks": [
+          {
+            "block": 15,
+            "preparation_seconds": 3.801,
+            "refresh_seconds": 16.445,
+            "evaluation_seconds": 34.136
+          },
+          {
+            "block": 16,
+            "preparation_seconds": 3.207,
+            "refresh_seconds": 16.401,
+            "evaluation_seconds": 30.842
+          },
+          {
+            "block": 17,
+            "preparation_seconds": 3.416,
+            "refresh_seconds": 16.389,
+            "evaluation_seconds": 30.741
+          }
+        ],
+        "refreshes_per_block": [
+          1,
+          1,
+          1
+        ],
+        "refreshes": 3
+      },
+      {
+        "frame": 2,
+        "checked_values": 1024,
+        "max_absolute_error_printed": 1.03e-06,
+        "blocks": [
+          {
+            "block": 15,
+            "preparation_seconds": 3.672,
+            "refresh_seconds": 16.467,
+            "evaluation_seconds": 34.591
+          },
+          {
+            "block": 16,
+            "preparation_seconds": 3.49,
+            "refresh_seconds": 15.961,
+            "evaluation_seconds": 29.37
+          },
+          {
+            "block": 17,
+            "preparation_seconds": 3.333,
+            "refresh_seconds": 15.63,
+            "evaluation_seconds": 29.559
+          }
+        ],
+        "refreshes_per_block": [
+          1,
+          1,
+          1
+        ],
+        "refreshes": 3
+      }
+    ]
+  },
+  "evaluator_base_git_revision": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "evaluator_patches": [
+    "scale-aligned-14-prime.patch",
+    "seeded-session.patch",
+    "radeon-refresh.patch",
+    "trimmed-seeded-session.patch",
+    "compact-time-branch.patch",
+    "combined-compact-session.patch",
+    "exact-time-normalization.patch",
+    "packed-channel-layout.patch",
+    "ssm-parallel-branches.patch"
+  ]
+}

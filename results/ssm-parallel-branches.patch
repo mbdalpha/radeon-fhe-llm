@@ -1,0 +1,131 @@
+--- a/ckks/main.go
++++ b/ckks/main.go
+@@ -206,7 +206,7 @@
+ 		blockPaths = append(blockPaths, path)
+ 		return nil
+ 	})
+-	flag.Func("model", "weights-only RCW1 block; repeat in checkpoint order", func(path string) error {
++	flag.Func("model", "weights-only RCW1 or RCW2 block; repeat in checkpoint order", func(path string) error {
+ 		modelPaths = append(modelPaths, path)
+ 		return nil
+ 	})
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -28,20 +28,21 @@
+ }
+ 
+ type blockEvaluator struct {
+-	eval          *ckks.Evaluator
+-	boot          *bootstrapping.Evaluator
+-	timeMix       timeMixEvaluator
+-	compactTime   *compactTimeMix
+-	timeGain      []float64
+-	channelGain   []float64
+-	norms         [2]normPolynomial
+-	channelBias   *varianceBiasFit
+-	packedChannel *packedChannel
+-	channelTiles  []channelTile
+-	pairGPU       *gpuProjection
+-	outputGPU     *gpuProjection
+-	refreshCount  int
+-	refreshTime   time.Duration
++	eval             *ckks.Evaluator
++	boot             *bootstrapping.Evaluator
++	timeMix          timeMixEvaluator
++	compactTime      *compactTimeMix
++	timeGain         []float64
++	channelGain      []float64
++	norms            [2]normPolynomial
++	channelBias      *varianceBiasFit
++	packedChannel    *packedChannel
++	parallelBranches bool
++	channelTiles     []channelTile
++	pairGPU          *gpuProjection
++	outputGPU        *gpuProjection
++	refreshCount     int
++	refreshTime      time.Duration
+ }
+ 
+ func (b *blockEvaluator) refreshTo(ct *rlwe.Ciphertext, required int) (*rlwe.Ciphertext, error) {
+@@ -201,13 +202,17 @@
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	out.channelNorm, err = b.normalize(out.timeResidual, 1, b.channelGain)
+-	if err != nil {
+-		return out, fmt.Errorf("channel-mix normalization: %w", err)
+-	}
+-	out.channelNorm, err = b.refreshTo(out.channelNorm, channelProjectionLevel)
+-	if err != nil {
+-		return out, fmt.Errorf("channel-mix input refresh: %w", err)
++	if b.parallelBranches {
++		out.channelNorm = out.timeNorm
++	} else {
++		out.channelNorm, err = b.normalize(out.timeResidual, 1, b.channelGain)
++		if err != nil {
++			return out, fmt.Errorf("channel-mix normalization: %w", err)
++		}
++		out.channelNorm, err = b.refreshTo(out.channelNorm, channelProjectionLevel)
++		if err != nil {
++			return out, fmt.Errorf("channel-mix input refresh: %w", err)
++		}
+ 	}
+ 	channelBranch, err := b.channelMix(out.channelNorm)
+ 	if err != nil {
+@@ -219,6 +224,17 @@
+ 
+ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
+ 	var b blockEvaluator
++	if f.parallelBranches {
++		if compactFit == nil || packed == nil {
++			return b, fmt.Errorf("RCW2 requires compact time mixing and packed channels")
++		}
++		for i, gain := range f.timeGain {
++			if gain != 1 || f.channelGain[i] != 1 {
++				return b, fmt.Errorf("RCW2 normalization gains must be folded into the projections")
++			}
++		}
++		b.parallelBranches = true
++	}
+ 	if compactFit != nil {
+ 		compact, err := newCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel])
+ 		if err != nil {
+--- a/ckks/block_fixture.go
++++ b/ckks/block_fixture.go
+@@ -27,6 +27,7 @@
+ )
+ 
+ type blockWeights struct {
++	parallelBranches      bool
+ 	width, hidden         int
+ 	time                  timeMixWeights
+ 	timeGain, channelGain []float64
+@@ -68,12 +69,14 @@
+ 	if err := read(&header); err != nil {
+ 		return f, err
+ 	}
+-	if string(header.Tag[:]) != tag || header.Width != blockWidth || header.Hidden != blockHidden {
++	actualTag := string(header.Tag[:])
++	f.parallelBranches = tag == "RCW1" && actualTag == "RCW2"
++	if (actualTag != tag && !f.parallelBranches) || header.Width != blockWidth || header.Hidden != blockHidden {
+ 		return f, fmt.Errorf("invalid %s magic or dimensions", tag)
+ 	}
+ 	if tag == "RCW1" {
+ 		if header.Sequences != 0 || header.Steps != 0 {
+-			return f, fmt.Errorf("RCW1 must contain only public model weights")
++			return f, fmt.Errorf("%s must contain only public model weights", actualTag)
+ 		}
+ 	} else if header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 5 {
+ 		return f, fmt.Errorf("invalid RCB1 sequence dimensions")
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -323,6 +323,9 @@
+ 			return fmt.Errorf("prepare model block %d: %w", i, err)
+ 		}
+ 		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
++		if block.parallelBranches {
++			fmt.Fprintf(os.Stderr, "Block %d shares input normalization across both branches\n", i)
++		}
+ 		if m.windowedScan && compactFit == nil {
+ 			block.timeMix.window = &windowedTimeMix{
+ 				plan: newScanPlan(weights.time.decay, weights.time.c, weights.time.direct, 4),

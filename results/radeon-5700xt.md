@@ -711,6 +711,30 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=17GiB \
   -run '^TestRadeonTransformLayoutLatency$' .
 ```
 
+#### Share input normalization across both model branches
+
+In the adapted checkpoint, blocks 16 through 23 evaluate both branches from the same RMS-normalized block input. A ridge fit predicts the channel branch's original, post-time-mix normalized features from that shared input. The export folds the map and channel gains into the channel projections. The time branch keeps its original recurrence and folds its gain into the time projection. Both branches add their output to the same residual. [Quality, folding, and Radeon results](radeon-ssm-parallel-branches.json)
+
+The initial 12-block candidate matched 89.6% of the sequential checkpoint's top next-token choices on 1,600 WikiText-2 test tokens, below the 90% gate. A second screen fitted maps on more training windows and ranked blocks on separate training windows. It selected eight blocks on validation. Across 2,560 disjoint test tokens, perplexity was 33.42 for the adapted checkpoint and 33.00 for the sequential checkpoint. The adapted model matched 2,434 of the sequential model's top choices and predicted 981 gold next tokens, compared with 984 for the sequential checkpoint. These are plaintext quality checks on fixed text windows. [WikiText-2 data](https://huggingface.co/datasets/Salesforce/wikitext/tree/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1)
+
+A split evaluator ran checkpoint blocks 15 through 17 on the RX 5700 XT. Blocks 16 and 17 shared input normalization and each used one refresh. Both replies used three refreshes total and the client checked all 2,048 output values against the adapted plaintext reference. Maximum absolute error was 1.27 × 10⁻⁶. The evaluator logged 216 Radeon key-switch products and 384 packed OpenCL groups across both requests. The two requests reused the same evaluator and carried encrypted recurrent state across the reply boundary. [Encrypted split-session measurements](radeon-ssm-parallel-branches.json)
+
+Use the trained checkpoint from the instruction fine-tuning recipe, the pinned tokenizer, and the WikiText-2 raw train, validation, and test Parquet files. Set `checkpoint`, `wiki`, and `run` to their directories. Put the Tiny Shakespeare calibration corpus at `radeon/tinyshakespeare.txt`. Run the quality screen with NumPy, PyArrow, and Tokenizers, then export the tested three-block range.
+
+```bash
+PYTHONPATH="$PWD/pretrained" python results/screen_ssm_parallel_branches.py --more-calibration \
+  --checkpoint "$checkpoint" --tokenizer pretrained/inputs/tokenizer.json \
+  --train "$wiki/train.parquet" --validation "$wiki/validation.parquet" --test "$wiki/test.parquet" \
+  --out "$run/quality.json" --maps "$run/maps.npz"
+PYTHONPATH="$PWD/pretrained" python results/export_ssm_parallel_branches.py \
+  --checkpoint "$checkpoint" --tokenizer pretrained/inputs/tokenizer.json --corpus radeon/tinyshakespeare.txt \
+  --screen "$run/quality.json" --maps "$run/maps.npz" --out "$run/export" --first-block 15 --last-block 17
+python pretrained/fit_variance_normalization.py --fixtures "$run/export/reference" \
+  --first-block 15 --last-block 17 > "$run/fits.json"
+```
+
+Apply the [shared normalization patch](ssm-parallel-branches.patch) after the full packed patch stack. Use the three-block session command above with `RADEON_SEEDED_SESSION=packed`, the fit file from the export, and blocks 15 through 17 as the reference and weights-only models. The `RCW2` weights contain the folded projections and select the shared normalization circuit. The leading `RCW1` block uses sequential branches.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
