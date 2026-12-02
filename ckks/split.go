@@ -228,16 +228,21 @@ type splitProcess struct {
 	output io.ReadCloser
 }
 
-func startSplitProcess(models []string, profile blockProfile, device string) (*splitProcess, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return nil, err
+func startSplitProcess(launcher string, models []string, profile blockProfile, device string) (*splitProcess, error) {
+	var cmd *exec.Cmd
+	if launcher != "" {
+		cmd = exec.Command(launcher)
+	} else {
+		executable, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		args := []string{"-evaluate", "-block-log-n", profile.String(), "-gpu", device}
+		for _, path := range models {
+			args = append(args, "-model", path)
+		}
+		cmd = exec.Command(executable, args...)
 	}
-	args := []string{"-evaluate", "-block-log-n", profile.String(), "-gpu", device}
-	for _, path := range models {
-		args = append(args, "-model", path)
-	}
-	cmd := exec.Command(executable, args...)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -305,7 +310,7 @@ func exerciseSplit(firstPath, lastPath string, models []string, profile blockPro
 	}
 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
 	started := time.Now()
-	process, err := startSplitProcess(models, profile, device)
+	process, err := startSplitProcess("", models, profile, device)
 	if err != nil {
 		return err
 	}

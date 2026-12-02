@@ -35,7 +35,7 @@ func readPrompt(source io.Reader) ([]int, error) {
 	return tokens, nil
 }
 
-func generateSplit(models []string, profile blockProfile, device, headPath string, count int, prompt io.Reader, replies io.Writer) error {
+func generateSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, prompt io.Reader, replies io.Writer) error {
 	tokens, err := readPrompt(prompt)
 	if err != nil {
 		return err
@@ -53,7 +53,7 @@ func generateSplit(models []string, profile blockProfile, device, headPath strin
 		return err
 	}
 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
-	process, err := startSplitProcess(models, profile, device)
+	process, err := startSplitProcess(launcher, models, profile, device)
 	if err != nil {
 		return err
 	}

@@ -88,6 +88,39 @@ printf '%s\n' '[510]' | ckks/radeon-ckks "${blocks[@]}" \
 
 The client writes one JSON record per generated token. The evaluator writes progress to standard error. Use public prompt tokens with the current parameters.
 
+## Run the evaluator on another machine
+
+Pass `-evaluator-launcher` to run a separate evaluator. The client starts the executable directly and exchanges evaluation keys and ciphertexts over standard input and output. The prompt, token IDs, vocabulary head, and secret key stay on the client.
+
+On the evaluator host, save this script as `/srv/radeon/evaluate`. Set the model and binary paths to match your installation. Keep the evaluator's standard output reserved for the binary protocol.
+
+```sh
+#!/bin/sh
+set -eu
+model=/srv/radeon/full-model
+set -- -evaluate -block-log-n 16 -gpu 'RX 5700 XT' -model "$model/pbd430a-block.bin"
+for i in $(seq -w 1 23); do set -- "$@" -model "$model/pbd430a-block-$i.bin"; done
+export RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB
+exec /srv/radeon/radeon-ckks "$@"
+```
+
+Save this script as `remote-evaluator` in the client's working directory. Replace the example hostname and make both scripts executable. The client closes the launcher when generation ends.
+
+```sh
+#!/bin/sh
+exec ssh -T -o BatchMode=yes evaluator.example.net /srv/radeon/evaluate
+```
+
+Use the same profile on both hosts.
+
+```bash
+printf '%s\n' '[510]' | ckks/radeon-ckks -block-log-n 16 \
+  -evaluator-launcher ./remote-evaluator \
+  -head pretrained/work/full/client-head.bin -generate 2
+```
+
+A local two-process check exercised the launcher with a separately built evaluator and the first two trained blocks at ring degree 65,536. Both replies matched all 2,048 reference values. The test launcher starts the evaluator directly. The SSH example uses the same standard input and output contract. [Separate evaluator check](results/radeon-5700xt.md#separate-evaluator-process)
+
 ## Experimental 65,536-degree profile
 
 The block circuit uses ring degree 32,768 by default. Pass `-block-log-n 16` to select the experimental 65,536-degree profile for `-block`, `-normalization`, `-model`, or `-generate` runs. The client passes the selected value to its evaluator subprocess.

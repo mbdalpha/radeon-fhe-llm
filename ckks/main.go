@@ -213,11 +213,15 @@ func run() error {
 	evaluate := flag.Bool("evaluate", false, "evaluate an encrypted request on stdin and write ciphertexts to stdout")
 	head := flag.String("head", "", "RCH1 client vocabulary weights for split evaluation")
 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
 	gpuNTT := flag.Bool("gpu-ntt", false, "run the forward transforms for hoisted block rotations on OpenCL")
 	blockLogN := defaultBlockProfile
 	flag.Var(&blockLogN, "block-log-n", "base-2 logarithm of the block circuit ring degree (15 or experimental 16)")
 	flag.Parse()
+	if *launcher != "" && (*generate <= 0 || *parameters || *evaluate) {
+		return fmt.Errorf("-evaluator-launcher applies only to -generate")
+	}
 	if *parameters {
 		return writeBlockParameters(os.Stdout)
 	}
@@ -235,11 +239,15 @@ func run() error {
 		return evaluateSplit(modelPaths, blockLogN, *device, os.Stdin, reply)
 	}
 	if *generate != 0 {
-		if *generate < 0 || len(modelPaths) != checkpointLayers || *head == "" || len(blockPaths) != 0 ||
-			*channelOnly || *gpuNTT {
-			return fmt.Errorf("-generate requires a positive count, %d model blocks and a client head", checkpointLayers)
+		models := checkpointLayers
+		if *launcher != "" {
+			models = 0
 		}
-		return generateSplit(modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+		if *generate < 0 || len(modelPaths) != models || *head == "" || len(blockPaths) != 0 ||
+			*channelOnly || *gpuNTT {
+			return fmt.Errorf("-generate requires a positive count, a client head, and either %d model blocks or -evaluator-launcher", checkpointLayers)
+		}
+		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
 	}
 	if *head != "" && len(modelPaths) != checkpointLayers {
 		return fmt.Errorf("-head requires %d weights-only -model blocks", checkpointLayers)

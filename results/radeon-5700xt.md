@@ -226,6 +226,12 @@ The RX 5700 XT evaluator completed all 24 blocks for each of two encrypted repli
 
 These are two measurements from one run. The first interval starts at client launch and includes evaluation-key setup and transfer over a local pipe. The second starts at the first reply. Across 12 observed blocks during the second reply, median weight loading and preparation took 12.26 seconds, and median encrypted evaluation took 122.33 seconds. The run used a degree-65,536 profile with 14 residual primes and channel normalization fitted to this checkpoint.
 
+### Separate evaluator process
+
+The generation client ran a launcher that started a separately built evaluator on the Radeon host. The launcher received zero command-line arguments. Across two requests and two trained blocks, the evaluator retained encrypted recurrent state and all 2,048 decrypted output values matched the reference. The maximum absolute errors were 1.48 × 10⁻⁵ and 1.40 × 10⁻⁵. Both processes ran on the same host.
+
+The CLI rejected five invalid configurations. The checks covered passing both a launcher and model paths, omitting both, and passing a launcher to split verification, evaluator mode, or the parameter report. [Evaluator setup](../README.md#run-the-evaluator-on-another-machine)
+
 ### Session startup bytes
 
 The client process recorded 11,262,953,013 bytes written before its first reply. The binary format accounts for 4,907,425,622 bytes of residual evaluation keys, 6,340,846,773 bytes of refresh keys, one 14,680,590-byte ciphertext, and a 12-byte request header. This accounts for all but 16 process bytes. After the first reply, the change in the client write counter matched a single encrypted embedding plus the client-side JSON reply.
