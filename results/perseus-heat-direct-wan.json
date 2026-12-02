@@ -1,0 +1,189 @@
+{
+  "scope": "Transport-only comparison using synthetic data with HEAT ciphertext frame sizes. One mutually authenticated direct TCP/TLS connection between the Radeon devbox and an RTX PRO 6000 pod. The remote program checked each request and the local program checked each reply.",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "local_boundary_check": {
+    "rejected_bad_handshakes": 4,
+    "request_bytes": 1311052,
+    "reply_bytes": 2097414,
+    "payloads_digest_matched": true,
+    "half_closed_cleanly": true
+  },
+  "remote_unauthenticated_probe_rejected": true,
+  "wire_timing": {
+    "round_trips_including_warmup": 12,
+    "reply_bytes": 2097414,
+    "profiles": {
+      "original": {
+        "input_bytes": 7603282,
+        "measurements_s": [
+          17.23480181999912,
+          13.9718696570053,
+          11.454426905002038,
+          15.967338891001418,
+          15.64989489299478
+        ],
+        "median_s": 15.64989489299478,
+        "min_s": 11.454426905002038,
+        "max_s": 17.23480181999912
+      },
+      "compact": {
+        "input_bytes": 1311052,
+        "measurements_s": [
+          3.258336213999428,
+          1.8434465840036864,
+          2.2802423519970034,
+          3.7761434810017818,
+          3.3775582179951016
+        ],
+        "median_s": 3.258336213999428,
+        "min_s": 1.8434465840036864,
+        "max_s": 3.7761434810017818
+      }
+    },
+    "all_samples": [
+      {
+        "pair": 0,
+        "input_bytes": 7603282,
+        "output_bytes": 2097414,
+        "wall_s": 13.180919172002177,
+        "warmup": true
+      },
+      {
+        "pair": 0,
+        "input_bytes": 1311052,
+        "output_bytes": 2097414,
+        "wall_s": 3.449114066999755,
+        "warmup": true
+      },
+      {
+        "pair": 1,
+        "input_bytes": 1311052,
+        "output_bytes": 2097414,
+        "wall_s": 3.258336213999428,
+        "warmup": false
+      },
+      {
+        "pair": 1,
+        "input_bytes": 7603282,
+        "output_bytes": 2097414,
+        "wall_s": 17.23480181999912,
+        "warmup": false
+      },
+      {
+        "pair": 2,
+        "input_bytes": 7603282,
+        "output_bytes": 2097414,
+        "wall_s": 13.9718696570053,
+        "warmup": false
+      },
+      {
+        "pair": 2,
+        "input_bytes": 1311052,
+        "output_bytes": 2097414,
+        "wall_s": 1.8434465840036864,
+        "warmup": false
+      },
+      {
+        "pair": 3,
+        "input_bytes": 1311052,
+        "output_bytes": 2097414,
+        "wall_s": 2.2802423519970034,
+        "warmup": false
+      },
+      {
+        "pair": 3,
+        "input_bytes": 7603282,
+        "output_bytes": 2097414,
+        "wall_s": 11.454426905002038,
+        "warmup": false
+      },
+      {
+        "pair": 4,
+        "input_bytes": 7603282,
+        "output_bytes": 2097414,
+        "wall_s": 15.967338891001418,
+        "warmup": false
+      },
+      {
+        "pair": 4,
+        "input_bytes": 1311052,
+        "output_bytes": 2097414,
+        "wall_s": 3.7761434810017818,
+        "warmup": false
+      },
+      {
+        "pair": 5,
+        "input_bytes": 1311052,
+        "output_bytes": 2097414,
+        "wall_s": 3.3775582179951016,
+        "warmup": false
+      },
+      {
+        "pair": 5,
+        "input_bytes": 7603282,
+        "output_bytes": 2097414,
+        "wall_s": 15.64989489299478,
+        "warmup": false
+      }
+    ],
+    "both_endpoint_counters_match": true,
+    "client_application_bytes": {
+      "from_peer_bytes": 25169352,
+      "to_peer_bytes": 53486056
+    }
+  },
+  "direct_bundle_upload": {
+    "result": "aborted because the rate projected hours for a full upload",
+    "generated_bytes": 8303072260,
+    "remote_bytes_at_abort": 79567872,
+    "received_byte_samples": [
+      {
+        "elapsed_from_first_s": 0,
+        "bytes": 26572288
+      },
+      {
+        "elapsed_from_first_s": 82,
+        "bytes": 68489984
+      }
+    ],
+    "tcp_samples": [
+      {
+        "rtt_ms": 117.161,
+        "congestion_window_segments": 52,
+        "mss_bytes": 1398,
+        "delivery_rate_bits_s": 4677912
+      },
+      {
+        "rtt_ms": 118.523,
+        "congestion_window_segments": 37,
+        "mss_bytes": 1398,
+        "delivery_rate_bits_s": 3470800
+      }
+    ]
+  },
+  "hybrid_gpu_session": {
+    "result": "no encrypted generation",
+    "reason": "the client hit its timeout waiting for the shared devbox lock before generating keys"
+  },
+  "rotation_bundle": {
+    "original_payloads_by_role": {
+      "spru_cs": 106954752,
+      "public_key": 26738688,
+      "relin": 58724352,
+      "conj": 58724352,
+      "rot": 6815695104,
+      "enc_dense_to_sparse": 2523312,
+      "enc_sparse_to_dense": 58724352,
+      "relin_level": 56659824,
+      "sparse_rot": 1057038336,
+      "spru_atob": 2523312,
+      "auto": 58724352
+    },
+    "trial_bundle_bytes": 7139137225,
+    "original_bundle_bytes": 8303072260,
+    "tested_model_rotation_band_top": 32,
+    "keys_at_tested_band": 43,
+    "gpu_setup_error": "KeyGroup: keys of one group must share the digit layout"
+  },
+  "temporary_pod_removed": true
+}

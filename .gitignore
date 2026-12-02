@@ -29,6 +29,9 @@
 !/results/verify-heat-ingress.py
 !/results/perseus-heat-compact-gpu.json
 !/results/heat-compact-block0.patch
+!/results/perseus-heat-direct-wan.json
+!/results/measure-heat-wire.py
+!/results/verify-forward-tls.py
 !/ckks/
 /ckks/*
 !/ckks/*.go
@@ -62,4 +65,5 @@
 !/transformer/serve_greedy.py
 !/transformer/serve_compact_probe.py
 !/transformer/forward_once.py
+!/transformer/forward_tls.go
 !/transformer/bulk_bundle.py

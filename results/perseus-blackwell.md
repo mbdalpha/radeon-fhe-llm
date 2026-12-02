@@ -256,6 +256,23 @@ CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_compact_probe.p
   --work-dir "$run/compact-server"
 ```
 
+### Measure the compact frames over direct TLS
+
+The direct TLS bridge carried synthetic messages with the same byte lengths as the HEAT ciphertexts. It sent each input to a remote process and carried a 2,097,414-byte reply back to the devbox. The remote process hashed each input, and the client checked both hashes. Five alternating measurements per profile followed one warmup pair on the same connection. [Raw measurements](perseus-heat-direct-wan.json)
+
+The original input took a median of 15.65 s per round trip, with a range of 11.45 to 17.23 s. The compact input took a median of 3.26 s, with a range of 1.84 to 3.78 s. These times measure the transport and checksum work. The separate on-device experiment measured the 12-block decoder. A combined run for the compact decoder over this path remains open.
+
+The direct stream delivered about 0.51 MB/s during the evaluation-key upload. The trial stopped the upload after the evaluator received 79,567,872 bytes. A retry assigned the bundle to encrypted file transfer, but the client hit its timeout waiting for the shared devbox lock before generating keys. Rotation keys accounted for about 95% of the original 8.3 GB bundle. Banded model rotation keys cut the generated bundle to 7.14 GB in a same-host trial. The GPU rejected the mixed digit layouts before generation.
+
+Build the [one-session TLS bridge](../transformer/forward_tls.go) with Go. Generate a TLS server certificate with DNS name `heat-evaluator.invalid` on the evaluator. Generate a separate TLS client certificate on the client. Copy only the peer's public certificate to each host over a trusted channel. The bridge requires TLS 1.3 and a trusted client certificate before it opens the evaluator's Unix socket.
+
+```bash
+CGO_ENABLED=0 go build -o forward_tls "$radeon_repo/transformer/forward_tls.go"
+python "$radeon_repo/results/verify-forward-tls.py" ./forward_tls
+```
+
+Use the [wire measurement program](measure-heat-wire.py) on both sides to reproduce the transport timings. Start it with `evaluator` and the evaluator's Unix socket path. Start the bridge on that host with `-role evaluator`, that socket in `-socket`, and the TCP bind address in `-address`. Supply the local `-cert`, `-key`, and trusted `-peer` on both hosts. Start the client bridge with `-role client`, its own new `-socket`, and the evaluator's mapped TCP address. Run the measurement program with `client` and the client bridge's Unix socket.
+
 Read the one-time transfer code from `sender-private.log` in the client's `HEAT_BULK_WORK` directory. Deliver the code privately to the evaluator operator. On the GPU host, run the receiver as the evaluator's OS user.
 
 ```bash
