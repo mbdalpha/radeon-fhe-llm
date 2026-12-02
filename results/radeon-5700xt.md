@@ -131,6 +131,18 @@ A follow-up tested serial and two-worker host decomposition before the same Rade
 
 Median decomposition time was 4.179 seconds with one worker and 2.335 seconds with two. The complete refresh timings did not establish a speedup. The Radeon used automatic runtime suspend with a five-second idle delay. During the final serial-host trial, the device spent about 6.91 seconds resuming, and the group's input transfer, kernel execution, and readback took 7.387 seconds in total. Future offload comparisons need to account for the device's runtime power state.
 
+### Complete refresh with the Radeon awake
+
+The same refresh comparison ran with a separate OpenCL process submitting and verifying a two-element addition every two seconds. The GPU began suspended under its automatic power policy. It was active at every one of 1,318 power-state samples over 329.7 seconds, and it suspended again after the helper exited.
+
+| Refresh path | Median over five timed rounds | Range |
+|---|---:|---:|
+| CPU | 16.914 s | 13.384–19.313 s |
+| Radeon with serial host decomposition | 17.046 s | 14.236–17.177 s |
+| Radeon with two-worker host decomposition | 15.624 s | 14.955–16.778 s |
+
+All 18 refreshes, including warm-ups, agreed residue by residue. The largest decrypted error was 1.22 × 10⁻⁶. The two-worker Radeon path finished faster than the CPU in four of five timed rounds, with a 7.6% lower median. Its measured transfer, kernel, and readback times ranged from 0.341 to 0.349 seconds per refresh. The timings cover one encrypted activation and one set of keys. Full-model generation still uses CPU refreshes.
+
 ### Saving a refresh in channel normalization
 
 A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.
