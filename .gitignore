@@ -103,5 +103,7 @@
 !/results/perseus-heat-enrollment.json
 !/results/perseus-heat-enrollment-manifest.json
 !/results/perseus-heat-enrolled-wan.json
+!/results/perseus-heat-selector.json
+!/results/verify-heat-selector.py
 !/results/verify-heat-enrollment.py
 !/transformer/heat_enrollment.py

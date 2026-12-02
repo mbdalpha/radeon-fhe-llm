@@ -564,3 +564,23 @@ Two fresh evaluator processes each served three mutual TLS connections. Each con
 Setup for the two fresh evaluators took 29.44 and 26.37 seconds, including compilation, bundle verification, and GPU import. The four resident reconnects took a median of 355 ms, with a range of 343 to 453 ms. After setup, the first token took a median of 13.28 seconds, with a range of 8.77 to 21.62 seconds across six prompts.
 
 After the first token, the client took a median of 3.54 seconds per token across 18 steps, equivalent to 0.28 tokens per second. The range was 2.59 to 5.28 seconds. The median GPU forward pass was 1.05 seconds. The paired median time outside that pass was 2.50 seconds. Each step sent a 1.31 MB encrypted embedding and received a 2.10 MB encrypted activation. The client used the reply to select and encrypt the next token's embedding.
+
+## Isolate the encrypted token selector
+
+On one RTX PRO 6000, the compiled HEAT decoder returned the expected top logit at all six positions of one public window. The inherited CKKS CutMax selector matched two of those IDs in the ordinary run and one in the instrumented run. Scalar CutMax and the packed CPU simulator both picked all six expected IDs when given the instrumented run's decrypted logits. One instrumented selection had a one-hot L1 error above 10²⁶. [Selector measurements](perseus-heat-selector.json)
+
+The compiled selector also missed when the same logit slots were freshly encrypted at the same level, degree, and scale. Zeroing the unused imaginary slots before fresh encryption still produced misses. The failing operation inside encrypted selection remains unknown. In the exact scalar replay, one correct top choice had a one-hot L1 error of 0.812. Feedback needs the full selection vector close to a one-hot.
+
+The HEAT selector plan runs 56 ciphertext refreshes. The stock GPT-2 selector plan failed to compile when attached to the same HEAT forward pass. The first failing rescale had too few modulus primes left.
+
+The standalone hybrid CKKS/TFHE selector produced 32 valid one-hots and matched 31 reference IDs. The input consisted of 16 public logit rows from folded HEAT and 16 from the fitted final-quadratic variant. The miss selected a token 0.00608 logit units below the reference. The selector took a median of 0.769 seconds across 32 synchronized calls, with a range of 0.765 to 0.814 seconds. This test begins with encrypted logit rows and ends with the selected ciphertext. Its timing excludes the transformer forward pass and autoregressive feedback. [Upstream selector](https://github.com/gladia-research-group/perseus/blob/d1728ff6c2011533f72c81d063da4c141d2e262f/python/perseus/examples/gpt2/tfhe_head.py)
+
+To reproduce the integrated diagnostic, use the HEAT plan from the fixed-input decode example and the [HEAT export used for the compact ingress trial](perseus-heat-compact-gpu.json). Set `io` to the public first-window embeddings and `check` to the absolute path of the [probe program](verify-heat-selector.py). The diagnostic uses a local test key to compare intermediate decryptions. To reproduce the separate hybrid check, set `logits` to the combined NumPy array of the two public oracles, in the order recorded in the measurements.
+
+```bash
+STEPS_T=16 CUDA_VISIBLE_DEVICES=0 python "$check" --tokens 6 --device 0 --argmax \
+  --plan "$plan" --configs "$config" --weights "$weights" --io-dir "$io"
+
+CUDA_VISIBLE_DEVICES=0 python -m perseus.examples.gpt2.tfhe_head --mode argmax \
+  --plan bootstrap_placements/gpt2_tfhe_argmax_ship_hyb512 --logits "$logits" --n 32
+```
