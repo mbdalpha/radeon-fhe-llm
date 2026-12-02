@@ -191,11 +191,16 @@ The 400-step weight archive has SHA-256 `c31b2d6d1229f014e2e97a1a892dfdac3d7bb23
 
 All 24 blocks of the 3,200-step checkpoint passed a comparison against the native recurrent model. The first exported fixture was byte-for-byte identical to the fixture used in the encrypted check. Across 301,056 plaintext values, the largest absolute difference was 1.02 × 10⁻⁷. The export matched all six greedy choices from the fixed prefixes. Starting from token 510, the native tuned model generated IDs 806 and 369. Those two IDs provide the reference for encrypted generation with the tuned weights.
 
-### First full tuned encrypted reply
+### Full tuned encrypted generation
 
-The RX 5700 XT evaluator completed all 24 blocks on the encrypted embedding of token 510. The client decrypted the reply and selected token 806, which matched the native tuned checkpoint. The greedy logit margin was 1.31. The run used an experimental degree-65,536 profile with 14 residual primes and channel normalization fitted to this checkpoint.
+The RX 5700 XT evaluator completed all 24 blocks for each of two encrypted replies. Starting from the encrypted embedding of token 510, the client selected IDs 806 and 369, both matching the native tuned checkpoint. The three IDs decode to `The first was`. The client encrypted its first token's embedding for the second request. The same evaluator carried the encrypted recurrent state between requests.
 
-In this run, the first reply arrived about 54 minutes 38 seconds after client process launch. That interval includes evaluation-key setup and transfer over a local pipe. The evaluator logged 71 CPU ciphertext refreshes, and the sampled Radeon compute counter advanced by 32.4 seconds. The client sent a fresh encrypted embedding for the next token, and the same evaluator kept the encrypted recurrent state. The second reply was still pending at this checkpoint.
+| Reply | Encrypted blocks | CPU refreshes | Wall time | Sampled Radeon compute | Greedy logit margin |
+|---|---:|---:|---:|---:|---:|
+| 806 | 24 | 71 | 54 min 38 s | 32.41 s | 1.31482 |
+| 369 | 24 | 71 | 53 min 43 s | 32.36 s | 0.00589 |
+
+These are two measurements from one run. The first interval starts at client launch and includes evaluation-key setup and transfer over a local pipe. The second starts at the first reply. Across 12 observed blocks during the second reply, median weight loading and preparation took 12.26 seconds, and median encrypted evaluation took 122.33 seconds. The run used a degree-65,536 profile with 14 residual primes and channel normalization fitted to this checkpoint.
 
 ### Session startup bytes
 
@@ -212,6 +217,8 @@ git apply --check results/scale-aligned-14-prime.patch
 git apply results/scale-aligned-14-prime.patch
 go -C ckks build -p 2 -o radeon-ckks .
 ```
+
+The rebuilt binary's `-parameters` report matched the report from the measured binary byte for byte.
 
 Use the 24-block export and client head for the tuned checkpoint with weight archive SHA-256 `5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719`. The [training recipe](../README.md#fine-tune-the-polynomial-checkpoint) generates a checkpoint and exports the necessary files. A separate training run can produce different weights and token choices. Use public inputs with this profile.
 
@@ -230,6 +237,6 @@ for i in $(seq -w 1 23); do blocks+=(-model "$model/pbd430a-block-$i.bin"); done
 printf '%s\n' '[510]' | env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   RADEON_VARIANCE_BIAS_FITS="$reference/variance-fits.json" \
   ckks/radeon-ckks -block-log-n 16 "${blocks[@]}" \
-  -head "$reference/client-head.bin" -generate 1 | tee tuned-token.jsonl
-jq -se 'map(.token_id) == [806]' tuned-token.jsonl
+  -head "$reference/client-head.bin" -generate 2 | tee tuned-token.jsonl
+jq -se 'map(.token_id) == [806,369]' tuned-token.jsonl
 ```

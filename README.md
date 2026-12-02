@@ -12,7 +12,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Verify a full 24-block encrypted prediction with the vocabulary head on the client.
 - [x] Verify that the evaluator carries encrypted state across separate requests through two trained blocks.
 - [ ] Accelerate key switching and refresh, then measure the complete encrypted path.
-- [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests.
+- [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests, including with the tuned checkpoint. [Tuned results](results/radeon-5700xt.md#full-tuned-encrypted-generation)
 - [ ] Validate the cryptographic parameters with a reproducible security estimate.
 
 The default 32,768-degree bootstrap parameters exceed the published modulus limit at the 128-bit target for their secret distribution. Use public inputs for reproduction. [Measured results and parameter comparison](results/radeon-5700xt.md)
@@ -135,7 +135,7 @@ python pretrained/fit_variance_normalization.py --fixtures pretrained/work/candi
   > pretrained/work/candidate-reference/variance-fits.json
 ```
 
-The JSON contains one row per normalization site and records the sampled relative approximation error. Regenerate it after exporting a different checkpoint. [Tuned encrypted run](results/radeon-5700xt.md#first-full-tuned-encrypted-reply)
+The JSON contains one row per normalization site and records the sampled relative approximation error. Regenerate it after exporting a different checkpoint. [Tuned encrypted run](results/radeon-5700xt.md#full-tuned-encrypted-generation)
 
 ## Sources
 
