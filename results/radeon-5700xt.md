@@ -393,6 +393,28 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonWindowedScan$' .
 ```
 
+### Compact time-mix branch
+
+The compact branch folds the previous token's contribution into a complex input projection. The four-token scan and two-level cubic gate then leave enough levels for the output projection. Both normalization paths deliver the canonical CKKS scale at level 6.
+
+The RX 5700 XT evaluated both projections for two three-token sequences in each of trained blocks 0 and 18. The first block used a variance-bias fit. The second used its original normalization polynomial. The test started each input at level 13 and completed the time residual without a refresh between normalization and projection.
+
+All 12,288 normalization values and 12,288 time residual values passed. The largest absolute errors were 3.41 × 10⁻⁵ and 6.69 × 10⁻⁶, respectively. Level analysis identifies 21 eligible blocks in the tuned checkpoint. The other three retain the existing time-mix circuit. Verification through the split-session client and full-model latency measurements are pending.
+
+Apply the [compact time-mix test patch](compact-time-branch.patch) in a separate checkout after the scale-aligned, seeded-session, and Radeon refresh patches. Use the tuned reference fixtures and their normalization fits.
+
+```bash
+git apply --check results/compact-time-branch.patch
+git apply results/compact-time-branch.patch
+reference="$PWD/pretrained/work/candidate-reference"
+python pretrained/fit_variance_normalization.py --fixtures "$reference" \
+  > "$reference/variance-fits.json"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_TEST_GPU='RX 5700 XT' COMPACT_TIME_FIXTURES="$reference" \
+  COMPACT_TIME_FITS="$reference/variance-fits.json" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonCompactTrainedTimeBranch$' .
+```
+
 ### Reproduce the scale-aligned profile
 
 Apply the [experimental patch](scale-aligned-14-prime.patch) in a separate checkout. It reconstructs the measured circuit from the published source at revision `fd86db86638dfc3772551df224c586a64d0f7295`. Then build with the OpenCL environment described in the README.

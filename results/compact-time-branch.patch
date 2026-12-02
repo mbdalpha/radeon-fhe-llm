@@ -1,0 +1,566 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index 85c43b3..51f9081 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -178,9 +178,9 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 		return out, fmt.Errorf("time-mix input refresh: %w", err)
+ 	}
+ 	b.eval.DropLevel(out.timeNorm, out.timeNorm.Level()-(timeProjectionLevel+1))
+-	if state.scan != nil {
++	if b.timeMix.window == nil && state.scan.checkpoint != nil {
+ 		// The scan and readout each drop a level, followed by the cubic gate.
+-		state.scan, err = b.refreshTo(state.scan, timeOutputLevel+5)
++		state.scan.checkpoint, err = b.refreshTo(state.scan.checkpoint, timeOutputLevel+5)
+ 		if err != nil {
+ 			return out, fmt.Errorf("scan state refresh: %w", err)
+ 		}
+@@ -480,7 +480,7 @@ func (r blockRun) verify(f blockFixture, encoder *ckks.Encoder, client *rlwe.Dec
+ 			tolerance float64
+ 		}{
+ 			{"time_norm", result.timeNorm, s.timeNorm, 3e-3},
+-			{"scan", result.state.scan, s.scan, 5e-4},
++			{"scan", result.state.scan.checkpoint, s.scan, 5e-4},
+ 			{"time_residual", result.timeResidual, s.timeResidual, 1e-3},
+ 			{"channel_norm", result.channelNorm, s.channelNorm, 5e-3},
+ 			{"output", result.output, s.output, 2e-3},
+diff --git a/ckks/compact_time_fixture_test.go b/ckks/compact_time_fixture_test.go
+new file mode 100644
+index 0000000..d4165aa
+--- /dev/null
++++ b/ckks/compact_time_fixture_test.go
+@@ -0,0 +1,24 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++)
++
++func readTimeNormalizationFit(path string, index int) (varianceBiasFit, error) {
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		return varianceBiasFit{}, err
++	}
++	var fits []varianceBiasFit
++	if err := json.Unmarshal(raw, &fits); err != nil {
++		return varianceBiasFit{}, err
++	}
++	for _, fit := range fits {
++		if fit.Block == index && fit.Site == "time" {
++			return fit, nil
++		}
++	}
++	return varianceBiasFit{}, fmt.Errorf("missing time normalization fit for block %d", index)
++}
+diff --git a/ckks/compact_time_mix.go b/ckks/compact_time_mix.go
+new file mode 100644
+index 0000000..64d82c1
+--- /dev/null
++++ b/ckks/compact_time_mix.go
+@@ -0,0 +1,135 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const compactTimeInputLevel = 6
++const balancedGateDepth = 2
++
++type compactTimeMix struct {
++	win, wout       *projection
++	winGPU, woutGPU *gpuProjection
++	weights         timeMixWeights
++	window          scanPlan
++}
++
++func newCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection) (compactTimeMix, error) {
++	var out compactTimeMix
++	real, imaginary := make([]float64, len(weights.win)), make([]float64, len(weights.win))
++	for i, value := range weights.win {
++		current := weights.mix[i%width]
++		real[i], imaginary[i] = value*current, -value*(1-current)
++	}
++	win, err := preparePairedProjection(params, real, imaginary, width, baby, compactTimeInputLevel)
++	if err != nil {
++		return out, err
++	}
++	wout, err := prepareProjection(params, weights.wout, width, baby, timeOutputLevel)
++	if err != nil {
++		return out, err
++	}
++	return compactTimeMix{win: win, wout: wout, winGPU: winGPU, woutGPU: woutGPU, weights: weights,
++		window: newScanPlan(weights.decay, weights.c, weights.direct, 4)}, nil
++}
++
++func compactTimeNormalization(eval *ckks.Evaluator, input *rlwe.Ciphertext, gain []float64, spec normPolynomial, fit varianceBiasFit) (*rlwe.Ciphertext, error) {
++	var out *rlwe.Ciphertext
++	var err error
++	if len(spec.coefficients) <= 16 {
++		out, err = normalizeRMS(eval, input, gain, spec, true)
++	} else if fit.Fits {
++		if !fit.matches(spec, len(gain)) {
++			return nil, fmt.Errorf("time normalization fit disagrees with the model")
++		}
++		out, err = normalizeWithVarianceBias(eval, input, gain, fit)
++	} else {
++		return nil, fmt.Errorf("time normalization needs the existing refresh for this block")
++	}
++	if err != nil {
++		return nil, err
++	}
++	canonical := eval.GetParameters().DefaultScale()
++	if out.Level() < compactTimeInputLevel || !out.Scale.InDelta(canonical, 40) {
++		return nil, fmt.Errorf("time normalization left level %d at scale %.12g", out.Level(), out.Scale.Float64())
++	}
++	eval.DropLevel(out, out.Level()-compactTimeInputLevel)
++	out.Scale = canonical
++	return out, nil
++}
++
++func (tm *compactTimeMix) startProjection(eval *ckks.Evaluator, current, previous *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	input := current
++	if previous != nil {
++		imaginary, err := eval.MulNew(previous, complex(0, 1))
++		if err != nil {
++			return nil, err
++		}
++		input, err = eval.AddNew(current, imaginary)
++		if err != nil {
++			return nil, err
++		}
++	}
++	projected, _, err := tm.win.apply(input, eval, tm.winGPU, false)
++	if err != nil {
++		return nil, err
++	}
++	conjugate, err := eval.ConjugateNew(projected)
++	if err != nil {
++		return nil, err
++	}
++	real, err := eval.AddNew(projected, conjugate)
++	if err != nil {
++		return nil, err
++	}
++	real.Scale = projected.Scale.Mul(rlwe.NewScale(2))
++	return real, nil
++}
++
++func (tm *compactTimeMix) step(eval *ckks.Evaluator, norm *rlwe.Ciphertext, state timeMixState, refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (*rlwe.Ciphertext, timeMixState, error) {
++	x, err := tm.startProjection(eval, norm, state.previous)
++	if err != nil {
++		return nil, state, err
++	}
++	next := timeMixState{previous: norm, scan: state.scan}
++	advance, err := next.scan.step(eval, tm.window, x, tm.wout.level+balancedGateDepth, refresh)
++	if err != nil {
++		return nil, state, err
++	}
++	gate, err := balancedTimeGate(eval, advance.signal, tm.weights)
++	if err != nil {
++		return nil, state, err
++	}
++	if gate.Level() < tm.wout.level {
++		return nil, state, fmt.Errorf("balanced gate left level %d, want at least %d", gate.Level(), tm.wout.level)
++	}
++	eval.DropLevel(gate, gate.Level()-tm.wout.level)
++	out, _, err := tm.wout.apply(gate, eval, tm.woutGPU, false)
++	return out, next, err
++}
++
++func balancedTimeGate(eval *ckks.Evaluator, z *rlwe.Ciphertext, w timeMixWeights) (*rlwe.Ciphertext, error) {
++	linear, err := multiplyRescale(eval, z, w.p0)
++	if err != nil {
++		return nil, err
++	}
++	factor, err := multiplyRescale(eval, z, w.p2)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Add(factor, w.p1, factor); err != nil {
++		return nil, err
++	}
++	square, err := multiplyRescale(eval, z, z)
++	if err != nil {
++		return nil, err
++	}
++	gate, err := multiplyRescale(eval, square, factor)
++	if err != nil {
++		return nil, err
++	}
++	return gate, eval.Add(gate, linear, gate)
++}
+diff --git a/ckks/compact_time_radeon_test.go b/ckks/compact_time_radeon_test.go
+new file mode 100644
+index 0000000..fb5aecc
+--- /dev/null
++++ b/ckks/compact_time_radeon_test.go
+@@ -0,0 +1,97 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonCompactTrainedTimeBranch(t *testing.T) {
++	dir, fitsPath, device := os.Getenv("COMPACT_TIME_FIXTURES"), os.Getenv("COMPACT_TIME_FITS"), os.Getenv("RADEON_TEST_GPU")
++	if dir == "" || fitsPath == "" || device == "" {
++		t.Skip("set COMPACT_TIME_FIXTURES, COMPACT_TIME_FITS, and RADEON_TEST_GPU")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	inGPU, err := openGPU(device, params.N(), compactTimeInputLevel+1, blockBaby, 2*blockWidth)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer inGPU.close()
++	outGPU, err := openGPU(device, params.N(), timeOutputLevel+1, blockBaby, 2*blockWidth)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer outGPU.close()
++	kg := rlwe.NewKeyGenerator(params)
++	secret := kg.GenSecretKeyNew()
++	keys := rlwe.NewMemEvaluationKeySet(kg.GenRelinearizationKeyNew(secret), kg.GenGaloisKeysNew(blockGaloisElements(params), secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	encoder, encryptor, client := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	for _, block := range []int{0, 18} {
++		name := "pbd430a-block.bin"
++		if block != 0 {
++			name = fmt.Sprintf("pbd430a-block-%02d.bin", block)
++		}
++		f, err := readBlockFixture(filepath.Join(dir, name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if f.sequences != 2 || f.steps != 3 {
++			t.Fatal("expected two distinct three-token fixture sequences")
++		}
++		fit, err := readTimeNormalizationFit(fitsPath, block)
++		useBias := len(f.norms[0].coefficients) > 16
++		if err != nil || !fit.Fits || useBias != (block == 0) {
++			t.Fatalf("unexpected normalization fit for block %d: %v", block, err)
++		}
++		branch, err := newCompactTimeMix(params, f.time, f.width, blockBaby, inGPU, outGPU)
++		if err != nil {
++			t.Fatal(err)
++		}
++		for sequence := range f.sequences {
++			var state timeMixState
++			for step := range f.steps {
++				expected := f.samples[sequence*f.steps+step]
++				input, err := encryptBlockInput(params, encoder, encryptor, expected.input)
++				if err != nil {
++					t.Fatal(err)
++				}
++				norm, err := compactTimeNormalization(eval, input, f.timeGain, f.norms[0], fit)
++				if err != nil {
++					t.Fatal(err)
++				}
++				normGap, err := checkBlockValues(encoder, client, norm, expected.timeNorm, 1e-4, 2e-3)
++				if err != nil {
++					t.Fatalf("block %d compact normalization: %v", block, err)
++				}
++				result, next, err := branch.step(eval, norm, state, func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					return nil, fmt.Errorf("unexpected refresh before the fourth replay step")
++				})
++				if err != nil {
++					t.Fatalf("block %d compact projection: %v", block, err)
++				}
++				if norm.Level() != 6 || result.Level() != 1 || len(next.scan.pending) != step+1 {
++					t.Fatalf("block %d produced the wrong ciphertext levels or scan state", block)
++				}
++				residual, err := eval.AddNew(input, result)
++				if err != nil {
++					t.Fatal(err)
++				}
++				residualGap, err := checkBlockValues(encoder, client, residual, expected.timeResidual, 5e-5, 2e-3)
++				if err != nil {
++					t.Fatalf("block %d compact time residual: %v", block, err)
++				}
++				t.Logf("block=%d sequence=%d step=%d fitted=%t norm_level=%d branch_level=%d normalized_values=%d residual_values=%d norm_max=%.6g residual_max=%.6g",
++					block, sequence+1, step+1, useBias, norm.Level(), result.Level(), f.width, f.width, normGap.MaxAbsolute, residualGap.MaxAbsolute)
++				state = next
++			}
++		}
++	}
++}
+diff --git a/ckks/normalization.go b/ckks/normalization.go
+index 99318fa..407d6fa 100644
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -18,6 +18,10 @@ import (
+ const rmsEpsilon = 1e-5
+ 
+ func rmsNormalize(eval *ckks.Evaluator, ct *rlwe.Ciphertext, gain []float64, approximation normPolynomial) (*rlwe.Ciphertext, error) {
++	return normalizeRMS(eval, ct, gain, approximation, false)
++}
++
++func normalizeRMS(eval *ckks.Evaluator, ct *rlwe.Ciphertext, gain []float64, approximation normPolynomial, canonical bool) (*rlwe.Ciphertext, error) {
+ 	// Use an exact integer multiplier to keep small embedding variances away
+ 	// from the CKKS rescale noise floor.
+ 	amplification := math.Exp2(math.Max(0, math.Floor(-math.Log2(approximation.upper)/2)))
+@@ -47,6 +51,13 @@ func rmsNormalize(eval *ckks.Evaluator, ct *rlwe.Ciphertext, gain []float64, app
+ 		coefficients[i] = value / amplification
+ 	}
+ 	inverse := bignum.NewPolynomial(bignum.Chebyshev, coefficients, [2]float64{-1, 1})
++	if canonical {
++		weighted, err := multiplyRescale(eval, amplified, gain)
++		if err != nil {
++			return nil, err
++		}
++		return finishNormalizationAtDefaultScale(eval, scaled, weighted, inverse)
++	}
+ 	factor, err := polynomial.NewEvaluator(*params, eval).Evaluate(scaled, inverse, params.DefaultScale())
+ 	if err != nil {
+ 		return nil, fmt.Errorf("inverse square root: %w", err)
+diff --git a/ckks/scan_window.go b/ckks/scan_window.go
+new file mode 100644
+index 0000000..8c23747
+--- /dev/null
++++ b/ckks/scan_window.go
+@@ -0,0 +1,138 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type windowWeights struct {
++	projected, checkpoint [][]float64
++}
++
++type scanPlan struct {
++	scan, readout windowWeights
++}
++
++func newScanPlan(decay, gain, direct []float64, size int) scanPlan {
++	weights := func() windowWeights {
++		return windowWeights{projected: make([][]float64, size), checkpoint: make([][]float64, size+1)}
++	}
++	p := scanPlan{scan: weights(), readout: weights()}
++	for lag := 0; lag < size; lag++ {
++		p.scan.projected[lag] = make([]float64, len(decay))
++		p.readout.projected[lag] = make([]float64, len(decay))
++		p.scan.checkpoint[lag+1] = make([]float64, len(decay))
++		p.readout.checkpoint[lag+1] = make([]float64, len(decay))
++	}
++	for i, a := range decay {
++		power := 1.0
++		for lag := 0; lag < size; lag++ {
++			weight := power * (1 - a)
++			p.scan.projected[lag][i] = weight
++			p.readout.projected[lag][i] = gain[i] * weight
++			power *= a
++			p.scan.checkpoint[lag+1][i] = power
++			p.readout.checkpoint[lag+1][i] = gain[i] * power
++		}
++		p.readout.projected[0][i] += direct[i]
++	}
++	return p
++}
++
++type scanWindow struct {
++	checkpoint *rlwe.Ciphertext
++	pending    []*rlwe.Ciphertext
++}
++
++type scanAdvance struct {
++	signal, savedScan *rlwe.Ciphertext
++}
++
++func (s *scanWindow) step(eval *ckks.Evaluator, plan scanPlan, x *rlwe.Ciphertext, requiredSignalLevel int, refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (scanAdvance, error) {
++	var out scanAdvance
++	checkpoint := s.checkpoint
++	if checkpoint != nil && len(s.pending) == 0 && checkpoint.Level() <= requiredSignalLevel {
++		var err error
++		checkpoint, err = refresh(checkpoint)
++		if err != nil {
++			return out, err
++		}
++	}
++	pending := append(s.pending, x)
++	var err error
++	if out.signal, err = windowWeightedSum(eval, pending, checkpoint, plan.readout); err != nil {
++		return out, err
++	}
++	if out.signal.Level() < requiredSignalLevel {
++		return out, fmt.Errorf("scan readout at level %d needs level %d", out.signal.Level(), requiredSignalLevel)
++	}
++	if len(pending) == len(plan.scan.projected) {
++		if out.savedScan, err = windowWeightedSum(eval, pending, checkpoint, plan.scan); err != nil {
++			return out, err
++		}
++		s.checkpoint = out.savedScan
++		s.pending = nil
++	} else {
++		s.checkpoint = checkpoint
++		s.pending = pending
++	}
++	return out, nil
++}
++
++func windowWeightedSum(eval *ckks.Evaluator, inputs []*rlwe.Ciphertext, checkpoint *rlwe.Ciphertext, weights windowWeights) (*rlwe.Ciphertext, error) {
++	level := inputs[0].Level()
++	for _, input := range inputs[1:] {
++		level = min(level, input.Level())
++	}
++	if checkpoint != nil {
++		level = min(level, checkpoint.Level())
++	}
++	if level <= 0 {
++		return nil, fmt.Errorf("windowed scan has no rescale prime")
++	}
++	params := eval.GetParameters()
++	canonical := params.DefaultScale()
++	target := canonical.Mul(rlwe.NewScale(params.Q()[level]))
++	encoded := ckks.NewPlaintext(*params, level)
++	encoded.LogDimensions = inputs[0].LogDimensions
++	var sum *rlwe.Ciphertext
++	add := func(input *rlwe.Ciphertext, coefficient []float64) error {
++		encoded.Scale = target.Div(input.Scale)
++		if err := eval.Encoder.Encode(coefficient, encoded); err != nil {
++			return err
++		}
++		product, err := eval.MulNew(input, encoded)
++		if err != nil {
++			return err
++		}
++		if !product.Scale.InDelta(target, 45) {
++			return fmt.Errorf("windowed scan product scale differs from target")
++		}
++		product.Scale = target
++		if sum == nil {
++			sum = product
++			return nil
++		}
++		return eval.Add(sum, product, sum)
++	}
++	for i, input := range inputs {
++		if err := add(input, weights.projected[len(inputs)-i-1]); err != nil {
++			return nil, err
++		}
++	}
++	if checkpoint != nil {
++		if err := add(checkpoint, weights.checkpoint[len(inputs)]); err != nil {
++			return nil, err
++		}
++	}
++	if err := eval.Rescale(sum, sum); err != nil {
++		return nil, err
++	}
++	if sum.Level() != level-1 || !sum.Scale.InDelta(canonical, 45) {
++		return nil, fmt.Errorf("windowed scan rescale did not produce level %d at canonical scale", level-1)
++	}
++	sum.Scale = canonical
++	return sum, nil
++}
+diff --git a/ckks/time_mix.go b/ckks/time_mix.go
+index d402b40..78ec339 100644
+--- a/ckks/time_mix.go
++++ b/ckks/time_mix.go
+@@ -86,10 +86,17 @@ type timeMixEvaluator struct {
+ 	winGPU, woutGPU                                        *gpuProjection
+ 	eval                                                   *ckks.Evaluator
+ 	mix, previousMix, decay, inject, c, direct, p0, p1, p2 []float64
++	window                                                 *windowedTimeMix
+ }
+ 
+ type timeMixState struct {
+-	previous, scan *rlwe.Ciphertext
++	previous *rlwe.Ciphertext
++	scan     scanWindow
++}
++
++type windowedTimeMix struct {
++	plan    scanPlan
++	refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)
+ }
+ 
+ func multiplyRescale(eval *ckks.Evaluator, a *rlwe.Ciphertext, other rlwe.Operand) (*rlwe.Ciphertext, error) {
+@@ -121,13 +128,23 @@ func (tm *timeMixEvaluator) step(input *rlwe.Ciphertext, state timeMixState) (*r
+ 	if err != nil {
+ 		return nil, state, fmt.Errorf("W_in: %w", err)
+ 	}
+-	scan, err := tm.sumProducts(x, tm.inject, state.scan, tm.decay)
+-	if err != nil {
+-		return nil, state, fmt.Errorf("encrypted scan: %w", err)
+-	}
+-	z, err := tm.sumProducts(scan, tm.c, x, tm.direct)
+-	if err != nil {
+-		return nil, state, fmt.Errorf("scan output: %w", err)
++	next := timeMixState{previous: input, scan: state.scan}
++	var z *rlwe.Ciphertext
++	if tm.window == nil {
++		next.scan.checkpoint, err = tm.sumProducts(x, tm.inject, state.scan.checkpoint, tm.decay)
++		if err != nil {
++			return nil, state, fmt.Errorf("encrypted scan: %w", err)
++		}
++		z, err = tm.sumProducts(next.scan.checkpoint, tm.c, x, tm.direct)
++		if err != nil {
++			return nil, state, fmt.Errorf("scan output: %w", err)
++		}
++	} else {
++		advance, err := next.scan.step(tm.eval, tm.window.plan, x, tm.wout.level+3, tm.window.refresh)
++		if err != nil {
++			return nil, state, fmt.Errorf("windowed scan: %w", err)
++		}
++		z = advance.signal
+ 	}
+ 
+ 	// Evaluate the pretrained cubic z*(p0 + z*(p1 + p2*z)).
+@@ -152,7 +169,7 @@ func (tm *timeMixEvaluator) step(input *rlwe.Ciphertext, state timeMixState) (*r
+ 	if err != nil {
+ 		return nil, state, fmt.Errorf("W_out: %w", err)
+ 	}
+-	return out, timeMixState{previous: input, scan: scan}, nil
++	return out, next, nil
+ }
+ 
+ func exerciseTimeMix(path, device, report string) error {
+@@ -223,7 +240,7 @@ func exerciseTimeMix(path, device, report string) error {
+ 		if err != nil {
+ 			return fmt.Errorf("recurrent step %d: %w", i, err)
+ 		}
+-		states[i] = carry.scan
++		states[i] = carry.scan.checkpoint
+ 		fmt.Printf("Evaluated encrypted recurrent step %d/%d\n", i+1, len(c.input))
+ 	}
+ 	verify := func(label string, observed []*rlwe.Ciphertext, expected [][]float64, tolerance float64) (float64, error) {
+diff --git a/ckks/variance_bias.go b/ckks/variance_bias.go
+index 2cff789..19638ff 100644
+--- a/ckks/variance_bias.go
++++ b/ckks/variance_bias.go
+@@ -77,12 +77,16 @@ func normalizeWithVarianceBias(eval *ckks.Evaluator, input *rlwe.Ciphertext, gai
+ 	if err := eval.Add(square, fit.Bias, square); err != nil {
+ 		return nil, err
+ 	}
+-	params := eval.GetParameters()
+ 	inverse := bignum.NewPolynomial(bignum.Chebyshev, fit.Coefficients, [2]float64{-1, 1})
+ 	weighted, err := multiplyRescale(eval, amplified, gain)
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	return finishNormalizationAtDefaultScale(eval, square, weighted, inverse)
++}
++
++func finishNormalizationAtDefaultScale(eval *ckks.Evaluator, square, weighted *rlwe.Ciphertext, inverse bignum.Polynomial) (*rlwe.Ciphertext, error) {
++	params := eval.GetParameters()
+ 	levels := params.LevelsConsumedPerRescaling()
+ 	factorLevel := square.Level() - levels*inverse.Depth()
+ 	if factorLevel < levels || weighted.Level() < factorLevel {
