@@ -297,6 +297,22 @@ export RADEON_SEEDED_SESSION=1
 
 In the same shell, run the two-request check under [Smaller residual rotation keys](#smaller-residual-rotation-keys), starting at the `reference=` assignment. The environment variable also enables seeded startup for `-generate` when the client and evaluator both use the seeded-session patch.
 
+### Trimmed seeded session startup
+
+The trimmed format generates 52 projection rotation keys and seven bootstrap decoding rotation keys at the levels where they are used. The bootstrap relinearization key uses level 22. The evaluator checks the expected key levels and shapes before expansion.
+
+The RX 5700 XT two-request test sent 4,626,932,477 bytes for one starting token, 19.1% fewer than the full-level seeded request. Both replies matched all 2,048 hidden values. Maximum absolute error was 1.47 × 10⁻⁵ for the first reply and 1.39 × 10⁻⁵ for the second. The evaluator ran all 360 expected Radeon key-switch products. The device was active in all 1,622 power samples. The test covers startup traffic over a local pipe and two trained blocks.
+
+Apply the [trimmed seeded-session patch](trimmed-seeded-session.patch) after the [Radeon refresh patch](radeon-refresh.patch). Use the same build on both sides of the encrypted session.
+
+```bash
+git apply --check results/trimmed-seeded-session.patch
+git apply results/trimmed-seeded-session.patch
+export RADEON_SEEDED_SESSION=trimmed RADEON_GPU_REFRESH=1
+```
+
+Run the two-request check under [Smaller residual rotation keys](#smaller-residual-rotation-keys), starting at the `reference=` assignment.
+
 ### Radeon key switching in tuned generation
 
 The evaluator used two CPU workers for decomposition and the RX 5700 XT for 360 key-switch products across 10 refreshes. The two replies matched all 2,048 reference values across the first two trained blocks. Maximum absolute error was 1.40 × 10⁻⁵ on the first reply and 1.37 × 10⁻⁵ on the second. The Radeon was active at every one of 2,235 power-state samples.

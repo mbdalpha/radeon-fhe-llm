@@ -7,6 +7,7 @@
 !/results/scale-aligned-14-prime.patch
 !/results/pruned-residual-keys.patch
 !/results/seeded-session.patch
+!/results/trimmed-seeded-session.patch
 !/results/radeon-refresh.patch
 !/results/radeon-heartbeat.c
 !/results/screen-time-mix-depth.py

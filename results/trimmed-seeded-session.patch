@@ -1,0 +1,387 @@
+diff --git a/ckks/seeded_keys.go b/ckks/seeded_keys.go
+index 5d3b7dd..ffd1837 100644
+--- a/ckks/seeded_keys.go
++++ b/ckks/seeded_keys.go
+@@ -9,14 +9,75 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-func seededKeySet(params ckks.Parameters, secret *rlwe.SecretKey, rotations []uint64) *rlwe.MemEvaluationKeySet {
++type seededKeyPlan struct {
++	relinearization int
++	rotations       map[uint64]int
++}
++
++func fullSeededKeyPlan(params ckks.Parameters, rotations []uint64) seededKeyPlan {
++	maximum := params.MaxLevelQ()
++	plan := seededKeyPlan{relinearization: maximum, rotations: make(map[uint64]int, len(rotations))}
++	for _, rotation := range rotations {
++		plan.rotations[rotation] = maximum
++	}
++	return plan
++}
++
++func residualSeededKeyPlan(params ckks.Parameters, rotations []uint64, width, projectionLevel int, trim bool) seededKeyPlan {
++	plan := fullSeededKeyPlan(params, rotations)
++	if !trim {
++		return plan
++	}
++	full := make(map[uint64]bool)
++	for _, rotation := range params.GaloisElementsForInnerSum(1, width) {
++		full[rotation] = true
++	}
++	full[params.GaloisElementForComplexConjugation()] = true
++	for rotation := range plan.rotations {
++		if !full[rotation] {
++			plan.rotations[rotation] = projectionLevel
++		}
++	}
++	return plan
++}
++
++func bootstrapSeededKeyPlan(settings bootstrapping.Parameters, trim bool) seededKeyPlan {
++	params := settings.BootstrappingParameters
++	plan := fullSeededKeyPlan(params, settings.GaloisElements(params))
++	if !trim {
++		return plan
++	}
++	// Trace and coefficients-to-slots can use the full bootstrap modulus.
++	full := make(map[uint64]bool)
++	for _, rotation := range rlwe.GaloisElementsForTrace(params, settings.CoeffsToSlotsParameters.LogSlots) {
++		full[rotation] = true
++	}
++	for _, rotation := range settings.CoeffsToSlotsParameters.GaloisElements(params) {
++		full[rotation] = true
++	}
++	full[params.GaloisElementForComplexConjugation()] = true
++	for _, rotation := range settings.SlotsToCoeffsParameters.GaloisElements(params) {
++		if !full[rotation] {
++			plan.rotations[rotation] = settings.SlotsToCoeffsParameters.LevelQ
++		}
++	}
++	plan.relinearization = settings.Mod1ParametersLiteral.LevelQ
++	return plan
++}
++
++func seededKeySet(params ckks.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) *rlwe.MemEvaluationKeySet {
+ 	keygen := rlwe.NewKeyGenerator(params)
+-	options := rlwe.EvaluationKeyParameters{Compressed: true}
+-	return rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret, options),
+-		keygen.GenGaloisKeysNew(rotations, secret, options)...)
++	relinearization := keygen.GenRelinearizationKeyNew(secret,
++		rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &plan.relinearization})
++	rotations := make([]*rlwe.GaloisKey, 0, len(plan.rotations))
++	for element, level := range plan.rotations {
++		rotations = append(rotations, keygen.GenGaloisKeyNew(element, secret,
++			rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &level}))
++	}
++	return rlwe.NewMemEvaluationKeySet(relinearization, rotations...)
+ }
+ 
+-func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretKey) (*bootstrapping.EvaluationKeys, error) {
++func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (*bootstrapping.EvaluationKeys, error) {
+ 	params := settings.BootstrappingParameters
+ 	if params.N() != settings.ResidualParameters.N() ||
+ 		params.RingType() != ring.Standard || settings.ResidualParameters.RingType() != ring.Standard {
+@@ -30,8 +91,7 @@ func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretK
+ 	scratch := q.NewPoly()
+ 	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, q, secret.Value.Q, scratch, expanded.Value.Q)
+ 	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, params.RingP(), secret.Value.Q, scratch, expanded.Value.P)
+-	rotations := append(settings.GaloisElements(params), params.GaloisElementForComplexConjugation())
+-	keys := &bootstrapping.EvaluationKeys{MemEvaluationKeySet: seededKeySet(params, expanded, rotations)}
++	keys := &bootstrapping.EvaluationKeys{MemEvaluationKeySet: seededKeySet(params, expanded, plan)}
+ 	if settings.EphemeralSecretWeight != 0 {
+ 		sparse, err := rlwe.NewParametersFromLiteral(rlwe.ParametersLiteral{
+ 			LogN: params.LogN(), Q: params.Q()[:1], P: params.P()[:1],
+@@ -47,26 +107,27 @@ func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretK
+ 	return keys, nil
+ }
+ 
+-func expandSeededKeySet(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters) error {
+-	if keys == nil || keys.RelinearizationKey == nil || len(keys.GaloisKeys) == 0 {
+-		return fmt.Errorf("missing seeded evaluation keys")
++func expandSeededKeySet(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) error {
++	if keys == nil || keys.RelinearizationKey == nil || len(keys.GaloisKeys) != len(plan.rotations) {
++		return fmt.Errorf("seeded evaluation keys differ from the circuit key plan")
+ 	}
+-	if err := expandSeededKey(&keys.RelinearizationKey.EvaluationKey, params); err != nil {
++	if err := expandSeededKey(&keys.RelinearizationKey.EvaluationKey, params, plan.relinearization); err != nil {
+ 		return fmt.Errorf("relinearization key: %w", err)
+ 	}
+-	for rotation, key := range keys.GaloisKeys {
+-		if key == nil {
+-			return fmt.Errorf("missing rotation key %d", rotation)
++	for rotation, level := range plan.rotations {
++		key := keys.GaloisKeys[rotation]
++		if key == nil || key.GaloisElement != rotation || key.NthRoot != params.RingQ().NthRoot() {
++			return fmt.Errorf("invalid seeded rotation key %d", rotation)
+ 		}
+-		if err := expandSeededKey(&key.EvaluationKey, params); err != nil {
++		if err := expandSeededKey(&key.EvaluationKey, params, level); err != nil {
+ 			return fmt.Errorf("rotation key %d: %w", rotation, err)
+ 		}
+ 	}
+ 	return nil
+ }
+ 
+-func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters) error {
+-	digits := params.BaseRNSDecompositionVectorSize(params.MaxLevelQ(), params.MaxLevelP())
++func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int) error {
++	digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 	if key.Seed == nil || key.BaseTwoDecomposition != 0 || len(key.Value) != digits {
+ 		return fmt.Errorf("unexpected seeded key decomposition")
+ 	}
+@@ -75,7 +136,7 @@ func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters) error {
+ 			return fmt.Errorf("unexpected seeded key components")
+ 		}
+ 		poly := row[0][0]
+-		if !keyPolynomialMatches(poly.Q, params.QCount(), params.N()) ||
++		if !keyPolynomialMatches(poly.Q, level+1, params.N()) ||
+ 			!keyPolynomialMatches(poly.P, params.PCount(), params.N()) {
+ 			return fmt.Errorf("seeded key dimensions differ from session parameters")
+ 		}
+diff --git a/ckks/seeded_keys_test.go b/ckks/seeded_keys_test.go
+index a94d415..2c1a6ad 100644
+--- a/ckks/seeded_keys_test.go
++++ b/ckks/seeded_keys_test.go
+@@ -28,29 +28,15 @@ func TestSeededBootstrapRoundTrip(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
+-	seeded, err := seededBootstrapKeys(settings, secret)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	encoded, err := seeded.MarshalBinary()
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	var restored bootstrapping.EvaluationKeys
+-	if err := restored.UnmarshalBinary(encoded); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := expandSeededKeySet(restored.MemEvaluationKeySet, settings.BootstrappingParameters); err != nil {
+-		t.Fatal(err)
+-	}
+ 	ordinary, _, err := settings.GenEvaluationKeys(secret)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if len(encoded) != seeded.BinarySize() || len(encoded) >= ordinary.BinarySize() ||
+-		restored.BinarySize() != ordinary.BinarySize() {
+-		t.Fatalf("unexpected key sizes: serialized %d, expanded %d, standard %d",
+-			len(encoded), restored.BinarySize(), ordinary.BinarySize())
++	full, fullBytes := roundTripSeededBootstrap(t, settings, secret, false)
++	trimmed, trimmedBytes := roundTripSeededBootstrap(t, settings, secret, true)
++	if full.BinarySize() != ordinary.BinarySize() || fullBytes >= ordinary.BinarySize() || trimmedBytes >= fullBytes {
++		t.Fatalf("unexpected refresh key sizes: standard %d, full seeded %d, trimmed seeded %d",
++			ordinary.BinarySize(), fullBytes, trimmedBytes)
+ 	}
+ 
+ 	expected := make([]float64, 1<<logSlots)
+@@ -73,7 +59,8 @@ func TestSeededBootstrapRoundTrip(t *testing.T) {
+ 		keys *bootstrapping.EvaluationKeys
+ 	}{
+ 		{"ordinary", ordinary},
+-		{"seeded", &restored},
++		{"seeded", full},
++		{"trimmed seeded", trimmed},
+ 	} {
+ 		evaluator, err := bootstrapping.NewEvaluator(settings, trial.keys)
+ 		if err != nil {
+@@ -99,5 +86,107 @@ func TestSeededBootstrapRoundTrip(t *testing.T) {
+ 		}
+ 		t.Logf("%s refresh restored %d values with maximum error %.6g", trial.name, len(values), worst)
+ 	}
+-	t.Logf("seeded refresh keys used %d bytes, expanded keys used %d bytes", len(encoded), ordinary.BinarySize())
++	t.Logf("ordinary refresh bytes %d, seeded refresh bytes %d, trimmed seeded refresh bytes %d",
++		ordinary.BinarySize(), fullBytes, trimmedBytes)
++}
++
++func roundTripSeededBootstrap(t *testing.T, settings bootstrapping.Parameters, secret *rlwe.SecretKey, trim bool) (*bootstrapping.EvaluationKeys, int) {
++	t.Helper()
++	plan := bootstrapSeededKeyPlan(settings, trim)
++	seeded, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoded, err := seeded.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	var restored bootstrapping.EvaluationKeys
++	if len(encoded) != seeded.BinarySize() {
++		t.Fatalf("refresh key size: %d bytes serialized, %d expected", len(encoded), seeded.BinarySize())
++	}
++	if err := restored.UnmarshalBinary(encoded); err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(restored.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
++		t.Fatal(err)
++	}
++	return &restored, len(encoded)
++}
++
++func TestSeededResidualKeyLevels(t *testing.T) {
++	const logSlots, projectionLevel = 6, 2
++	const width = 1 << logSlots
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{43, 50, 35, 35, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
++		Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	rotations := []uint64{params.GaloisElement(1), params.GaloisElement(3)}
++	full := residualSeededKeyPlan(params, rotations, width, projectionLevel, false)
++	trimmed := residualSeededKeyPlan(params, rotations, width, projectionLevel, true)
++	if trimmed.rotations[rotations[0]] != params.MaxLevel() || trimmed.rotations[rotations[1]] != projectionLevel {
++		t.Fatal("residual plan must retain the inner-sum key and trim the projection key")
++	}
++
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	fullSize := seededKeySet(params, secret, full).BinarySize()
++	keys := seededKeySet(params, secret, trimmed)
++	encoded, err := keys.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(encoded) != keys.BinarySize() || len(encoded) >= fullSize {
++		t.Fatalf("unexpected residual key sizes: seeded %d, trimmed %d", fullSize, len(encoded))
++	}
++	var restored rlwe.MemEvaluationKeySet
++	if err := restored.UnmarshalBinary(encoded); err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(&restored, params, full); err == nil {
++		t.Fatal("trimmed residual wire keys were accepted under the full-level plan")
++	}
++	restored = rlwe.MemEvaluationKeySet{}
++	if err := restored.UnmarshalBinary(encoded); err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(&restored, params, trimmed); err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	evaluator := ckks.NewEvaluator(params, &restored)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decryptor := rlwe.NewDecryptor(params, secret)
++	values := make([]float64, width)
++	for i := range values {
++		values[i] = float64(i*i-33*i) / 4096
++	}
++	for _, trial := range []struct{ shift, level int }{{1, params.MaxLevel()}, {3, projectionLevel}} {
++		plaintext := ckks.NewPlaintext(params, trial.level)
++		plaintext.LogDimensions.Cols = logSlots
++		if err := encoder.Encode(values, plaintext); err != nil {
++			t.Fatal(err)
++		}
++		input, err := encryptor.EncryptNew(plaintext)
++		if err != nil {
++			t.Fatal(err)
++		}
++		rotated, err := evaluator.RotateNew(input, trial.shift)
++		if err != nil {
++			t.Fatal(err)
++		}
++		output := make([]float64, width)
++		if err := encoder.Decode(decryptor.DecryptNew(rotated), output); err != nil {
++			t.Fatal(err)
++		}
++		for i, observed := range output {
++			expected := values[(i+trial.shift)%width]
++			if !(math.Abs(observed-expected) < 2e-5) {
++				t.Fatalf("rotation %d at level %d, slot %d: got %g, want %g", trial.shift, trial.level, i, observed, expected)
++			}
++		}
++	}
++	t.Logf("seeded residual bytes %d, trimmed seeded residual bytes %d", fullSize, len(encoded))
+ }
+diff --git a/ckks/split.go b/ckks/split.go
+index ac58b8f..9bf9999 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -24,18 +24,23 @@ type splitRequest struct {
+ }
+ 
+ var (
+-	splitTag         = [4]byte{'R', 'C', 'E', '1'}
+-	sessionTag       = [4]byte{'R', 'C', 'E', '2'}
+-	seededSessionTag = [4]byte{'R', 'C', 'E', '3'}
++	splitTag          = [4]byte{'R', 'C', 'E', '1'}
++	sessionTag        = [4]byte{'R', 'C', 'E', '2'}
++	seededSessionTag  = [4]byte{'R', 'C', 'E', '3'}
++	trimmedSessionTag = [4]byte{'R', 'C', 'E', '4'}
+ )
+ 
+ const maxPromptTokens = 32
+ 
+ func generationRequestTag() [4]byte {
+-	if os.Getenv("RADEON_SEEDED_SESSION") == "1" {
++	switch os.Getenv("RADEON_SEEDED_SESSION") {
++	case "1":
+ 		return seededSessionTag
++	case "trimmed":
++		return trimmedSessionTag
++	default:
++		return sessionTag
+ 	}
+-	return sessionTag
+ }
+ 
+ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+@@ -43,11 +48,13 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
+ 	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
+ 		return err
+ 	}
+-	seeded := request.Tag == seededSessionTag
++	trim := request.Tag == trimmedSessionTag
++	seeded := request.Tag == seededSessionTag || trim
+ 	rotations := blockGaloisElements(params)
+ 	var keys *rlwe.MemEvaluationKeySet
+ 	if seeded {
+-		keys = seededKeySet(params, secret, rotations)
++		plan := residualSeededKeyPlan(params, rotations, blockWidth, timeProjectionLevel, trim)
++		keys = seededKeySet(params, secret, plan)
+ 	} else {
+ 		keygen := rlwe.NewKeyGenerator(params)
+ 		keys = rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(rotations, secret)...)
+@@ -64,7 +71,7 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
+ 	}
+ 	var bootstrapKeys *bootstrapping.EvaluationKeys
+ 	if seeded {
+-		bootstrapKeys, err = seededBootstrapKeys(settings, secret)
++		bootstrapKeys, err = seededBootstrapKeys(settings, secret, bootstrapSeededKeyPlan(settings, trim))
+ 	} else {
+ 		bootstrapKeys, _, err = settings.GenEvaluationKeys(secret)
+ 	}
+@@ -141,7 +148,7 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 		if request.Steps < 1 || request.Steps > 3 || request.Count < 1 || request.Count > 8*request.Steps {
+ 			return fmt.Errorf("invalid fixed-prefix request dimensions")
+ 		}
+-	case sessionTag, seededSessionTag:
++	case sessionTag, seededSessionTag, trimmedSessionTag:
+ 		if request.Steps != request.Count || request.Count < 1 || request.Count > maxPromptTokens {
+ 			return fmt.Errorf("invalid generation prompt length")
+ 		}
+@@ -168,13 +175,16 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 			return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+ 		}
+ 	}
+-	if request.Tag == seededSessionTag {
++	trim := request.Tag == trimmedSessionTag
++	if request.Tag == seededSessionTag || trim {
+ 		started := time.Now()
+-		if err := expandSeededKeySet(&keys, params); err != nil {
++		residualPlan := residualSeededKeyPlan(params, blockGaloisElements(params), blockWidth, timeProjectionLevel, trim)
++		if err := expandSeededKeySet(&keys, params, residualPlan); err != nil {
+ 			return fmt.Errorf("expand residual evaluation keys: %w", err)
+ 		}
+ 		residualExpanded := time.Now()
+-		if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters); err != nil {
++		refreshPlan := bootstrapSeededKeyPlan(settings, trim)
++		if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan); err != nil {
+ 			return fmt.Errorf("expand refresh evaluation keys: %w", err)
+ 		}
+ 		fmt.Fprintf(os.Stderr, "Seeded expansion: residual %s, refresh %s\n",
