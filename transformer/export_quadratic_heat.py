@@ -1,4 +1,4 @@
-"""Fold a calibrated per-channel quadratic into the last GPT-2 MLP."""
+"""Export calibrated or trained one-square MLPs for a folded GPT-2 circuit."""
 
 import argparse
 import hashlib
@@ -42,7 +42,8 @@ def write_weights(source, output, replacements):
         by_path = {}
         for name, value in replacements.items():
             info = tensors[name]
-            assert list(value.shape) == info['shape'] and np.isfinite(value).all(), name
+            if list(value.shape) != info['shape'] or value.dtype.kind != 'f' or not np.isfinite(value).all():
+                raise ValueError(f'invalid replacement tensor {name}')
             by_path[info['path']] = np.asarray(value, dtype=info['dtype']).tobytes()
         for name in source_file.namelist():
             member = ZipInfo(name)
@@ -53,40 +54,79 @@ def write_weights(source, output, replacements):
                     shutil.copyfileobj(original, destination)
 
 
+def load_projections(path):
+    with np.load(path, allow_pickle=False) as archive:
+        supplied = set(archive.files)
+        replacements = {}
+        layers = []
+        for layer in range(12):
+            names = block_names(layer)
+            keys = {names[name] for name in ('up_w', 'up_b', 'down_w', 'down_b')}
+            if not supplied.intersection(keys):
+                continue
+            if not keys.issubset(supplied):
+                raise ValueError(f'expected all four MLP tensors for block {layer}')
+            layers.append(layer)
+            replacements.update((key, archive[key]) for key in keys)
+        if not layers or supplied != replacements.keys():
+            raise ValueError('expected only complete GPT-2 MLP projections')
+        return layers, replacements
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    for key in ('weights', 'coefficients', 'configs', 'out'):
+    for key in ('weights', 'configs', 'out'):
         p.add_argument('--' + key, required=True, type=Path)
+    activation = p.add_mutually_exclusive_group(required=True)
+    activation.add_argument('--coefficients', type=Path)
+    activation.add_argument('--trained-projections', type=Path)
     args = p.parse_args()
-    coeff = np.load(args.coefficients, allow_pickle=False)
-    if not isinstance(coeff, np.ndarray) or coeff.shape != (3072, 3) or coeff.dtype.kind != 'f':
-        raise ValueError('expected a floating-point NumPy array with 3072 channels and three columns')
-    if np.any(coeff[:, 0] == 0) or not np.isfinite(coeff).all():
-        raise ValueError('expected finite coefficients and a nonzero quadratic term in each channel')
-    coeff = coeff.astype(np.float64)
     weights = args.out / 'weights.bin.zip'
     if weights.resolve() == args.weights.resolve():
         raise ValueError('the export must use a different weights file')
     args.out.mkdir(parents=True, exist_ok=True)
     source = RawStore(str(args.weights))
-    write_weights(args.weights, weights, fold(source, coeff))
+    original = None
+    details = {}
+    if args.coefficients is not None:
+        coeff = np.load(args.coefficients, allow_pickle=False)
+        if not isinstance(coeff, np.ndarray) or coeff.shape != (3072, 3) or coeff.dtype.kind != 'f':
+            raise ValueError('expected a floating-point NumPy array with 3072 channels and three columns')
+        if np.any(coeff[:, 0] == 0) or not np.isfinite(coeff).all():
+            raise ValueError('expected finite coefficients and a nonzero quadratic term in each channel')
+        coeff = coeff.astype(np.float64)
+        a, b, c = coeff.T
+        layers, replacements = [LAYER], fold(source, coeff)
+        original = {LAYER: lambda x: (a * x + b) * x + c}
+        details = {'layer': LAYER, 'coefficients_sha256': digest(args.coefficients)}
+    else:
+        layers, replacements = load_projections(args.trained_projections)
+        details = {'layers': layers, 'projections_sha256': digest(args.trained_projections)}
+    write_weights(args.weights, weights, replacements)
     cfg = json.loads(args.configs.read_text())
-    cfg['softgelu'][f'transformer.h.{LAYER}.mlp.act'] = {'method': 'monic'}
+    for layer in layers:
+        cfg['softgelu'][f'transformer.h.{layer}.mlp.act'] = {'method': 'monic'}
     cfg_path = args.out / 'configs.json'
     cfg_path.write_text(json.dumps(cfg, indent=2) + '\n')
-    a, b, c = coeff.T
-    original = {LAYER: lambda x: (a * x + b) * x + c}
-    monic = {LAYER: lambda u: u * u + u}
+    def square_plus_input(u):
+        return u * u + u
+
+    monic = dict.fromkeys(layers, square_plus_input)
     candidate = RawStore(str(weights))
     cases = []
     for prompt in PROMPTS:
         reference, observed = [], []
-        expected = greedy_reference(source, prompt, 4, mlp_activations=original, capture_logits=reference.append)
         actual = greedy_reference(candidate, prompt, 4, mlp_activations=monic, capture_logits=observed.append)
-        error = float(max(np.max(np.abs(x - y)) for x, y in zip(reference, observed, strict=True)))
-        if actual != expected or not np.isfinite(error) or error >= 1e-3:
-            raise RuntimeError(f'export changed exact generation, {expected=} {actual=} {error=}')
-        cases.append({'prompt_ids': prompt, 'generated_ids': actual, 'max_logit_error': error})
+        case = {'prompt_ids': prompt, 'generated_ids': actual}
+        if original is not None:
+            expected = greedy_reference(source, prompt, 4, mlp_activations=original, capture_logits=reference.append)
+            error = float(max(np.max(np.abs(x - y)) for x, y in zip(reference, observed, strict=True)))
+            if actual != expected or not np.isfinite(error) or error >= 1e-3:
+                raise RuntimeError(f'export changed exact generation, {expected=} {actual=} {error=}')
+            case['max_logit_error'] = error
+        elif not all(np.isfinite(logits).all() for logits in observed):
+            raise RuntimeError('export produced non-finite logits')
+        cases.append(case)
     np.savez(args.out / 'head.npz', gain=source.tensor(LNF + '.weight'), bias=source.tensor(LNF + '.bias'))
     oracle = args.out / 'oracle'
     oracle.mkdir(exist_ok=True)
@@ -98,8 +138,7 @@ def main():
     (oracle / 'all_blocks_L00_T16.json').write_text(json.dumps({'inp': inputs.tolist()}, allow_nan=False))
     (oracle / 'all_blocks_lm_head_steps_T16.json').write_text(json.dumps(
         {'steps': [{'logits': row} for row in results[0].tolist()]}, allow_nan=False))
-    result = {'layer': LAYER, 'weights_sha256': digest(weights), 'configs_sha256': digest(cfg_path),
-              'coefficients_sha256': digest(args.coefficients), 'reference': cases}
+    result = {**details, 'weights_sha256': digest(weights), 'configs_sha256': digest(cfg_path), 'reference': cases}
     (args.out / 'export.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)
 

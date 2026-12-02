@@ -92,3 +92,8 @@
 !/transformer/export_quadratic_heat.py
 !/results/desilo-blackwell-bootstrap.json
 !/results/verify-desilo-blackwell.py
+!/results/perseus-heat-distillation.json
+!/results/perseus-heat-monic-block9.patch
+!/results/perseus-heat-monic-block10.patch
+!/results/verify-distilled-heat.py
+!/transformer/distill_quadratic_heat.py

@@ -497,3 +497,31 @@ Over five synchronized GPU calls per operation after warmup, the single-call med
 python -m pip install 'desilofhe-cu132==2.2.0' 'numpy==2.5.5'
 CUDA_VISIBLE_DEVICES=0 python results/verify-desilo-blackwell.py
 ```
+
+## Distill one-square feed-forward layers
+
+The folded HEAT GPT-2 checkpoint served as the teacher. Each student trained only the input and output projections of its last one or three feed-forward layers. The GELU controls trained the same projections for the same 250 steps. Each run drew the same 128,000 training tokens and combined cross-entropy with logit distillation. The quadratic students evaluated `u * u + u` throughout training.
+
+| Trainable feed-forward layers | GELU test perplexity | Quadratic test perplexity | Compiled refresh sites with the quadratic |
+|---|---:|---:|---:|
+| Last one | 40.03 | 41.42 | 74 |
+| Last three | 39.89 | 44.23 | 72 |
+
+The perplexity comparison uses 282,368 held-out WikiText-2 test tokens per checkpoint. The folded HEAT teacher scored 41.71 perplexity and its compact client-head circuit had 75 refresh sites. The packed exports each matched all eight PyTorch reference token IDs over two prompts. The maximum difference between the PyTorch and packed-reference logits was 0.00120. Both packed simulations matched the plaintext top choice at all 16 positions. [Measurements](perseus-heat-distillation.json)
+
+Each trained quadratic checkpoint matched its plaintext reference on all 56 generated tokens from 14 public prompts. All 12 blocks ran on ciphertexts across 92 positions per checkpoint. The client and evaluator used separate OS users on one RTX PRO 6000 and communicated over a Unix socket. The evaluator reported no secret key. Each session transferred a 6.60 GB evaluation-key bundle. The maximum absolute logit difference was 1.040 for one quadratic layer and 0.393 for three. [Per-prompt results](perseus-heat-distillation.json)
+
+Train the students from the all-block folded checkpoint with CUDA PyTorch. Use the same public WikiText-2 data and tokenization files as in the LayerNorm experiment. Set `run` and `candidate` to absolute output paths. Choose `profile=monic-1` or `profile=monic-3`.
+
+```bash
+python transformer/distill_quadratic_heat.py --base "$base" --checkpoint runs/frozen-heat/all.pt \
+  --data "$data" --out "$run/distilled"
+PYTHONPATH="$perseus/python" python transformer/export_quadratic_heat.py \
+  --weights "$decode/folded/weights.bin.zip" --configs "$decode/bounded-configs.json" \
+  --trained-projections "$run/distilled/$profile.npz" --out "$candidate"
+PYTHONPATH="$perseus/python:$PWD/transformer" python results/verify-distilled-heat.py \
+  --base "$base" --checkpoint runs/frozen-heat/all.pt \
+  --projections "$run/distilled/$profile.npz" --candidate "$candidate"
+```
+
+Use the preceding client-head commands and the last-block placement patch for either checkpoint. For `monic-3`, also apply the [block 9](perseus-heat-monic-block9.patch) and [block 10](perseus-heat-monic-block10.patch) placement patches to the compact plan. Set the plan's `configs=` value to `"$candidate/configs.json"` and pass the new weights archive to the evaluator.

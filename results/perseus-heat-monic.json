@@ -10,7 +10,7 @@
     "seed": 877,
     "windows": 64,
     "window_tokens": 64,
-    "mlp_activations": 4032,
+    "mlp_activations": 4096,
     "table_shape": [
       3072,
       3
