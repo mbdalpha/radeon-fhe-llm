@@ -1,0 +1,105 @@
+{
+  "base_revision": "a0c87048d5562f180ac827551e5c579a783a4e6b",
+  "scope": "One trained block, two consecutive encrypted positions, RX 5700 XT projections, CPU CKKS refresh. Single candidate run.",
+  "layout": {
+    "coeffs_to_slots_log_scales": [
+      [
+        44
+      ],
+      [
+        44
+      ],
+      [
+        44
+      ]
+    ],
+    "slots_to_coeffs_log_scales": [
+      [
+        13,
+        14
+      ],
+      [
+        54
+      ]
+    ]
+  },
+  "parameter_screen": {
+    "published_revision": "2eb0e137e2874b03167956eeeb32d34632be41fe",
+    "scope": "Published modulus-bound lookup for the three ciphertext exposures. Use public inputs for this experimental profile.",
+    "exposures": [
+      {
+        "exposure": "residual",
+        "log_n": 16,
+        "log_qp": 647.0003460298274,
+        "published_limit_log_qp": 1436,
+        "within_published_bound": true
+      },
+      {
+        "exposure": "bootstrap",
+        "log_n": 16,
+        "log_qp": 1422.0017545692808,
+        "published_limit_log_qp": 1436,
+        "within_published_bound": true
+      },
+      {
+        "exposure": "encapsulation",
+        "log_n": 16,
+        "log_qp": 103.99999950554864,
+        "published_limit_log_qp": 265,
+        "within_published_bound": true
+      }
+    ]
+  },
+  "measurement": {
+    "bootstrap_degree": 65536,
+    "bootstrap_key_bytes": 4715526373,
+    "bootstrap_log_qp": 1422.0017545692808,
+    "channel_hidden_width": 4096,
+    "channel_pair_rotation_uploads_per_step": 1,
+    "ckks_output_level": 1,
+    "errors": {
+      "channel_norm": {
+        "max_absolute": 0.0007626572618683047,
+        "relative_rms": 0.00030615133730542
+      },
+      "output": {
+        "max_absolute": 2.4379719922664606e-05,
+        "relative_rms": 0.000561405801225346
+      },
+      "scan": {
+        "max_absolute": 2.44300377413853e-07,
+        "relative_rms": 3.22976283311715e-06
+      },
+      "time_norm": {
+        "max_absolute": 2.62406717521646e-06,
+        "relative_rms": 5.572422542407322e-06
+      },
+      "time_residual": {
+        "max_absolute": 6.203083477196447e-05,
+        "relative_rms": 0.00034126763832137126
+      }
+    },
+    "fixture_sha256": "125e7c067af1dbf67791549eac12f3fd18878778e5cdd0d47fd03b9eec51669a",
+    "gpu": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+    "projection_applications_per_step": 10,
+    "refresh_count_per_step": [
+      3,
+      3
+    ],
+    "refresh_seconds_per_step": [
+      43.953272312,
+      40.557803349
+    ],
+    "residual_degree": 65536,
+    "residual_key_bytes": 3271618982,
+    "residual_log_default_scale": 35,
+    "setup_keys_seconds": 35.620824639,
+    "step_seconds": [
+      87.593301011,
+      83.147698686
+    ],
+    "steps": 2,
+    "values_checked_per_site": 2048,
+    "weight_encoding_seconds": 10.577602397
+  }
+}

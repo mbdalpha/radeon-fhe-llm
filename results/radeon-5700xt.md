@@ -208,6 +208,18 @@ The original split transform put two factors on one 49-bit prime. Modular reduct
 
 The candidate uses three 44-bit coefficient-transform primes and two primes for the inverse transform. It restored the output level and scale for all three activations. Its largest absolute error was 2.61 × 10⁻⁶ at ring degree 8,192. The candidate required 24 rotation keys in this diagnostic. This ring was used to test numerical behavior with public fixtures. [Screen results](radeon-refresh-layout-screen.json)
 
+At ring degree 65,536, the candidate passed 10,240 value checks across two consecutive positions of one trained block. The Radeon evaluated the projections and the CPU ran three CKKS refreshes per position. The maximum absolute error was 2.44 × 10⁻⁵ at the block output and 2.44 × 10⁻⁷ in the recurrent scan. The serialized refresh keys occupied 4,715,526,373 bytes. The two measured steps cover one run of the candidate. A matched latency comparison remains open. The report includes a lookup against published modulus bounds for the three ciphertext exposures. Use public inputs with this experimental profile. [Complete-block measurements](radeon-refresh-layout-block.json)
+
+Apply the [refresh layout patch](radeon-refresh-layout-block.patch) and build with the OpenCL loader. Use the same trained fixture as the shared-rotation block check.
+
+```bash
+git apply results/radeon-refresh-layout-block.patch
+go -C ckks build -p 2 -o radeon-ckks .
+RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  ckks/radeon-ckks -block pretrained/work/pbd430a-chain.bin -count 2 \
+  -block-log-n 16 -gpu 'RX 5700 XT' -report refresh-layout-block.json
+```
+
 ### Saving a refresh in channel normalization
 
 A separate experiment added a plaintext bias directly to the encrypted variance before evaluating the normalization polynomial. At ring degree 65,536, one trained block-3 activation needed two refreshes with this change and three with the original normalization. Both paths passed all 5,120 decrypted value comparisons using the same input ciphertext and keys. The revised path's final output differed from the plaintext fixture by at most 3.70 × 10⁻⁵. This pair establishes the refresh count for one activation. Checkpoint-wide cost and ciphertext accuracy remain unmeasured with this parameter set.

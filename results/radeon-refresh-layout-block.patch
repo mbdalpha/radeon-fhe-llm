@@ -1,0 +1,11 @@
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -104,6 +104,8 @@
+ 		// More auxiliary primes reduce the number of key-switching digits.
+ 		literal.LogP = []int{61, 61, 61, 61, 61, 61}
+ 	}
++	literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++	literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
+ 	return bootstrapping.NewParametersFromLiteral(params, literal)
+ }
+ 
