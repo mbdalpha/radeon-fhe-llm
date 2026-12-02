@@ -748,3 +748,13 @@ The CPU recorder captured the complete folded HEAT decoder. The candidate select
 The native strict compiler accepted the [candidate placement](perseus-heat-selector-h1024-placement.json) against the selector graph from the complete capture and the planned tail input at level 32 and degree 2. The selector exits at level 48 and degree 2. It schedules 26 CKKS refreshes and 10 TFHE lookup batches. The shipped selector schedules 15 CKKS refreshes and 13 TFHE lookup batches. The candidate trades fewer TFHE inputs for more CKKS refreshes. The check covers selector compilation and simulated decoding. Complete encrypted feedback and latency for this placement still need measurement.
 
 To try the saved placement, start with a copy of the exact folded generation plan used in the encrypted selector comparison. Install the candidate file as `block_13_placement.json` in that copy. Start the encrypted evaluator with the copied plan and the experimental selector directory from the previous section. Use the same copied plan on the client.
+
+The local strict compiler also accepted all 16 programs in each generation plan. The check used the runtime's recorded compiler inputs and substituted the new selector graph in the candidate. It reused the other 15 recorded graphs. With the candidate, the feedback program accepts the selector output at level 48 and degree 2. Feedback performs two CKKS refreshes and emits level 22 and degree 2, the expected entry to `block_0_feedback`. That block produces level 24 and degree 1, which fits block 1. Only the selector changed the number of CKKS refreshes. [Compiled feedback boundaries](perseus-heat-selector-feedback-compiler.json)
+
+Use the pinned Perseus runtime to repeat the compilation through its generation driver. Set `sampler` to the experimental selector directory and `candidate` to the copied generation plan.
+
+```bash
+GPT2_SAMPLER="$sampler" STEPS_T=16 CUDA_VISIBLE_DEVICES='' \
+  python -m perseus.examples.gpt2.run_generate --compile-only --prompt 5 --tokens 6 \
+    --plan "$candidate" --configs "$cfg" --weights "$weights" --io-dir "$io" --stc-cache 64
+```

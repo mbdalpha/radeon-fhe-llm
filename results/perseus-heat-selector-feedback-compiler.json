@@ -1,0 +1,159 @@
+{
+  "scope": "Pinned native CPU compiler with runtime contracts and recorded generation inputs. The candidate substitutes the new selector graph and reuses the control graphs for all other stages. No ciphertexts were evaluated.",
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "planned_programs_checked_per_profile": 16,
+  "placement_changes": [
+    "block_13_placement.json"
+  ],
+  "compiler_schedule": "program",
+  "profiles": {
+    "shipped": {
+      "selector_placement_sha256": "96c6f6f1f39e66183a26fb2abfd40f59d7d8f2db2c1cab6f717f044e108f2bd2",
+      "selector_graph_sha256": "74cb52ebc23fa2f38c44a56e85357b70ebf3b2264b04b60036950e302b3be074",
+      "ckks_refresh_sites": {
+        "block_0": 7,
+        "block_0_feedback": 7,
+        "block_1": 6,
+        "block_10": 6,
+        "block_11": 5,
+        "block_12": 5,
+        "block_13": 15,
+        "block_14": 2,
+        "block_2": 7,
+        "block_3": 6,
+        "block_4": 7,
+        "block_5": 6,
+        "block_6": 6,
+        "block_7": 6,
+        "block_8": 6,
+        "block_9": 6
+      },
+      "feedback_path": {
+        "block_12": {
+          "inputs": [
+            50,
+            1
+          ],
+          "outputs": [
+            32,
+            2
+          ]
+        },
+        "block_13": {
+          "inputs": [
+            32,
+            2
+          ],
+          "outputs": [
+            42,
+            2
+          ]
+        },
+        "block_14": {
+          "inputs": [
+            42,
+            2
+          ],
+          "outputs": [
+            22,
+            2
+          ]
+        },
+        "block_0_feedback": {
+          "inputs": [
+            22,
+            2
+          ],
+          "outputs": [
+            24,
+            1
+          ]
+        },
+        "block_1": {
+          "inputs": [
+            24,
+            1
+          ],
+          "outputs": [
+            24,
+            1
+          ]
+        }
+      }
+    },
+    "h1024_r0_1": {
+      "selector_placement_sha256": "219023c4e3d91293526476ee63d6a78770c3d4e3b9f36f72dbd775b4f1b89b61",
+      "selector_graph_sha256": "7337ddab5b1b0bc74152bd2e2d0c8cb8257151301b33597131aa618d33367be6",
+      "ckks_refresh_sites": {
+        "block_0": 7,
+        "block_0_feedback": 7,
+        "block_1": 6,
+        "block_10": 6,
+        "block_11": 5,
+        "block_12": 5,
+        "block_13": 26,
+        "block_14": 2,
+        "block_2": 7,
+        "block_3": 6,
+        "block_4": 7,
+        "block_5": 6,
+        "block_6": 6,
+        "block_7": 6,
+        "block_8": 6,
+        "block_9": 6
+      },
+      "feedback_path": {
+        "block_12": {
+          "inputs": [
+            50,
+            1
+          ],
+          "outputs": [
+            32,
+            2
+          ]
+        },
+        "block_13": {
+          "inputs": [
+            32,
+            2
+          ],
+          "outputs": [
+            48,
+            2
+          ]
+        },
+        "block_14": {
+          "inputs": [
+            48,
+            2
+          ],
+          "outputs": [
+            22,
+            2
+          ]
+        },
+        "block_0_feedback": {
+          "inputs": [
+            22,
+            2
+          ],
+          "outputs": [
+            24,
+            1
+          ]
+        },
+        "block_1": {
+          "inputs": [
+            24,
+            1
+          ],
+          "outputs": [
+            24,
+            1
+          ]
+        }
+      }
+    }
+  }
+}

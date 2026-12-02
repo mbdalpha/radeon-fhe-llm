@@ -129,3 +129,4 @@
 !/results/screen-perseus-selector-precision.py
 !/results/radeon-shared-rotation-block.json
 !/results/perseus-heat-selector-h1024-placement.json
+!/results/perseus-heat-selector-feedback-compiler.json
