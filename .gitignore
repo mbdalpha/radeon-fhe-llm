@@ -12,6 +12,7 @@
 !/results/screen-time-mix-depth.py
 !/results/verify-full-radeon.py
 !/results/tuned-radeon-full.json
+!/results/windowed-scan.patch
 !/ckks/
 /ckks/*
 !/ckks/*.go

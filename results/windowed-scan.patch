@@ -1,0 +1,485 @@
+diff --git a/ckks/tuned_profile.go b/ckks/tuned_profile.go
+new file mode 100644
+index 0000000..c12f15a
+--- /dev/null
++++ b/ckks/tuned_profile.go
+@@ -0,0 +1,45 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"os"
++	"slices"
++	"strconv"
++)
++
++func tunedScanProfile(path string) (ckks.Parameters, error) {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return ckks.Parameters{}, err
++	}
++	var reports []struct {
++		Residual struct {
++			LogN int `json:"log_n"`
++			Q, P []string
++		}
++	}
++	if err := json.Unmarshal(data, &reports); err != nil {
++		return ckks.Parameters{}, err
++	}
++	for _, report := range reports {
++		r := report.Residual
++		if r.LogN != 16 || len(r.Q) != 14 || len(r.P) != 4 {
++			continue
++		}
++		primes := make([]uint64, 0, len(r.Q)+len(r.P))
++		for _, raw := range slices.Concat(r.Q, r.P) {
++			prime, err := strconv.ParseUint(raw, 10, 64)
++			if err != nil {
++				return ckks.Parameters{}, err
++			}
++			primes = append(primes, prime)
++		}
++		return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++			LogN: 11, Q: primes[:len(r.Q)], P: primes[len(r.Q):], LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++		})
++	}
++	return ckks.Parameters{}, fmt.Errorf("the parameter report has no tuned degree-65536 profile")
++}
+diff --git a/ckks/window.go b/ckks/window.go
+new file mode 100644
+index 0000000..8c23747
+--- /dev/null
++++ b/ckks/window.go
+@@ -0,0 +1,138 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type windowWeights struct {
++	projected, checkpoint [][]float64
++}
++
++type scanPlan struct {
++	scan, readout windowWeights
++}
++
++func newScanPlan(decay, gain, direct []float64, size int) scanPlan {
++	weights := func() windowWeights {
++		return windowWeights{projected: make([][]float64, size), checkpoint: make([][]float64, size+1)}
++	}
++	p := scanPlan{scan: weights(), readout: weights()}
++	for lag := 0; lag < size; lag++ {
++		p.scan.projected[lag] = make([]float64, len(decay))
++		p.readout.projected[lag] = make([]float64, len(decay))
++		p.scan.checkpoint[lag+1] = make([]float64, len(decay))
++		p.readout.checkpoint[lag+1] = make([]float64, len(decay))
++	}
++	for i, a := range decay {
++		power := 1.0
++		for lag := 0; lag < size; lag++ {
++			weight := power * (1 - a)
++			p.scan.projected[lag][i] = weight
++			p.readout.projected[lag][i] = gain[i] * weight
++			power *= a
++			p.scan.checkpoint[lag+1][i] = power
++			p.readout.checkpoint[lag+1][i] = gain[i] * power
++		}
++		p.readout.projected[0][i] += direct[i]
++	}
++	return p
++}
++
++type scanWindow struct {
++	checkpoint *rlwe.Ciphertext
++	pending    []*rlwe.Ciphertext
++}
++
++type scanAdvance struct {
++	signal, savedScan *rlwe.Ciphertext
++}
++
++func (s *scanWindow) step(eval *ckks.Evaluator, plan scanPlan, x *rlwe.Ciphertext, requiredSignalLevel int, refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (scanAdvance, error) {
++	var out scanAdvance
++	checkpoint := s.checkpoint
++	if checkpoint != nil && len(s.pending) == 0 && checkpoint.Level() <= requiredSignalLevel {
++		var err error
++		checkpoint, err = refresh(checkpoint)
++		if err != nil {
++			return out, err
++		}
++	}
++	pending := append(s.pending, x)
++	var err error
++	if out.signal, err = windowWeightedSum(eval, pending, checkpoint, plan.readout); err != nil {
++		return out, err
++	}
++	if out.signal.Level() < requiredSignalLevel {
++		return out, fmt.Errorf("scan readout at level %d needs level %d", out.signal.Level(), requiredSignalLevel)
++	}
++	if len(pending) == len(plan.scan.projected) {
++		if out.savedScan, err = windowWeightedSum(eval, pending, checkpoint, plan.scan); err != nil {
++			return out, err
++		}
++		s.checkpoint = out.savedScan
++		s.pending = nil
++	} else {
++		s.checkpoint = checkpoint
++		s.pending = pending
++	}
++	return out, nil
++}
++
++func windowWeightedSum(eval *ckks.Evaluator, inputs []*rlwe.Ciphertext, checkpoint *rlwe.Ciphertext, weights windowWeights) (*rlwe.Ciphertext, error) {
++	level := inputs[0].Level()
++	for _, input := range inputs[1:] {
++		level = min(level, input.Level())
++	}
++	if checkpoint != nil {
++		level = min(level, checkpoint.Level())
++	}
++	if level <= 0 {
++		return nil, fmt.Errorf("windowed scan has no rescale prime")
++	}
++	params := eval.GetParameters()
++	canonical := params.DefaultScale()
++	target := canonical.Mul(rlwe.NewScale(params.Q()[level]))
++	encoded := ckks.NewPlaintext(*params, level)
++	encoded.LogDimensions = inputs[0].LogDimensions
++	var sum *rlwe.Ciphertext
++	add := func(input *rlwe.Ciphertext, coefficient []float64) error {
++		encoded.Scale = target.Div(input.Scale)
++		if err := eval.Encoder.Encode(coefficient, encoded); err != nil {
++			return err
++		}
++		product, err := eval.MulNew(input, encoded)
++		if err != nil {
++			return err
++		}
++		if !product.Scale.InDelta(target, 45) {
++			return fmt.Errorf("windowed scan product scale differs from target")
++		}
++		product.Scale = target
++		if sum == nil {
++			sum = product
++			return nil
++		}
++		return eval.Add(sum, product, sum)
++	}
++	for i, input := range inputs {
++		if err := add(input, weights.projected[len(inputs)-i-1]); err != nil {
++			return nil, err
++		}
++	}
++	if checkpoint != nil {
++		if err := add(checkpoint, weights.checkpoint[len(inputs)]); err != nil {
++			return nil, err
++		}
++	}
++	if err := eval.Rescale(sum, sum); err != nil {
++		return nil, err
++	}
++	if sum.Level() != level-1 || !sum.Scale.InDelta(canonical, 45) {
++		return nil, fmt.Errorf("windowed scan rescale did not produce level %d at canonical scale", level-1)
++	}
++	sum.Scale = canonical
++	return sum, nil
++}
+diff --git a/ckks/window_radeon_test.go b/ckks/window_radeon_test.go
+new file mode 100644
+index 0000000..cb92098
+--- /dev/null
++++ b/ckks/window_radeon_test.go
+@@ -0,0 +1,33 @@
++package main
++
++import (
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++)
++
++func TestRadeonWindowedScan(t *testing.T) {
++	dir, device := os.Getenv("SCAN_TUNED_FIXTURES"), os.Getenv("RADEON_TEST_GPU")
++	if dir == "" || device == "" {
++		t.Skip("set SCAN_TUNED_FIXTURES and RADEON_TEST_GPU")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	replayTrainedProjectedScan(t, params, dir, func(boot *bootstrapping.Evaluator) func() {
++		gpu := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(gpu)
++		return func() {
++			defer gpu.close()
++			if gpu.calls != 22*36 || gpu.parallelCalls != gpu.calls {
++				t.Errorf("shared CPU/Radeon bootstrap ran %d products with %d two-worker, want %d",
++					gpu.calls, gpu.parallelCalls, 22*36)
++			}
++			t.Logf("scan_radeon_products=%d two_worker_products=%d", gpu.calls, gpu.parallelCalls)
++		}
++	})
++}
+diff --git a/ckks/window_test.go b/ckks/window_test.go
+new file mode 100644
+index 0000000..313c344
+--- /dev/null
++++ b/ckks/window_test.go
+@@ -0,0 +1,245 @@
++package main
++
++import (
++	"encoding/binary"
++	"fmt"
++	"io"
++	"math"
++	"os"
++	"path/filepath"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++type scanFixture struct {
++	decay, gain, direct []float64
++	projected           [][]float64
++}
++
++func readScanFixture(path string) (f scanFixture, err error) {
++	const width = 1024
++	file, err := os.Open(path)
++	if err != nil {
++		return f, err
++	}
++	defer file.Close()
++	read := func(x any) error { return binary.Read(file, binary.LittleEndian, x) }
++	var header struct {
++		Magic                           [4]byte
++		Width, Hidden, Sequences, Steps uint32
++	}
++	if err := read(&header); err != nil {
++		return f, err
++	}
++	if string(header.Magic[:]) != "RCB1" || header.Width != width || header.Hidden != 4096 ||
++		header.Sequences != 2 || header.Steps != 3 {
++		return f, fmt.Errorf("unexpected trained block fixture")
++	}
++	for range 2 {
++		var count uint32
++		if err := read(&count); err != nil {
++			return f, err
++		}
++		if count != 4 && count != 8 && count != 16 && count != 32 {
++			return f, fmt.Errorf("unexpected normalization coefficient count")
++		}
++		if _, err := file.Seek(8*(int64(count)+2), io.SeekCurrent); err != nil {
++			return f, err
++		}
++	}
++	if _, err := file.Seek(8*(2*width*width+2*width), io.SeekCurrent); err != nil {
++		return f, err
++	}
++	f.decay, f.gain, f.direct = make([]float64, width), make([]float64, width), make([]float64, width)
++	for _, v := range [][]float64{f.decay, f.gain, f.direct} {
++		if err := read(v); err != nil {
++			return f, err
++		}
++	}
++	if _, err := file.Seek(-int64(8*6*width*header.Sequences*header.Steps), io.SeekEnd); err != nil {
++		return f, err
++	}
++	data := make([]float64, int(header.Sequences*header.Steps)*6*width)
++	if err := read(data); err != nil {
++		return f, err
++	}
++	for sequence := range int(header.Sequences) {
++		previous := make([]float64, width)
++		for step := range int(header.Steps) {
++			start := ((sequence*int(header.Steps)+step)*6 + 2) * width
++			next := data[start : start+width]
++			x := make([]float64, width)
++			for i, a := range f.decay {
++				if !(a > 0 && a < 1) {
++					return f, fmt.Errorf("invalid trained decay coefficient")
++				}
++				x[i] = (next[i] - a*previous[i]) / (1 - a)
++			}
++			f.projected = append(f.projected, x)
++			previous = next
++		}
++	}
++	return f, nil
++}
++
++func TestTrainedProjectedScan(t *testing.T) {
++	report, dir := os.Getenv("SCAN_TUNED_PARAMETER_REPORT"), os.Getenv("SCAN_TUNED_FIXTURES")
++	if report == "" || dir == "" {
++		t.Skip("set SCAN_TUNED_PARAMETER_REPORT and SCAN_TUNED_FIXTURES")
++	}
++	params, err := tunedScanProfile(report)
++	if err != nil {
++		t.Fatal(err)
++	}
++	replayTrainedProjectedScan(t, params, dir, nil)
++}
++
++func replayTrainedProjectedScan(t *testing.T, params ckks.Parameters, dir string, configureBootstrap func(*bootstrapping.Evaluator) func()) {
++	t.Helper()
++	const width, window, totalSteps = 1024, 4, 32
++	kg := rlwe.NewKeyGenerator(params)
++	secret := kg.GenSecretKeyNew()
++	eval := ckks.NewEvaluator(params, nil)
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	logN := params.LogN()
++	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++	literal.LogN, literal.LogSlots = utils.Pointy(logN), utils.Pointy(10)
++	literal.LogP = []int{56, 56, 56, 56, 56, 56}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keys, _, err := settings.GenEvaluationKeys(secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if configureBootstrap != nil {
++		cleanup := configureBootstrap(boot)
++		defer cleanup()
++	}
++	refresh := func(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++		ct := input.CopyNew()
++		if !ct.Scale.Equal(params.DefaultScale()) {
++			eval.DropLevel(ct, ct.Level()-1)
++			if err := eval.SetScale(ct, params.DefaultScale()); err != nil {
++				return nil, err
++			}
++		}
++		eval.DropLevel(ct, ct.Level())
++		return boot.Bootstrap(ct)
++	}
++	linear := func(x *rlwe.Ciphertext, a []float64, y *rlwe.Ciphertext, b []float64) *rlwe.Ciphertext {
++		t.Helper()
++		mul := func(input *rlwe.Ciphertext, coefficient []float64) *rlwe.Ciphertext {
++			product, err := eval.MulNew(input, coefficient)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := eval.Rescale(product, product); err != nil {
++				t.Fatal(err)
++			}
++			return product
++		}
++		result := mul(x, a)
++		if y != nil {
++			if err := eval.Add(result, mul(y, b), result); err != nil {
++				t.Fatal(err)
++			}
++		}
++		return result
++	}
++	maxGap := func(ct *rlwe.Ciphertext, want []float64) float64 {
++		t.Helper()
++		got := make([]float64, width)
++		if err := encoder.Decode(client.DecryptNew(ct), got); err != nil {
++			t.Fatal(err)
++		}
++		var gap float64
++		for i, v := range got {
++			gap = math.Max(gap, math.Abs(v-want[i]))
++		}
++		return gap
++	}
++	for block, name := range []string{"pbd430a-block.bin", "pbd430a-block-01.bin"} {
++		f, err := readScanFixture(filepath.Join(dir, name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		plan := newScanPlan(f.decay, f.gain, f.direct, window)
++		var streamed *rlwe.Ciphertext
++		var saved scanWindow
++		wantScan, wantSignal := make([]float64, width), make([]float64, width)
++		inject := make([]float64, width)
++		for i := range inject {
++			inject[i] = 1 - f.decay[i]
++		}
++		var serialRefreshes, windowRefreshes []int
++		var serialMax, windowMax, savedMax, beforeWindowRefresh float64
++		levels := make([]int, 0, totalSteps)
++		for step := 1; step <= totalSteps; step++ {
++			projected := f.projected[(step-1)%len(f.projected)]
++			for i, x := range projected {
++				wantScan[i] = f.decay[i]*wantScan[i] + inject[i]*x
++				wantSignal[i] = f.gain[i]*wantScan[i] + f.direct[i]*x
++			}
++			plain := ckks.NewPlaintext(params, 9)
++			plain.LogDimensions.Cols = 10
++			plain.Scale = params.DefaultScale().Mul(params.DefaultScale()).Div(rlwe.NewScale(params.Q()[10]))
++			if err := encoder.Encode(projected, plain); err != nil {
++				t.Fatal(err)
++			}
++			input, err := encryptor.EncryptNew(plain)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if streamed != nil && streamed.Level() < 7 {
++				streamed, err = refresh(streamed)
++				if err != nil {
++					t.Fatal(err)
++				}
++				serialRefreshes = append(serialRefreshes, step)
++			}
++			streamed = linear(input, inject, streamed, f.decay)
++			serialSignal := linear(input, f.direct, streamed, f.gain)
++			result, err := saved.step(eval, plan, input, 5, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++				windowRefreshes = append(windowRefreshes, step)
++				return refresh(ct)
++			})
++			if err != nil {
++				t.Fatalf("block %d step %d: %v", block, step, err)
++			}
++			levels = append(levels, result.signal.Level())
++			serialMax = math.Max(serialMax, maxGap(serialSignal, wantSignal))
++			gap := maxGap(result.signal, wantSignal)
++			windowMax = math.Max(windowMax, gap)
++			if len(windowRefreshes) == 0 {
++				beforeWindowRefresh = math.Max(beforeWindowRefresh, gap)
++			}
++			if result.savedScan != nil {
++				savedMax = math.Max(savedMax, maxGap(result.savedScan, wantScan))
++			}
++		}
++		if !slices.Equal(serialRefreshes, []int{4, 7, 10, 13, 16, 19, 22, 25, 28, 31}) || !slices.Equal(windowRefreshes, []int{17}) {
++			t.Fatalf("unexpected bootstrap schedule for block %d: serial %v, window %v", block, serialRefreshes, windowRefreshes)
++		}
++		if !(serialMax < 5e-4 && windowMax < 2e-5 && savedMax < 2e-5) {
++			t.Fatalf("block %d: serial error %g, window signal error %g, window state error %g, before window refresh %g",
++				block, serialMax, windowMax, savedMax, beforeWindowRefresh)
++		}
++		t.Logf("block %d: %d steps, serial bootstraps %v, window bootstraps %v, window lowest readout level %d",
++			block, totalSteps, serialRefreshes, windowRefreshes, slices.Min(levels))
++		t.Logf("block %d: checked %d readout values and %d saved-state values, serial readout error %.6g, window readout error %.6g, window state error %.6g",
++			block, totalSteps*width, totalSteps/window*width, serialMax, windowMax, savedMax)
++	}
++}

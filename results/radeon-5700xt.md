@@ -358,6 +358,25 @@ python pretrained/fit_variance_normalization.py --fixtures "$reference" > time-m
 python3 results/screen-time-mix-depth.py "$reference" "$model" time-mix-fits.json tuned-parameters.json
 ```
 
+### Four-token recurrent scan
+
+The windowed scan keeps an encrypted checkpoint and up to three recent projections between replies. It applies the trained decay weights to the saved checkpoint and projections. A single rescale produces the readout, and every fourth step saves a new checkpoint.
+
+At ring degree 65,536, the RX 5700 XT ran refresh key switching for two 32-step replays. Each replay used six projected inputs from a trained block. The token-by-token scan refreshed ten times per block. The four-token scan refreshed once, at step 17. The Radeon ran 792 key-switch products across both schedules, and all 418 sampled power states were active.
+
+The windowed scan passed 65,536 readout and 16,384 checkpoint value comparisons. The maximum absolute errors were 3.49 × 10⁻⁷ for the readout and 9.18 × 10⁻⁷ for the checkpoints. This run covers the encrypted scan and linear readout. Full encrypted token latency with the window remains unmeasured.
+
+Apply the [windowed-scan test patch](windowed-scan.patch) after the scale-aligned, seeded-session, and Radeon refresh patches. Use the first two reference fixtures from the tuned checkpoint. Start the heartbeat before running the test.
+
+```bash
+git apply --check results/windowed-scan.patch
+git apply results/windowed-scan.patch
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_TEST_GPU='RX 5700 XT' \
+  SCAN_TUNED_FIXTURES="$PWD/pretrained/work/candidate-reference" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonWindowedScan$' .
+```
+
 ### Reproduce the scale-aligned profile
 
 Apply the [experimental patch](scale-aligned-14-prime.patch) in a separate checkout. It reconstructs the measured circuit from the published source at revision `fd86db86638dfc3772551df224c586a64d0f7295`. Then build with the OpenCL environment described in the README.
