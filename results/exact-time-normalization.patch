@@ -1,0 +1,214 @@
+--- a/ckks/compact_time_mix.go
++++ b/ckks/compact_time_mix.go
+@@ -48,7 +48,7 @@
+ 		}
+ 		out, err = normalizeWithVarianceBias(eval, input, gain, fit)
+ 	} else {
+-		return nil, fmt.Errorf("time normalization needs the existing refresh for this block")
++		out, err = normalizeRMSWithVarianceScale(eval, input, gain, spec)
+ 	}
+ 	if err != nil {
+ 		return nil, err
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -276,7 +276,7 @@
+ 			return fmt.Errorf("channel normalization fit disagrees with model block %d", i)
+ 		}
+ 		var compactFit *varianceBiasFit
+-		if m.timeBiases != nil && (m.timeBiases[i].Fits || len(weights.norms[0].coefficients) <= 16) {
++		if m.timeBiases != nil {
+ 			compactFit = &m.timeBiases[i]
+ 		}
+ 		if m.timeBiases != nil {
+--- a/ckks/generate_test.go
++++ b/ckks/generate_test.go
+@@ -46,9 +46,28 @@
+ 	if first.steps < frames || last.steps < frames {
+ 		t.Fatalf("the consecutive reference fixtures must cover at least %d frames", frames)
+ 	}
+-	for step := range frames {
+-		if !slices.Equal(first.samples[step].output, last.samples[step].input) {
+-			t.Fatalf("step %d fixtures are not from consecutive blocks", step+1)
++	fixtures := []blockFixture{first, last}
++	models := []string{firstModel, lastModel}
++	middlePath, middleModel := os.Getenv("RADEON_MIDDLE_FIXTURE"), os.Getenv("RADEON_MIDDLE_MODEL")
++	if middlePath != "" || middleModel != "" {
++		if middlePath == "" || middleModel == "" || launcher != "" {
++			t.Fatal("the three-block test requires a middle fixture and model with the local evaluator")
++		}
++		middle, err := readBlockFixture(middlePath)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if middle.steps < frames {
++			t.Fatalf("the middle reference fixture must cover at least %d frames", frames)
++		}
++		fixtures = []blockFixture{first, middle, last}
++		models = []string{firstModel, middleModel, lastModel}
++	}
++	for layer := 1; layer < len(fixtures); layer++ {
++		for step := range frames {
++			if !slices.Equal(fixtures[layer-1].samples[step].output, fixtures[layer].samples[step].input) {
++				t.Fatalf("step %d fixtures %d and %d are not consecutive", step+1, layer, layer+1)
++			}
+ 		}
+ 	}
+ 	profile := defaultBlockProfile
+@@ -62,7 +81,7 @@
+ 		t.Fatal(err)
+ 	}
+ 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
+-	process, err := startSplitProcess(launcher, []string{firstModel, lastModel}, profile, device)
++	process, err := startSplitProcess(launcher, models, profile, device)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+--- /dev/null
++++ b/ckks/exact_time_normalization.go
+@@ -0,0 +1,47 @@
++package main
++
++import (
++	"fmt"
++	"math"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils/bignum"
++)
++
++func normalizeRMSWithVarianceScale(eval *ckks.Evaluator, input *rlwe.Ciphertext, gain []float64, spec normPolynomial) (*rlwe.Ciphertext, error) {
++	span := spec.upper - spec.lower
++	slotSpan := span * float64(input.Slots())
++	amplitude := math.Max(1, math.Floor(math.Sqrt(2/slotSpan)))
++	amplified, err := eval.MulNew(input, int64(amplitude))
++	if err != nil {
++		return nil, err
++	}
++	square, err := multiplyRescale(eval, amplified, amplified)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.InnerSum(square, 1, input.Slots(), square); err != nil {
++		return nil, err
++	}
++	// Dividing the decoded variance through its scale preserves the coefficients and level.
++	square.Scale = square.Scale.Mul(rlwe.NewScale(slotSpan * amplitude * amplitude / 2))
++	bias := (2*rmsEpsilon - spec.lower - spec.upper) / span
++	if err := eval.Add(square, bias, square); err != nil {
++		return nil, err
++	}
++	coefficients := make([]float64, len(spec.coefficients))
++	for i, coefficient := range spec.coefficients {
++		coefficients[i] = coefficient / amplitude
++	}
++	inverse := bignum.NewPolynomial(bignum.Chebyshev, coefficients, [2]float64{-1, 1})
++	weighted, err := multiplyRescale(eval, amplified, gain)
++	if err != nil {
++		return nil, err
++	}
++	output, err := finishNormalizationAtDefaultScale(eval, square, weighted, inverse)
++	if err != nil {
++		return nil, fmt.Errorf("normalize with variance scale %g: %w", square.Scale.Float64(), err)
++	}
++	return output, nil
++}
+--- /dev/null
++++ b/ckks/exact_time_radeon_test.go
+@@ -0,0 +1,96 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonExactTimeNormalizationBranch(t *testing.T) {
++	dir, fitsPath, device := os.Getenv("COMPACT_TIME_FIXTURES"), os.Getenv("COMPACT_TIME_FITS"), os.Getenv("RADEON_TEST_GPU")
++	if dir == "" || fitsPath == "" || device == "" {
++		t.Skip("set COMPACT_TIME_FIXTURES, COMPACT_TIME_FITS, and RADEON_TEST_GPU")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	inGPU, err := openGPU(device, params.N(), compactTimeInputLevel+1, blockBaby, 2*blockWidth)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer inGPU.close()
++	outGPU, err := openGPU(device, params.N(), timeOutputLevel+1, blockBaby, 2*blockWidth)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer outGPU.close()
++	kg := rlwe.NewKeyGenerator(params)
++	secret := kg.GenSecretKeyNew()
++	keys := rlwe.NewMemEvaluationKeySet(kg.GenRelinearizationKeyNew(secret), kg.GenGaloisKeysNew(blockGaloisElements(params), secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	encoder, encryptor, client := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	for _, block := range []int{4, 5, 6} {
++		name := "pbd430a-block.bin"
++		if block != 0 {
++			name = fmt.Sprintf("pbd430a-block-%02d.bin", block)
++		}
++		f, err := readBlockFixture(filepath.Join(dir, name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if f.sequences != 2 || f.steps != 3 {
++			t.Fatal("expected two distinct three-token fixture sequences")
++		}
++		fit, err := readTimeNormalizationFit(fitsPath, block)
++		if err != nil || fit.Fits || len(f.norms[0].coefficients) != 32 {
++			t.Fatalf("unexpected normalization fit for block %d: %v", block, err)
++		}
++		branch, err := newCompactTimeMix(params, f.time, f.width, blockBaby, inGPU, outGPU)
++		if err != nil {
++			t.Fatal(err)
++		}
++		for sequence := range f.sequences {
++			var state timeMixState
++			for step := range f.steps {
++				expected := f.samples[sequence*f.steps+step]
++				input, err := encryptBlockInput(params, encoder, encryptor, expected.input)
++				if err != nil {
++					t.Fatal(err)
++				}
++				norm, err := compactTimeNormalization(eval, input, f.timeGain, f.norms[0], fit)
++				if err != nil {
++					t.Fatal(err)
++				}
++				normGap, err := checkBlockValues(encoder, client, norm, expected.timeNorm, 1e-4, 2e-3)
++				if err != nil {
++					t.Fatalf("block %d compact normalization: %v", block, err)
++				}
++				result, next, err := branch.step(eval, norm, state, func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					return nil, fmt.Errorf("unexpected refresh before the fourth replay step")
++				})
++				if err != nil {
++					t.Fatalf("block %d compact projection: %v", block, err)
++				}
++				if norm.Level() != 6 || result.Level() != 1 || len(next.scan.pending) != step+1 {
++					t.Fatalf("block %d produced the wrong ciphertext levels or scan state", block)
++				}
++				residual, err := eval.AddNew(input, result)
++				if err != nil {
++					t.Fatal(err)
++				}
++				residualGap, err := checkBlockValues(encoder, client, residual, expected.timeResidual, 5e-5, 2e-3)
++				if err != nil {
++					t.Fatalf("block %d compact time residual: %v", block, err)
++				}
++				t.Logf("block=%d sequence=%d step=%d norm_level=%d branch_level=%d normalized_values=%d residual_values=%d norm_max=%.6g residual_max=%.6g",
++					block, sequence+1, step+1, norm.Level(), result.Level(), f.width, f.width, normGap.MaxAbsolute, residualGap.MaxAbsolute)
++				state = next
++			}
++		}
++	}
++}

@@ -35,7 +35,7 @@ def seconds(value):
     return sum(float(amount) * units[unit] for amount, unit in pairs)
 
 
-def verify(token_log, evaluator_log, compact=False):
+def verify(token_log, evaluator_log, compact=False, *, exact_time=False):
     replies = [json.loads(line) for line in token_log.splitlines()]
     ids = [row["token_id"] for row in replies]
     require(ids == TOKEN_IDS, "client tokens do not match the tuned native model")
@@ -48,7 +48,8 @@ def verify(token_log, evaluator_log, compact=False):
                                  r"Evaluated encrypted block (\d+) for sample 1/1 \((\d+) refreshes\)"))
     startup_bytes = STARTUP_BYTES
     refreshes_per_reply = REFRESHES_PER_REPLY
-    if compact:
+    if compact or exact_time:
+        streaming_blocks = set() if exact_time else COMPACT_STREAMING_BLOCKS
         pattern = re.compile(r"Block (\d+) time mix uses (compact|streaming)")
         modes, phases = [], []
         for line in evaluator_log.splitlines():
@@ -56,9 +57,9 @@ def verify(token_log, evaluator_log, compact=False):
                 modes.append((int(match[1]), match[2]))
             else:
                 phases.append(line)
-        expected = [(i, "streaming" if i in COMPACT_STREAMING_BLOCKS else "compact") for i in range(LAYERS)]
+        expected = [(i, "streaming" if i in streaming_blocks else "compact") for i in range(LAYERS)]
         require(modes == expected * len(ids), "compact branch selection or order differs")
-        counts = [1] + [3 if i in COMPACT_STREAMING_BLOCKS else 2 for i in range(1, LAYERS)]
+        counts = [1] + [3 if i in streaming_blocks else 2 for i in range(1, LAYERS)]
         require([int(count) for _, count in block_records] == counts * len(ids), "compact block refresh counts differ")
         evaluator_log = "\n".join(phases)
         startup_bytes = 4_626_932_477
@@ -95,10 +96,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client_tokens", type=Path)
     parser.add_argument("evaluator_log", type=Path)
-    parser.add_argument("--compact", action="store_true", help="verify the combined compact time-mix run")
+    circuit = parser.add_mutually_exclusive_group()
+    circuit.add_argument("--compact", action="store_true", help="verify the combined compact time-mix run")
+    circuit.add_argument("--exact-time", action="store_true", help="verify compact time mixing in all 24 blocks")
     args = parser.parse_args()
     try:
-        result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(), args.compact)
+        result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(),
+                        args.compact, exact_time=args.exact_time)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))

@@ -1,0 +1,185 @@
+{
+  "base_revision": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "fixtures": [
+    {
+      "block": 4,
+      "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+      "time_norm_polynomial_degree": 31
+    },
+    {
+      "block": 5,
+      "fixture_sha256": "2ca5d5d953c861a0cc3b00ef8761eabd96c7f5e32a3a9c13ad7f642b07a44fc0",
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+      "time_norm_polynomial_degree": 31
+    },
+    {
+      "block": 6,
+      "fixture_sha256": "1125e42547189a97f917cb80f03a715f80321a27d6c9dc9039ccab8fb7bdcc35",
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+      "time_norm_polynomial_degree": 31
+    }
+  ],
+  "time_branch": {
+    "scope": "Time normalization, folded input projection, recurrent scan, gate, and time residual before channel mixing.",
+    "normalized_values_checked": 18432,
+    "time_residual_values_checked": 18432,
+    "refreshes_between_normalization_and_time_residual": 0,
+    "samples": [
+      {
+        "block": 4,
+        "sequence": 1,
+        "step": 1,
+        "normalization_max_absolute_error": 1.45895e-05,
+        "time_residual_max_absolute_error": 2.43661e-08
+      },
+      {
+        "block": 4,
+        "sequence": 1,
+        "step": 2,
+        "normalization_max_absolute_error": 3.12734e-05,
+        "time_residual_max_absolute_error": 6.08594e-08
+      },
+      {
+        "block": 4,
+        "sequence": 1,
+        "step": 3,
+        "normalization_max_absolute_error": 3.42194e-05,
+        "time_residual_max_absolute_error": 8.71296e-08
+      },
+      {
+        "block": 4,
+        "sequence": 2,
+        "step": 1,
+        "normalization_max_absolute_error": 1.52248e-05,
+        "time_residual_max_absolute_error": 2.92599e-08
+      },
+      {
+        "block": 4,
+        "sequence": 2,
+        "step": 2,
+        "normalization_max_absolute_error": 1.41133e-05,
+        "time_residual_max_absolute_error": 4.33917e-08
+      },
+      {
+        "block": 4,
+        "sequence": 2,
+        "step": 3,
+        "normalization_max_absolute_error": 1.90655e-05,
+        "time_residual_max_absolute_error": 7.24891e-08
+      },
+      {
+        "block": 5,
+        "sequence": 1,
+        "step": 1,
+        "normalization_max_absolute_error": 8.3624e-06,
+        "time_residual_max_absolute_error": 2.98906e-08
+      },
+      {
+        "block": 5,
+        "sequence": 1,
+        "step": 2,
+        "normalization_max_absolute_error": 7.10672e-06,
+        "time_residual_max_absolute_error": 5.80512e-08
+      },
+      {
+        "block": 5,
+        "sequence": 1,
+        "step": 3,
+        "normalization_max_absolute_error": 2.94897e-06,
+        "time_residual_max_absolute_error": 2.60539e-08
+      },
+      {
+        "block": 5,
+        "sequence": 2,
+        "step": 1,
+        "normalization_max_absolute_error": 7.23118e-06,
+        "time_residual_max_absolute_error": 2.18045e-08
+      },
+      {
+        "block": 5,
+        "sequence": 2,
+        "step": 2,
+        "normalization_max_absolute_error": 4.84782e-06,
+        "time_residual_max_absolute_error": 5.60721e-08
+      },
+      {
+        "block": 5,
+        "sequence": 2,
+        "step": 3,
+        "normalization_max_absolute_error": 3.2585e-06,
+        "time_residual_max_absolute_error": 3.30499e-08
+      },
+      {
+        "block": 6,
+        "sequence": 1,
+        "step": 1,
+        "normalization_max_absolute_error": 5.89545e-06,
+        "time_residual_max_absolute_error": 2.32516e-08
+      },
+      {
+        "block": 6,
+        "sequence": 1,
+        "step": 2,
+        "normalization_max_absolute_error": 1.79305e-06,
+        "time_residual_max_absolute_error": 2.87518e-08
+      },
+      {
+        "block": 6,
+        "sequence": 1,
+        "step": 3,
+        "normalization_max_absolute_error": 1.30468e-05,
+        "time_residual_max_absolute_error": 2.88813e-08
+      },
+      {
+        "block": 6,
+        "sequence": 2,
+        "step": 1,
+        "normalization_max_absolute_error": 8.86028e-06,
+        "time_residual_max_absolute_error": 1.99677e-08
+      },
+      {
+        "block": 6,
+        "sequence": 2,
+        "step": 2,
+        "normalization_max_absolute_error": 1.94193e-06,
+        "time_residual_max_absolute_error": 3.77155e-08
+      },
+      {
+        "block": 6,
+        "sequence": 2,
+        "step": 3,
+        "normalization_max_absolute_error": 1.17311e-05,
+        "time_residual_max_absolute_error": 2.64904e-08
+      }
+    ]
+  },
+  "session": {
+    "scope": "Two consecutive encrypted requests to a separate local evaluator with carried recurrent state through checkpoint blocks 4, 5, and 6.",
+    "seeded_request_bytes": 4626932477,
+    "radeon_key_switch_products": 360,
+    "hidden_values_checked": 2048,
+    "frames": [
+      {
+        "reply": 1,
+        "output_max_absolute_error": 1.11e-06,
+        "refreshes_by_block": [
+          1,
+          2,
+          2
+        ]
+      },
+      {
+        "reply": 2,
+        "output_max_absolute_error": 1.01e-06,
+        "refreshes_by_block": [
+          1,
+          2,
+          2
+        ]
+      }
+    ]
+  }
+}

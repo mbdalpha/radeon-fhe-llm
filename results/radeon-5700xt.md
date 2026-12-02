@@ -582,6 +582,48 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonCompactTrainedTimeBranch$' .
 ```
 
+### Retain a normalization level in blocks 4 through 6
+
+The compact time-mix path needs level 6 after normalization. The fitted variance polynomials for blocks 4, 5, and 6 missed the calibration tolerance. The revised path maps the sum of squares onto the Chebyshev interval by adjusting the ciphertext scale and adding a plaintext bias. It evaluates the checkpoint export's original degree-31 polynomial and saves the rescale in the variance mapping.
+
+On the RX 5700 XT at degree 65,536, the three revised time branches passed 18,432 normalization checks and 18,432 time residual checks. The largest absolute errors were 3.42 × 10⁻⁵ and 8.71 × 10⁻⁸, respectively. All 18 positions left normalization at level 6 and completed the recurrent scan and time residual without another refresh.
+
+A separate evaluator processed two requests through blocks 4, 5, and 6 in sequence and carried the encrypted recurrent state into the second reply. The client verified all 2,048 output values, with a maximum absolute error of 1.11 × 10⁻⁶. Each reply used five refreshes across the three blocks. [Radeon measurements](exact-time-normalization.json)
+
+Apply the [exact normalization patch](exact-time-normalization.patch) after the six patches in the compact-generation recipe below. Use the same checkpoint and normalization fits.
+
+```bash
+reference="$PWD/pretrained/work/candidate-reference"
+python pretrained/fit_variance_normalization.py --fixtures "$reference" > "$reference/variance-fits.json"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_TEST_GPU='RX 5700 XT' COMPACT_TIME_FIXTURES="$reference" \
+  COMPACT_TIME_FITS="$reference/variance-fits.json" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 9m \
+  -run '^TestRadeonExactTimeNormalizationBranch$' .
+```
+
+To run the three-block session, select the fit rows for blocks 4 through 6 and renumber them for the shorter evaluator. Pass the original block files to the client test.
+
+```bash
+model="$PWD/pretrained/work/candidate-model"
+jq '[.[] | select(.block >= 4 and .block <= 6) | .block -= 4]' \
+  "$reference/variance-fits.json" > time-fits-04-06.json
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
+  RADEON_TEST_GPU='RX 5700 XT' RADEON_BLOCK_LOG_N=16 RADEON_GPU_REFRESH=1 \
+  RADEON_SEEDED_SESSION=trimmed RADEON_COMPACT_TIME_BRANCH=1 \
+  RADEON_VARIANCE_BIAS_FITS="$PWD/time-fits-04-06.json" \
+  RADEON_FIRST_FIXTURE="$reference/pbd430a-block-04.bin" \
+  RADEON_MIDDLE_FIXTURE="$reference/pbd430a-block-05.bin" \
+  RADEON_FINAL_FIXTURE="$reference/pbd430a-block-06.bin" \
+  RADEON_FIRST_MODEL="$model/pbd430a-block-04.bin" \
+  RADEON_MIDDLE_MODEL="$model/pbd430a-block-05.bin" \
+  RADEON_FINAL_MODEL="$model/pbd430a-block-06.bin" \
+  go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 14m30s \
+  -run '^TestSplitSessionCarriesState$' .
+```
+
+For a complete checkpoint run with the new patch, use the same compact generation command. The `--exact-time` verification mode checks for the compact circuit in all 24 blocks and 47 refreshes per reply. That schedule still needs a measured full-model run.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
