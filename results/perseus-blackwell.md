@@ -530,8 +530,29 @@ Use the preceding client-head commands and the last-block placement patch for ei
 
 Start the hidden-state evaluator with `--resume-idle-seconds 120` and add `--reconnect-each-request` to the client command. Keep the same client process running. The first connection uploads the evaluation bundle and receives a random resume ticket. The client presents that ticket on each fresh connection and starts the next prompt at position zero. The evaluator checks the same handshake settings and binds each new prompt to an empty attention cache.
 
-For a remote GPU, pass `-connections N` to both mutual TLS forwarders, where `N` is the number of prompt connections in the run. Keep the client-side Unix socket private and use the pinned peer certificates. This mode handles a disconnect between complete protocol frames. Each new prompt starts a fresh sequence. The evaluator releases the keys when the client ends the session or the reconnect window expires. A new client or evaluator process needs a fresh registration.
+For a remote GPU, pass `-connections N` to both mutual TLS forwarders, where `N` is the number of prompt connections in the run. Keep the client-side Unix socket private and use the pinned peer certificates. This mode handles a disconnect between complete protocol frames. Each new prompt starts a fresh sequence. The evaluator releases the in-memory keys when the client ends the session or the reconnect window expires.
 
 The trained one-quadratic checkpoint ran all 12 blocks across four independent TLS connections over TCP loopback on one RTX PRO 6000 host. The client and evaluator used separate OS users. All 16 generated IDs matched the plaintext reference. Only the first connection uploaded the 6.60 GB evaluation bundle. Each of the next three exchanged 325 request bytes and 17,900 reply bytes during setup, before sending the prompt. Median reconnect setup took 4.60 ms on loopback, with a range of 3.86 to 5.86 ms. [Wire counts and token IDs](perseus-heat-resident-keys.json)
 
 The cross-host direct upload was stopped during the first bundle transfer at a sampled rate of 0.64 MB/s. A separate bulk-transfer attempt timed out waiting for the shared devbox compute lock before key generation. WAN reconnect time remains unmeasured.
+
+## Install evaluation keys before starting the service
+
+Export the key request from the evaluator with the plan and weights the service will use. This command compiles the plan and exits. Send the manifest to the client. The manifest contains the circuit settings and required key shapes.
+
+```bash
+python transformer/serve_hidden_probe.py --plan "$plan" --weights "$weights" \
+  --work-dir "$run/key-export" --manifest-positions 8 --export-key-manifest "$run/key-manifest.json"
+```
+
+Generate the enrollment on the client in a private directory. The command creates `client.json` with mode 0600. It contains the private FHE key and relies on local filesystem protection. Transfer only the `evaluator` subdirectory to the GPU host. That subdirectory contains the evaluation bundle and its receipt.
+
+```bash
+python transformer/heat_enrollment.py --manifest "$run/key-manifest.json" --out "$run/enrollment" --threads 2
+```
+
+Add `--enrolled-keys "$installed"` to the evaluator command and `--client-profile "$run/enrollment/client.json"` to the client command. Use the same position capacity on the client as in the manifest export. Each evaluator process verifies the installed bundle against its receipt and checks the compiled key requirements before loading keys. The first provisioning step transfers the bundle. After provisioning, the client can restart and read its profile locally while the evaluator can restart and read the matching bundle from disk. For reconnects within a process lifetime, add the resident-session flags above.
+
+On one RTX PRO 6000, two fresh client and evaluator pairs reused the same 6.60 GB installed bundle. Both evaluators ran under a separate OS user. They reported no secret key, and the evaluator user could not read the client directory. All eight generated token IDs matched the plaintext reference. Each fresh session sent 325 setup bytes from the client and uploaded zero evaluation-key bytes. First-request setup took 20.54 and 19.07 seconds, including compilation, bundle verification, and GPU import. [Restart results](perseus-heat-enrollment.json)
+
+The devbox CPU client generated a separate enrollment from the [recorded manifest](perseus-heat-enrollment-manifest.json) without the GPU as part of key generation. That bundle is ready for one-time installation on a remote evaluator. The measured restart test used a Unix socket on one host.

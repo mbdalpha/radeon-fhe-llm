@@ -1,0 +1,141 @@
+{
+  "run_date": "2026-12-02",
+  "hardware": {
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "driver": "595.112.07"
+  },
+  "isolation": "Two OS users on one GPU host. Each request started two fresh processes and used a Unix-domain socket.",
+  "manifest_sha256": "100466c017e4841d8ad5d1d51592429f986f7b8dd81dc17285a0f4844de6f4f0",
+  "bundle_bytes": 6603443703,
+  "repeated_enrollment_matched_receipt": true,
+  "client_profile_mode": "0o600",
+  "evaluator_user_denied_client_directory": true,
+  "passes": [
+    {
+      "report": {
+        "generated_ids": [
+          262,
+          3139,
+          286,
+          262
+        ],
+        "evaluator_blocks": 12,
+        "evaluator_has_secret": false,
+        "setup_seconds": 20.542708070017397,
+        "generation_seconds": 9.631250011967495,
+        "position_seconds": [
+          2.0392109209205955,
+          1.1120438629295677,
+          1.0965509901288897,
+          1.0869104720186442,
+          1.075216299155727,
+          1.0789935782086104,
+          1.0721618719398975,
+          1.0701250229030848
+        ],
+        "encrypted_request_bytes": [
+          1311052,
+          1311052,
+          1311052,
+          1311052,
+          1311052,
+          1311052,
+          1311052,
+          1311052
+        ],
+        "encrypted_reply_bytes": [
+          2097414,
+          2097414,
+          2097414,
+          2097414,
+          2097414,
+          2097414,
+          2097414,
+          2097414
+        ],
+        "key_bundle_bytes": 0,
+        "request": 1,
+        "request_wire_bytes": 10488992,
+        "reply_wire_bytes": 16781564,
+        "used_enrolled_keys": true,
+        "setup_request_bytes": 325,
+        "setup_reply_bytes": 18028
+      },
+      "evaluator_counters": {
+        "sent": 16799592,
+        "received": 10489357,
+        "connections": 1,
+        "rejected": 0,
+        "requests": 1
+      },
+      "key_check_s": 3.22,
+      "key_load_s": 7.6,
+      "compile_s": 9.7
+    },
+    {
+      "report": {
+        "generated_ids": [
+          345,
+          389,
+          257,
+          922
+        ],
+        "evaluator_blocks": 12,
+        "evaluator_has_secret": false,
+        "setup_seconds": 19.066899394150823,
+        "generation_seconds": 7.394017682876438,
+        "position_seconds": [
+          2.0236224059481174,
+          1.0730972979217768,
+          1.0767910431604832,
+          1.0821902649477124,
+          1.0663770479150116,
+          1.0719115398824215
+        ],
+        "encrypted_request_bytes": [
+          1311052,
+          1311052,
+          1311052,
+          1311052,
+          1311052,
+          1311052
+        ],
+        "encrypted_reply_bytes": [
+          2097414,
+          2097414,
+          2097414,
+          2097414,
+          2097414,
+          2097414
+        ],
+        "key_bundle_bytes": 0,
+        "request": 1,
+        "request_wire_bytes": 7866744,
+        "reply_wire_bytes": 12586168,
+        "used_enrolled_keys": true,
+        "setup_request_bytes": 325,
+        "setup_reply_bytes": 18030
+      },
+      "evaluator_counters": {
+        "sent": 12604198,
+        "received": 7867109,
+        "connections": 1,
+        "rejected": 0,
+        "requests": 1
+      },
+      "key_check_s": 3.24,
+      "key_load_s": 7.67,
+      "compile_s": 8.2
+    }
+  ],
+  "fresh_clients": 2,
+  "fresh_evaluators": 2,
+  "manifest.json_sha256": "10d00c3273d4e69d9dd252edeb09ff2b33ee851b3c461e867097f68e0f542c0f",
+  "weights.bin.zip_sha256": "2c82ac2f99bb4eb0f1b06eea6088c6cafc3f062ce73768f3495e3215aa80c8f1",
+  "offline_devbox_enrollment": {
+    "generated_using_cpu": true,
+    "manifest_matched": true,
+    "bundle_bytes": 6603443730,
+    "key_bundle_uploaded": false
+  }
+}

@@ -100,3 +100,7 @@
 !/transformer/resident_keys.py
 !/results/verify-resident-keys.py
 !/results/perseus-heat-resident-keys.json
+!/results/perseus-heat-enrollment.json
+!/results/perseus-heat-enrollment-manifest.json
+!/results/verify-heat-enrollment.py
+!/transformer/heat_enrollment.py

@@ -6,6 +6,8 @@ import secrets
 import socket
 import time
 
+from heat_enrollment import RECEIPT, Receipt, read_document
+
 
 KEY_PROTOCOL = "resident-keys-v1"
 
@@ -39,12 +41,13 @@ def read_hello(conn):
     return hello, ticket
 
 
-def serve_resident(addr, handler, work_dir, idle_seconds, log=print):
+def serve_resident(addr, handler, work_dir, idle_seconds, log=print, *, enrollment=None):
     from perseus.serve import ProtocolError, accept, listen
 
     stats = {"sent": 0, "received": 0, "connections": 0, "rejected": 0}
     path = Path(work_dir) / "keys.pckb"
     ticket = secrets.token_hex(32)
+    receipt = Receipt.parse(read_document(enrollment / RECEIPT)) if enrollment is not None else None
     with listen(addr) as listener:
         log(f"[serve] listening on {addr}")
         conn = accept(listener)
@@ -52,17 +55,32 @@ def serve_resident(addr, handler, work_dir, idle_seconds, log=print):
             options, peer_ticket = read_hello(conn)
             if peer_ticket is not None:
                 raise ValueError("no resident session is available")
+            enrolled_id = receipt.bundle_sha256 if receipt is not None else None
+            if options.get("enrollment_id") != enrolled_id:
+                raise ValueError("client does not match the installed key enrollment")
             manifest = handler.manifest(options)
+            if receipt is not None:
+                receipt.check_manifest(options, manifest)
             conn.send("manifest", **manifest, key_protocol=KEY_PROTOCOL)
             t0 = time.monotonic()
-            conn.recv_file(str(path), "bundle")
+            if receipt is None:
+                conn.recv_file(str(path), "bundle")
+                bundle = path
+            else:
+                bundle = receipt.check_bundle(enrollment)
             received = time.monotonic()
-            ready = handler.load(str(path))
-            os.remove(path)
+            ready = handler.load(str(bundle))
             receive_seconds = round(received - t0, 2)
             load_seconds = round(time.monotonic() - received, 2)
-            log(f"[serve] evaluation keys received in {receive_seconds}s and loaded in {load_seconds}s")
-            conn.send("ready", **ready, bundle_recv_s=receive_seconds, load_s=load_seconds,
+            if receipt is None:
+                os.remove(path)
+                startup = {"bundle_recv_s": receive_seconds}
+                log(f"[serve] evaluation keys received in {receive_seconds}s and loaded in {load_seconds}s")
+            else:
+                ready["loaded_enrollment"] = enrolled_id
+                startup = {"bundle_check_s": receive_seconds}
+                log(f"[serve] enrolled evaluation keys verified in {receive_seconds}s and loaded in {load_seconds}s")
+            conn.send("ready", **ready, **startup, load_s=load_seconds,
                       reused_evaluation_keys=False, resume_ticket=ticket)
             done = serve_requests(conn, handler)
         except (OSError, ValueError, RuntimeError) as error:

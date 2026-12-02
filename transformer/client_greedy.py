@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from heat_enrollment import load_profile
 from resident_keys import KEY_PROTOCOL, valid_ticket
 
 
@@ -47,7 +48,7 @@ def local_logits(hidden, weights, gain, bias):
     return weights @ (normalized * gain + bias)
 
 
-def open_session(args, crypto, contract, hello, readout, ticket=None):
+def open_session(args, crypto, contract, hello, readout, ticket=None, *, enrollment=None):
     from perseus.client import Remote
 
     started = time.monotonic()
@@ -64,7 +65,9 @@ def open_session(args, crypto, contract, hello, readout, ticket=None):
                 raise ValueError(f"evaluator does not match the requested {field}")
         if manifest.get("readout", "logits") != readout:
             raise ValueError("evaluator output does not match the selected client head")
-        if ticket is None:
+        if enrollment is not None:
+            enrollment.check_manifest(hello, manifest)
+        if ticket is None and enrollment is None:
             keys = remote.provide_keys(threads=args.threads)
             bundle_bytes, ready = keys["info"]["bytes"], keys["ready"]
         else:
@@ -74,6 +77,8 @@ def open_session(args, crypto, contract, hello, readout, ticket=None):
             bundle_bytes = 0
         if ready["has_secret"] is not False:
             raise ValueError("evaluator session reports an unexpected secret key")
+        if enrollment is not None and ready.get("loaded_enrollment") != enrollment.bundle_sha256:
+            raise ValueError("evaluator loaded a different key enrollment")
         if "key_protocol" in hello:
             returned = ready.get("resume_ticket")
             if (not valid_ticket(returned) or (ticket is not None and returned != ticket)
@@ -110,17 +115,28 @@ def generate(args, prompts):
         readout = HIDDEN_READOUT
 
     cfg = config.plan_runtime(args.plan, "n32", base=config.preset("n32_gpt2_decode"))
-    crypto = Client(ClientSecret.generate(), chain=cfg["chain.preset"] or "n32", complex=True)
+    chain_name = cfg["chain.preset"] or "n32"
+    enrollment = None
+    profile_path = getattr(args, "client_profile", None)
+    if profile_path is None:
+        secret = ClientSecret.generate()
+    else:
+        enrollment, key = load_profile(profile_path)
+        secret = ClientSecret.from_bytes(key)
+    crypto = Client(secret, chain=chain_name, complex=True)
     reconnect = getattr(args, "reconnect_each_request", False)
     hello = {"tokens": capacity or max(3, len(first) + args.tokens - 1), "argmax": False}
     if capacity is not None:
         hello["request_protocol"] = SESSION_PROTOCOL
     if args.local_head is not None:
         hello["readout"] = readout
-    if reconnect:
+    if reconnect or enrollment is not None:
         hello["key_protocol"] = KEY_PROTOCOL
+    if enrollment is not None:
+        hello["enrollment_id"] = enrollment.bundle_sha256
     contract = contract_hash(cfg)
-    remote, manifest, bundle_bytes, ticket, setup = open_session(args, crypto, contract, hello, readout)
+    remote, manifest, bundle_bytes, ticket, setup = open_session(
+        args, crypto, contract, hello, readout, enrollment=enrollment)
     try:
         level = manifest["input"]["level"]
         decoder = SimpleNamespace(ops=SimpleNamespace(decrypt_slots_complex=lambda buf: crypto.decrypt(buf)[0]),
@@ -128,7 +144,8 @@ def generate(args, prompts):
         for request, prompt in enumerate(chain((first,), prompts)):
             if request and reconnect:
                 remote.conn.close()
-                remote, resumed, bundle_bytes, ticket, setup = open_session(args, crypto, contract, hello, readout, ticket)
+                remote, resumed, bundle_bytes, ticket, setup = open_session(
+                    args, crypto, contract, hello, readout, ticket, enrollment=enrollment)
                 if resumed != manifest:
                     raise ValueError("resident evaluator changed its manifest")
             generated, sent, received, step_seconds = [], [], [], []
@@ -174,6 +191,10 @@ def generate(args, prompts):
             if reconnect:
                 report.update(reused_evaluation_keys=request > 0, setup_request_bytes=sent_before,
                               setup_reply_bytes=received_before)
+            if enrollment is not None:
+                report["used_enrolled_keys"] = True
+                if request == 0:
+                    report.update(setup_request_bytes=sent_before, setup_reply_bytes=received_before)
             yield report
         if capacity is not None:
             remote.close()
@@ -194,6 +215,7 @@ def main():
                         help="read one JSON prompt per line and reuse the session up to this many positions per prompt")
     parser.add_argument("--reconnect-each-request", action="store_true",
                         help="open a fresh connection for each request with the evaluator's resident keys")
+    parser.add_argument("--client-profile", type=Path, help="private HEAT enrollment profile")
     args = parser.parse_args()
     if not args.socket.is_absolute():
         parser.error("--socket must be an absolute Unix-domain socket path")
@@ -205,6 +227,8 @@ def main():
         parser.error("--local-head requires --session-positions")
     if args.reconnect_each_request and args.session_positions is None:
         parser.error("--reconnect-each-request requires --session-positions")
+    if args.client_profile is not None and args.session_positions is None:
+        parser.error("--client-profile requires --session-positions")
     try:
         source = sys.stdin.buffer
         if args.session_positions is None:
