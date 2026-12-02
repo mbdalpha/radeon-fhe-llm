@@ -97,6 +97,80 @@ func TestSplitSessionCarriesState(t *testing.T) {
 	}
 }
 
+func TestGenerationFinalReplyRequiresEvaluatorExit(t *testing.T) {
+	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+		LogN: blockLogSlots + 1, LogQ: []int{40}, LogDefaultScale: 30,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct := ckks.NewCiphertext(params, 1, 0)
+	ct.Value[0].Coeffs[0][0] = 42
+	encoded, err := ct.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	reply, launcher := filepath.Join(dir, "reply"), filepath.Join(dir, "launcher")
+	if err := os.WriteFile(reply, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const script = `#!/bin/sh
+set -eu
+if [ "$TEST_FINAL_MODE" = continuation ]; then
+    cat "$TEST_FINAL_REPLY"
+    IFS= read -r line
+    test "$line" = follow-up
+fi
+if IFS= read -r extra; then exit 91; fi
+cat "$TEST_FINAL_REPLY"
+case "$TEST_FINAL_MODE" in
+    failed) exit 42 ;;
+    trailing) printf x ;;
+esac
+`
+	if err := os.WriteFile(launcher, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TEST_FINAL_REPLY", reply)
+	for _, mode := range []string{"single", "continuation", "failed", "trailing"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("TEST_FINAL_MODE", mode)
+			process, err := startSplitProcess(launcher, nil, defaultBlockProfile, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer process.close()
+			r := bufio.NewReader(process.output)
+			if mode == "continuation" {
+				first, err := readGenerationReply(process, r, params, false)
+				if err != nil || first.Value[0].Coeffs[0][0] != 42 {
+					t.Fatalf("failed to receive an intermediate reply: %v", err)
+				}
+				if _, err := io.WriteString(process.input, "follow-up\n"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			final, err := readGenerationReply(process, r, params, true)
+			switch mode {
+			case "failed":
+				var exit *exec.ExitError
+				if final != nil || !errors.As(err, &exit) || exit.ExitCode() != 42 {
+					t.Fatalf("returned an unconfirmed final reply or wrong failure: %v", err)
+				}
+			case "trailing":
+				if final != nil || err == nil {
+					t.Fatal("accepted an evaluator stream with trailing data")
+				}
+			default:
+				if err != nil || final.Value[0].Coeffs[0][0] != 42 {
+					t.Fatalf("failed to receive the final reply after closing evaluation: %v", err)
+				}
+			}
+		})
+	}
+}
+
 func TestEvaluatorLauncherRejections(t *testing.T) {
 	launcher := filepath.Join(t.TempDir(), "launcher")
 	models := make([]string, 0, 2*checkpointLayers)

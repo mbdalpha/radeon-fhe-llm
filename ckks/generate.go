@@ -71,7 +71,8 @@ func generateSplit(launcher string, models []string, profile blockProfile, devic
 	output := json.NewEncoder(replies)
 	hidden := make([]float64, blockWidth)
 	for step := range count {
-		result, err := readBlockCiphertext(r, params)
+		final := step+1 == count
+		result, err := readGenerationReply(process, r, params, final)
 		if err != nil {
 			return fmt.Errorf("read encrypted generation step %d: %w", step+1, err)
 		}
@@ -85,8 +86,8 @@ func generateSplit(launcher string, models []string, profile blockProfile, devic
 		if err := output.Encode(choice); err != nil {
 			return err
 		}
-		if step+1 == count {
-			break
+		if final {
+			return nil
 		}
 		followup, err := encryptBlockInput(params, encoder, encryptor, head.embed(choice.TokenID))
 		if err != nil {
@@ -99,11 +100,24 @@ func generateSplit(launcher string, models []string, profile blockProfile, devic
 			return err
 		}
 	}
-	if err := process.input.Close(); err != nil {
-		return err
+	return nil
+}
+
+func readGenerationReply(process *splitProcess, r *bufio.Reader, params ckks.Parameters, final bool) (*rlwe.Ciphertext, error) {
+	if final {
+		if err := process.input.Close(); err != nil {
+			return nil, fmt.Errorf("close evaluator input: %w", err)
+		}
+	}
+	result, err := readBlockCiphertext(r, params)
+	if err != nil || !final {
+		return result, err
 	}
 	if _, err := r.ReadByte(); err != io.EOF {
-		return fmt.Errorf("unexpected trailing generation reply data or read failure: %v", err)
+		return nil, fmt.Errorf("unexpected trailing generation reply data or read failure: %v", err)
 	}
-	return process.cmd.Wait()
+	if err := process.cmd.Wait(); err != nil {
+		return nil, fmt.Errorf("evaluator process: %w", err)
+	}
+	return result, nil
 }
