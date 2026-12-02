@@ -240,6 +240,12 @@ The RX 5700 XT evaluator completed all 24 blocks for each of two encrypted repli
 
 These are two measurements from one run. The first interval starts at client launch and includes evaluation-key setup and transfer over a local pipe. The second starts at the first reply. Across 12 observed blocks during the second reply, median weight loading and preparation took 12.26 seconds, and median encrypted evaluation took 122.33 seconds. The run used a degree-65,536 profile with 14 residual primes and channel normalization fitted to this checkpoint.
 
+### Tuned bootstrap parameter estimate
+
+The tuned profile has an extended bootstrap modulus of `log₂(QP) = 1407.000368` at ring degree 65,536. The table for sparse ternary secrets puts its 128-bit target at `log₂(QP) = 1436` for Hamming weight 192. The tuned residual and encapsulation modulus products also fall below their published limits at their respective secret weights. [Pinned parameter table](https://raw.githubusercontent.com/jdumezy/rlwe-params/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md)
+
+The rotated primal Meet-LWE model estimated 130.39 bits of attack cost for the tuned bootstrap modulus. As a control, the same code reproduced the published 128.04629-bit estimate at the table boundary. This calculation covers one attack model and one evaluation-key exposure. Independent cryptographic and protocol review remain open. Use public inputs with this profile. [Pinned numerical model](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/rlwe_params/adapters/_exact.py)
+
 ### Separate evaluator process
 
 The generation client ran a launcher that started a separately built evaluator on the Radeon host. The launcher received zero command-line arguments. Across two requests and two trained blocks, the evaluator retained encrypted recurrent state and all 2,048 decrypted output values matched the reference. The maximum absolute errors were 1.48 × 10⁻⁵ and 1.40 × 10⁻⁵. Both processes ran on the same host.
