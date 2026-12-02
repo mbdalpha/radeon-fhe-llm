@@ -476,7 +476,7 @@ The compact branch folds the previous token's contribution into a complex input 
 
 The RX 5700 XT evaluated both projections for two three-token sequences in each of trained blocks 0 and 18. The first block used a variance-bias fit. The second used its original normalization polynomial. The test started each input at level 13 and completed the time residual without a refresh between normalization and projection.
 
-All 12,288 normalization values and 12,288 time residual values passed. The largest absolute errors were 3.41 × 10⁻⁵ and 6.69 × 10⁻⁶, respectively. Level analysis identifies 21 eligible blocks in the tuned checkpoint. The other three retain the existing time-mix circuit. Verification through the split-session client and full-model latency measurements are pending.
+All 12,288 normalization values and 12,288 time residual values passed. The largest absolute errors were 3.41 × 10⁻⁵ and 6.69 × 10⁻⁶, respectively. Level analysis identifies 21 eligible blocks in the tuned checkpoint. The other three retain the existing time-mix circuit. [Full-model results](#full-tuned-generation-with-compact-time-mixing)
 
 Apply the [compact time-mix test patch](compact-time-branch.patch) in a separate checkout after the scale-aligned, seeded-session, and Radeon refresh patches. Use the tuned reference fixtures and their normalization fits.
 
@@ -491,6 +491,38 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
   COMPACT_TIME_FITS="$reference/variance-fits.json" \
   go -C ckks test -p 2 -parallel 1 -v -count=1 -run '^TestRadeonCompactTrainedTimeBranch$' .
 ```
+
+### Full tuned generation with compact time mixing
+
+The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
+
+| Reply | Refreshes | Wall time | Sum of refresh time |
+|---|---:|---:|---:|
+| 806 | 50 | 28 min 57 s | 14 min 25 s |
+| 369 | 50 | 27 min 35 s | 14 min 14 s |
+
+The first interval starts at client launch and includes key setup and transfer over a local pipe. The second starts at the first reply. The earlier Radeon run took 49 min 00 s and 47 min 54 s on the same tuned checkpoint. Each build ran once. Key trimming, channel residual scale alignment, and the compact circuit changed together. [Earlier Radeon run](tuned-radeon-full.json)
+
+Start from the measured base revision and apply the patches in order. The patch stack reconstructs every evaluator source file used in the run.
+
+```bash
+patches="$PWD/results"
+git worktree add --detach ../radeon-compact 8318ba673b998f28f3d8e154ea878e42e0358f07
+cd ../radeon-compact
+for patch in scale-aligned-14-prime seeded-session radeon-refresh trimmed-seeded-session \
+  compact-time-branch combined-compact-session; do
+  git apply --check "$patches/$patch.patch" && git apply "$patches/$patch.patch" || exit 1
+done
+go -C ckks build -p 2 -o radeon-ckks .
+```
+
+Use the [tuned checkpoint, client head, and fits](#reproduce-the-scale-aligned-profile). Start the [long Radeon heartbeat](#reproduce-full-tuned-generation-with-radeon-key-switching). Pass `RADEON_SEEDED_SESSION=trimmed`, `RADEON_GPU_REFRESH=1`, and `RADEON_COMPACT_TIME_BRANCH=1` to the same two-reply command. Verify the resulting token and evaluator logs with the compact profile.
+
+```bash
+python3 "$patches/verify-full-radeon.py" --compact tuned-radeon-tokens.jsonl tuned-radeon-evaluator.log
+```
+
+[Perseus comparison experiment on Blackwell](perseus-blackwell.md)
 
 ### Reproduce the scale-aligned profile
 

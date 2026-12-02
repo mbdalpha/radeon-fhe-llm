@@ -16,6 +16,9 @@
 !/results/tuned-radeon-full.json
 !/results/windowed-scan.patch
 !/results/compact-time-branch.patch
+!/results/combined-compact-session.patch
+!/results/tuned-radeon-compact.json
+!/results/perseus-blackwell.md
 !/ckks/
 /ckks/*
 !/ckks/*.go

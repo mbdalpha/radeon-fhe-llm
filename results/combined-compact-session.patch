@@ -1,0 +1,902 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index 51f9081..94ba287 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -31,6 +31,7 @@ type blockEvaluator struct {
+ 	eval         *ckks.Evaluator
+ 	boot         *bootstrapping.Evaluator
+ 	timeMix      timeMixEvaluator
++	compactTime  *compactTimeMix
+ 	timeGain     []float64
+ 	channelGain  []float64
+ 	norms        [2]normPolynomial
+@@ -59,14 +60,6 @@ func (b *blockEvaluator) refreshTo(ct *rlwe.Ciphertext, required int) (*rlwe.Cip
+ 	return out, nil
+ }
+ 
+-func (b *blockEvaluator) linear(x *rlwe.Ciphertext, coefficient, offset []float64) (*rlwe.Ciphertext, error) {
+-	result, err := multiplyRescale(b.eval, x, coefficient)
+-	if err != nil {
+-		return nil, err
+-	}
+-	return result, b.eval.Add(result, offset, result)
+-}
+-
+ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 	input := x.CopyNew()
+ 	b.eval.DropLevel(input, input.Level()-channelProjectionLevel)
+@@ -74,7 +67,8 @@ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	var sum *rlwe.Ciphertext
++	outputProjection := b.channelTiles[0].output
++	groups := make([]*rlwe.Ciphertext, len(outputProjection.diagonals))
+ 	for i, tile := range b.channelTiles {
+ 		var stats projectionStats
+ 		kr, err := tile.pair.applyUploaded(uploaded, b.eval, &stats, false)
+@@ -97,51 +91,43 @@ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error
+ 			return nil, err
+ 		}
+ 		// k and r are doubled. The factors of two are folded into q and r.
+-		// Split the cubic into a linear term and a linear term times k².
+-		square, err := multiplyRescale(b.eval, k, k)
+-		if err != nil {
+-			return nil, err
+-		}
+-		low, err := b.linear(k, tile.q[1], tile.q[0])
+-		if err != nil {
+-			return nil, err
+-		}
+-		high, err := b.linear(k, tile.q[3], tile.q[2])
+-		if err != nil {
+-			return nil, err
+-		}
+-		act, err := multiplyRescale(b.eval, square, high)
+-		if err != nil {
+-			return nil, err
+-		}
+-		if err := b.eval.Add(act, low, act); err != nil {
+-			return nil, err
+-		}
+-		gateFactor, err := b.linear(r, tile.r[2], tile.r[1])
++		product, err := channelGateAtScale(b.eval, k, r, tile.q, tile.r, outputProjection.level)
+ 		if err != nil {
+-			return nil, err
++			return nil, fmt.Errorf("channel gate tile %d: %w", i, err)
+ 		}
+-		gate, err := multiplyRescale(b.eval, r, gateFactor)
+-		if err != nil {
+-			return nil, err
+-		}
+-		if err := b.eval.Add(gate, tile.r[0], gate); err != nil {
+-			return nil, err
+-		}
+-		product, err := multiplyRescale(b.eval, act, gate)
++
++		rotations, stats, err := tile.output.upload(product, b.eval, b.outputGPU)
+ 		if err != nil {
+-			return nil, err
++			return nil, fmt.Errorf("W_v tile %d: %w", i, err)
+ 		}
+-		output, _, err := tile.output.apply(product, b.eval, b.outputGPU, false)
++		err = tile.output.forEachGroup(rotations, &stats, false, func(j int, part *rlwe.Ciphertext) error {
++			if groups[j] == nil {
++				groups[j] = part.CopyNew()
++				return nil
++			}
++			if !groups[j].Scale.Equal(part.Scale) {
++				return fmt.Errorf("W_v group %d scale differs between tiles", j)
++			}
++			return b.eval.Add(groups[j], part, groups[j])
++		})
+ 		if err != nil {
+ 			return nil, fmt.Errorf("W_v tile %d: %w", i, err)
+ 		}
+-		if sum == nil {
+-			sum = output
+-		} else if err := b.eval.Add(sum, output, sum); err != nil {
++	}
++	// Each giant rotation has the same offset for all four tiles.
++	// Rotate their sum once, then rescale the completed output.
++	sum := groups[0]
++	var stats projectionStats
++	for i := 1; i < len(groups); i++ {
++		var err error
++		sum, err = outputProjection.addGroup(b.eval, sum, groups[i], i, &stats)
++		if err != nil {
+ 			return nil, err
+ 		}
+ 	}
++	if err := b.eval.Rescale(sum, sum); err != nil {
++		return nil, err
++	}
+ 	return sum, nil
+ }
+ 
+@@ -170,26 +156,43 @@ func (b *blockEvaluator) normalize(ct *rlwe.Ciphertext, site int, gain []float64
+ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockResult, error) {
+ 	var out blockResult
+ 	var err error
+-	if out.timeNorm, err = b.normalize(ct, 0, b.timeGain); err != nil {
+-		return out, fmt.Errorf("time-mix normalization: %w", err)
+-	}
+-	out.timeNorm, err = b.refreshTo(out.timeNorm, timeProjectionLevel+1)
+-	if err != nil {
+-		return out, fmt.Errorf("time-mix input refresh: %w", err)
+-	}
+-	b.eval.DropLevel(out.timeNorm, out.timeNorm.Level()-(timeProjectionLevel+1))
+-	if b.timeMix.window == nil && state.scan.checkpoint != nil {
+-		// The scan and readout each drop a level, followed by the cubic gate.
+-		state.scan.checkpoint, err = b.refreshTo(state.scan.checkpoint, timeOutputLevel+5)
++	var timeBranch *rlwe.Ciphertext
++	if b.compactTime != nil {
++		input, err := b.refreshTo(ct, b.eval.GetParameters().MaxLevel())
+ 		if err != nil {
+-			return out, fmt.Errorf("scan state refresh: %w", err)
++			return out, fmt.Errorf("compact time normalization refresh: %w", err)
++		}
++		out.timeNorm, err = compactTimeNormalization(b.eval, input, b.timeGain, b.norms[0], b.compactTime.fit)
++		if err != nil {
++			return out, fmt.Errorf("compact time normalization: %w", err)
++		}
++		timeBranch, out.state, err = b.compactTime.step(b.eval, out.timeNorm, state, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++			return b.refreshTo(ct, timeOutputLevel+balancedGateDepth+1)
++		})
++		if err != nil {
++			return out, fmt.Errorf("compact time branch: %w", err)
++		}
++	} else {
++		if out.timeNorm, err = b.normalize(ct, 0, b.timeGain); err != nil {
++			return out, fmt.Errorf("time-mix normalization: %w", err)
++		}
++		out.timeNorm, err = b.refreshTo(out.timeNorm, timeProjectionLevel+1)
++		if err != nil {
++			return out, fmt.Errorf("time-mix input refresh: %w", err)
++		}
++		b.eval.DropLevel(out.timeNorm, out.timeNorm.Level()-(timeProjectionLevel+1))
++		if b.timeMix.window == nil && state.scan.checkpoint != nil {
++			// The scan and readout each drop a level, followed by the cubic gate.
++			state.scan.checkpoint, err = b.refreshTo(state.scan.checkpoint, timeOutputLevel+5)
++			if err != nil {
++				return out, fmt.Errorf("scan state refresh: %w", err)
++			}
++		}
++		timeBranch, out.state, err = b.timeMix.step(out.timeNorm, state)
++		if err != nil {
++			return out, err
+ 		}
+ 	}
+-	timeBranch, carried, err := b.timeMix.step(out.timeNorm, state)
+-	if err != nil {
+-		return out, err
+-	}
+-	out.state = carried
+ 	out.timeResidual, err = b.eval.AddNew(ct, timeBranch)
+ 	if err != nil {
+ 		return out, err
+@@ -210,15 +213,29 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 	return out, err
+ }
+ 
+-func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection) (blockEvaluator, error) {
++func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit) (blockEvaluator, error) {
+ 	var b blockEvaluator
+-	win, err := prepareProjection(params, f.time.win, f.width, blockBaby, timeProjectionLevel)
+-	if err != nil {
+-		return b, err
+-	}
+-	wout, err := prepareProjection(params, f.time.wout, f.width, blockBaby, timeOutputLevel)
+-	if err != nil {
+-		return b, err
++	if compactFit != nil {
++		compact, err := newCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel])
++		if err != nil {
++			return b, err
++		}
++		compact.fit = *compactFit
++		b.compactTime = &compact
++	} else {
++		win, err := prepareProjection(params, f.time.win, f.width, blockBaby, timeProjectionLevel)
++		if err != nil {
++			return b, err
++		}
++		wout, err := prepareProjection(params, f.time.wout, f.width, blockBaby, timeOutputLevel)
++		if err != nil {
++			return b, err
++		}
++		weights := f.time
++		b.timeMix = timeMixEvaluator{win: win, wout: wout, winGPU: gpus[timeProjectionLevel], woutGPU: gpus[timeOutputLevel],
++			mix: weights.mix, previousMix: complement(weights.mix),
++			decay: weights.decay, inject: complement(weights.decay), c: weights.c, direct: weights.direct,
++			p0: weights.p0, p1: weights.p1, p2: weights.p2}
+ 	}
+ 	tiles := make([]channelTile, f.hidden/f.width)
+ 	for i := range tiles {
+@@ -248,13 +265,8 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 		}
+ 		tiles[i] = channelTile{pair: kr, output: wv, q: scaleCoefficients(f.q), r: scaleCoefficients(f.r)}
+ 	}
+-	weights := f.time
+-	tm := timeMixEvaluator{win: win, wout: wout, winGPU: gpus[timeProjectionLevel], woutGPU: gpus[timeOutputLevel],
+-		mix: weights.mix, previousMix: complement(weights.mix),
+-		decay: weights.decay, inject: complement(weights.decay), c: weights.c, direct: weights.direct,
+-		p0: weights.p0, p1: weights.p1, p2: weights.p2}
+-	b = blockEvaluator{timeMix: tm, timeGain: f.timeGain, channelGain: f.channelGain,
+-		norms: f.norms, channelTiles: tiles, pairGPU: gpus[channelProjectionLevel], outputGPU: gpus[channelOutputLevel]}
++	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
++	b.channelTiles, b.pairGPU, b.outputGPU = tiles, gpus[channelProjectionLevel], gpus[channelOutputLevel]
+ 	fmt.Printf("Prepared %d paired channel-mix tiles and two time-mix projections\n", len(tiles))
+ 	return b, nil
+ }
+@@ -326,7 +338,7 @@ func exerciseBlocks(fixtures []blockFixture, profile blockProfile, device, repor
+ 		return err
+ 	}
+ 	defer closeGPUs()
+-	b, err := prepareBlock(params, f.blockWeights, gpus)
++	b, err := prepareBlock(params, f.blockWeights, gpus, nil)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -390,7 +402,7 @@ func exerciseBlocks(fixtures []blockFixture, profile blockProfile, device, repor
+ 	for i, fixture := range fixtures {
+ 		if i > 0 {
+ 			start = time.Now()
+-			b, err = prepareBlock(params, fixture.blockWeights, gpus)
++			b, err = prepareBlock(params, fixture.blockWeights, gpus, nil)
+ 			if err != nil {
+ 				return fmt.Errorf("prepare block %d: %w", i, err)
+ 			}
+diff --git a/ckks/block_fixture.go b/ckks/block_fixture.go
+index a643348..46c4e29 100644
+--- a/ckks/block_fixture.go
++++ b/ckks/block_fixture.go
+@@ -75,7 +75,7 @@ func readBlock(path, tag string) (blockFixture, error) {
+ 		if header.Sequences != 0 || header.Steps != 0 {
+ 			return f, fmt.Errorf("RCW1 must contain only public model weights")
+ 		}
+-	} else if header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 3 {
++	} else if header.Sequences < 1 || header.Sequences > 8 || header.Steps < 1 || header.Steps > 5 {
+ 		return f, fmt.Errorf("invalid RCB1 sequence dimensions")
+ 	}
+ 	f.width, f.hidden, f.sequences, f.steps = int(header.Width), int(header.Hidden), int(header.Sequences), int(header.Steps)
+diff --git a/ckks/channel_gate_scale.go b/ckks/channel_gate_scale.go
+new file mode 100644
+index 0000000..4cfd03e
+--- /dev/null
++++ b/ckks/channel_gate_scale.go
+@@ -0,0 +1,70 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func channelGateAtScale(eval *ckks.Evaluator, k, r *rlwe.Ciphertext, q, coefficients [][]float64, outputLevel int) (*rlwe.Ciphertext, error) {
++	params := eval.GetParameters()
++	if params.LevelsConsumedPerRescaling() != 1 || k.Level() != r.Level() || k.Level()-3 != outputLevel || outputLevel < 1 {
++		return nil, fmt.Errorf("invalid levels for a scale-aligned channel gate")
++	}
++	primes := params.Q()
++	linear := func(input *rlwe.Ciphertext, coefficient, offset []float64, scale rlwe.Scale) (*rlwe.Ciphertext, error) {
++		out, err := vectorProductAtScale(eval, input, coefficient, scale)
++		if err != nil {
++			return nil, err
++		}
++		return out, eval.Add(out, offset, out)
++	}
++	gateFactor, err := linear(r, coefficients[2], coefficients[1], r.Scale)
++	if err != nil {
++		return nil, err
++	}
++	gate, err := multiplyRescale(eval, r, gateFactor)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Add(gate, coefficients[0], gate); err != nil {
++		return nil, err
++	}
++	square, err := multiplyRescale(eval, k, k)
++	if err != nil {
++		return nil, err
++	}
++
++	// W_v's diagonal scale and rescale cancel only when the product
++	// entering W_v has the scale of its rescale prime.
++	target := rlwe.NewScale(primes[outputLevel])
++	activationScale := target.Mul(rlwe.NewScale(primes[gate.Level()])).Div(gate.Scale)
++	highScale := activationScale.Mul(rlwe.NewScale(primes[square.Level()])).Div(square.Scale)
++	low, err := linear(k, q[1], q[0], activationScale)
++	if err != nil {
++		return nil, err
++	}
++	high, err := linear(k, q[3], q[2], highScale)
++	if err != nil {
++		return nil, err
++	}
++	act, err := multiplyRescale(eval, square, high)
++	if err != nil {
++		return nil, err
++	}
++	if err := setVerifiedGateScale(act, activationScale); err != nil {
++		return nil, err
++	}
++	if err := eval.Add(act, low, act); err != nil {
++		return nil, err
++	}
++	product, err := multiplyRescale(eval, act, gate)
++	if err != nil {
++		return nil, err
++	}
++	if err := setVerifiedGateScale(product, target); err != nil {
++		return nil, err
++	}
++	return product, nil
++}
+diff --git a/ckks/channel_gate_scale_test.go b/ckks/channel_gate_scale_test.go
+new file mode 100644
+index 0000000..8e5e087
+--- /dev/null
++++ b/ckks/channel_gate_scale_test.go
+@@ -0,0 +1,68 @@
++package main
++
++import (
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestAlignedRadeonChannelResidual(t *testing.T) {
++	path, device := os.Getenv("RADEON_LATE_CHANNEL_FIXTURE"), os.Getenv("RADEON_TEST_GPU")
++	if path == "" || device == "" {
++		t.Skip("set RADEON_LATE_CHANNEL_FIXTURE and RADEON_TEST_GPU")
++	}
++	fixture, err := readBlockFixture(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if params.MaxLevel() != 13 {
++		t.Fatalf("the channel residual check needs the 14-prime profile, got %d primes", params.MaxLevel()+1)
++	}
++	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer closeGPUs()
++	block, err := prepareBlock(params, fixture.blockWeights, gpus, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	kg := rlwe.NewKeyGenerator(params)
++	secret := kg.GenSecretKeyNew()
++	keys := rlwe.NewMemEvaluationKeySet(kg.GenRelinearizationKeyNew(secret), kg.GenGaloisKeysNew(blockGaloisElements(params), secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	block.eval = eval
++	encoder, encryptor, client := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++
++	sample := fixture.samples[0]
++	in, err := encryptBlockInput(params, encoder, encryptor, sample.channelNorm)
++	if err != nil {
++		t.Fatal(err)
++	}
++	branch, err := block.channelMix(in)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if branch.Level() != channelOutputLevel-1 || !branch.Scale.Equal(params.DefaultScale()) {
++		t.Fatalf("channel projection left level %d at scale %.12g", branch.Level(), branch.Scale.Float64())
++	}
++	residual, err := encryptBlockInput(params, encoder, encryptor, sample.timeResidual)
++	if err != nil {
++		t.Fatal(err)
++	}
++	out, err := eval.AddNew(residual, branch)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gap, err := checkBlockValues(encoder, client, out, sample.output, 5e-5, 0.002)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("Radeon channel residual checked %d values at level %d, maximum error %.6g", fixture.width, out.Level(), gap.MaxAbsolute)
++}
+diff --git a/ckks/compact_time_mix.go b/ckks/compact_time_mix.go
+index 64d82c1..19d9044 100644
+--- a/ckks/compact_time_mix.go
++++ b/ckks/compact_time_mix.go
+@@ -15,6 +15,7 @@ type compactTimeMix struct {
+ 	winGPU, woutGPU *gpuProjection
+ 	weights         timeMixWeights
+ 	window          scanPlan
++	fit             varianceBiasFit
+ }
+ 
+ func newCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection) (compactTimeMix, error) {
+@@ -99,7 +100,7 @@ func (tm *compactTimeMix) step(eval *ckks.Evaluator, norm *rlwe.Ciphertext, stat
+ 	if err != nil {
+ 		return nil, state, err
+ 	}
+-	gate, err := balancedTimeGate(eval, advance.signal, tm.weights)
++	gate, err := balancedTimeGateAtScale(eval, advance.signal, tm.weights.p0, tm.weights.p1, tm.weights.p2, tm.wout.level)
+ 	if err != nil {
+ 		return nil, state, err
+ 	}
+@@ -110,26 +111,3 @@ func (tm *compactTimeMix) step(eval *ckks.Evaluator, norm *rlwe.Ciphertext, stat
+ 	out, _, err := tm.wout.apply(gate, eval, tm.woutGPU, false)
+ 	return out, next, err
+ }
+-
+-func balancedTimeGate(eval *ckks.Evaluator, z *rlwe.Ciphertext, w timeMixWeights) (*rlwe.Ciphertext, error) {
+-	linear, err := multiplyRescale(eval, z, w.p0)
+-	if err != nil {
+-		return nil, err
+-	}
+-	factor, err := multiplyRescale(eval, z, w.p2)
+-	if err != nil {
+-		return nil, err
+-	}
+-	if err := eval.Add(factor, w.p1, factor); err != nil {
+-		return nil, err
+-	}
+-	square, err := multiplyRescale(eval, z, z)
+-	if err != nil {
+-		return nil, err
+-	}
+-	gate, err := multiplyRescale(eval, square, factor)
+-	if err != nil {
+-		return nil, err
+-	}
+-	return gate, eval.Add(gate, linear, gate)
+-}
+diff --git a/ckks/generate_test.go b/ckks/generate_test.go
+index cde5c93..8279b30 100644
+--- a/ckks/generate_test.go
++++ b/ckks/generate_test.go
+@@ -9,6 +9,7 @@ import (
+ 	"os/exec"
+ 	"path/filepath"
+ 	"runtime/debug"
++	"slices"
+ 	"testing"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+@@ -38,6 +39,18 @@ func TestSplitSessionCarriesState(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	frames := 2
++	if os.Getenv("RADEON_TEST_FIVE_REPLIES") == "1" {
++		frames = 5
++	}
++	if first.steps < frames || last.steps < frames {
++		t.Fatalf("the consecutive reference fixtures must cover at least %d frames", frames)
++	}
++	for step := range frames {
++		if !slices.Equal(first.samples[step].output, last.samples[step].input) {
++			t.Fatalf("step %d fixtures are not from consecutive blocks", step+1)
++		}
++	}
+ 	profile := defaultBlockProfile
+ 	if logN := os.Getenv("RADEON_BLOCK_LOG_N"); logN != "" {
+ 		if err := profile.Set(logN); err != nil {
+@@ -63,7 +76,7 @@ func TestSplitSessionCarriesState(t *testing.T) {
+ 	encoder := ckks.NewEncoder(params)
+ 	encryptor := rlwe.NewEncryptor(params, secret)
+ 	decryptor := rlwe.NewDecryptor(params, secret)
+-	for step := range 2 {
++	for step := range frames {
+ 		if step > 0 {
+ 			in, err := encryptBlockInput(params, encoder, encryptor, first.samples[step].input)
+ 			if err != nil {
+diff --git a/ckks/projection.go b/ckks/projection.go
+index 490e77d..a415a8b 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -208,9 +208,25 @@ func (p *projection) apply(input *rlwe.Ciphertext, eval *ckks.Evaluator, gpu *gp
+ }
+ 
+ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evaluator, stats *projectionStats, check bool) (*rlwe.Ciphertext, error) {
++	var sum *rlwe.Ciphertext
++	err := p.forEachGroup(uploaded, stats, check, func(i int, group *rlwe.Ciphertext) error {
++		var err error
++		sum, err = p.addGroup(eval, sum, group, i, stats)
++		return err
++	})
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Rescale(sum, sum); err != nil {
++		return nil, err
++	}
++	return sum, nil
++}
++
++func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionStats, check bool, visit func(int, *rlwe.Ciphertext) error) error {
+ 	s := uploaded.shape
+ 	if p.slots != s.slots || p.stride != s.stride || p.baby != s.baby || p.level != s.level || !p.params.Equal(&s.params) {
+-		return nil, fmt.Errorf("projection shape differs from uploaded rotations")
++		return fmt.Errorf("projection shape differs from uploaded rotations")
+ 	}
+ 	degree := p.params.N()
+ 	poly := len(uploaded.moduli) * degree
+@@ -218,16 +234,15 @@ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evalua
+ 	group := ckks.NewCiphertext(p.params, 1, p.level)
+ 	*group.MetaData = *uploaded.ciphertext.MetaData
+ 	group.Scale = uploaded.ciphertext.Scale.Mul(p.params.DefaultScale())
+-	var sum *rlwe.Ciphertext
+ 	for i, diagonal := range p.diagonals {
+ 		started := time.Now()
+ 		if err := uploaded.gpu.group(diagonal, buf); err != nil {
+-			return nil, err
++			return err
+ 		}
+ 		stats.GroupSeconds = append(stats.GroupSeconds, time.Since(started).Seconds())
+ 		if check {
+ 			if err := coefficientReference(uploaded.rotations, diagonal, uploaded.moduli, uploaded.inverses, buf, p.baby, degree, 2*p.slots); err != nil {
+-				return nil, fmt.Errorf("group %d: %w", i, err)
++				return fmt.Errorf("group %d: %w", i, err)
+ 			}
+ 			stats.Coefficients += len(buf)
+ 		}
+@@ -236,22 +251,22 @@ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evalua
+ 				copy(coeffs, buf[component*poly+limb*degree:])
+ 			}
+ 		}
+-		if sum == nil {
+-			sum = group.CopyNew()
+-			continue
+-		}
+-		started = time.Now()
+-		shifted, err := eval.RotateNew(group, i*p.baby*p.stride)
+-		stats.RotationSeconds += time.Since(started).Seconds()
+-		if err != nil {
+-			return nil, err
+-		}
+-		if err := eval.Add(sum, shifted, sum); err != nil {
+-			return nil, err
++		if err := visit(i, group); err != nil {
++			return err
+ 		}
+ 	}
+-	if err := eval.Rescale(sum, sum); err != nil {
++	return nil
++}
++
++func (p *projection) addGroup(eval *ckks.Evaluator, sum, group *rlwe.Ciphertext, index int, stats *projectionStats) (*rlwe.Ciphertext, error) {
++	if sum == nil {
++		return group.CopyNew(), nil
++	}
++	started := time.Now()
++	shifted, err := eval.RotateNew(group, index*p.baby*p.stride)
++	stats.RotationSeconds += time.Since(started).Seconds()
++	if err != nil {
+ 		return nil, err
+ 	}
+-	return sum, nil
++	return sum, eval.Add(sum, shifted, sum)
+ }
+diff --git a/ckks/split.go b/ckks/split.go
+index 9bf9999..c1b1748 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -115,8 +115,17 @@ func readBlockCiphertext(r *bufio.Reader, params ckks.Parameters) (*rlwe.Ciphert
+ }
+ 
+ func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
+-	var biases []varianceBiasFit
+-	if path := os.Getenv("RADEON_VARIANCE_BIAS_FITS"); path != "" {
++	scanMode := os.Getenv("RADEON_SCAN_WINDOW")
++	if scanMode != "" && (scanMode != "4" || profile != 16) {
++		return fmt.Errorf("RADEON_SCAN_WINDOW requires 4 and the experimental degree-65,536 profile")
++	}
++	fitsPath := os.Getenv("RADEON_VARIANCE_BIAS_FITS")
++	compactMode := os.Getenv("RADEON_COMPACT_TIME_BRANCH")
++	if compactMode != "" && (compactMode != "1" || profile != 16 || fitsPath == "") {
++		return fmt.Errorf("RADEON_COMPACT_TIME_BRANCH requires 1, degree 65,536, and the normalization fits")
++	}
++	var biases, timeBiases []varianceBiasFit
++	if path := fitsPath; path != "" {
+ 		if profile != 16 {
+ 			return fmt.Errorf("variance bias requires the experimental degree-65,536 profile")
+ 		}
+@@ -125,6 +134,12 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 		if err != nil {
+ 			return fmt.Errorf("read channel normalization fits: %w", err)
+ 		}
++		if compactMode == "1" {
++			timeBiases, err = readTimeBiases(path, len(models))
++			if err != nil {
++				return fmt.Errorf("read time normalization fits: %w", err)
++			}
++		}
+ 	}
+ 	weights, err := readBlockWeights(models[0])
+ 	if err != nil {
+@@ -215,7 +230,7 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	defer closeGPUs()
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus,
+-		states: make([]timeMixState, len(models)), biases: biases,
++		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+ 		return err
+@@ -233,13 +248,15 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ }
+ 
+ type splitModel struct {
+-	paths  []string
+-	params ckks.Parameters
+-	eval   *ckks.Evaluator
+-	boot   *bootstrapping.Evaluator
+-	gpus   map[int]*gpuProjection
+-	states []timeMixState
+-	biases []varianceBiasFit
++	paths        []string
++	params       ckks.Parameters
++	eval         *ckks.Evaluator
++	boot         *bootstrapping.Evaluator
++	gpus         map[int]*gpuProjection
++	states       []timeMixState
++	biases       []varianceBiasFit
++	timeBiases   []varianceBiasFit
++	windowedScan bool
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
+@@ -258,11 +275,30 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 		if m.biases != nil && !m.biases[i].matches(weights.norms[1], weights.width) {
+ 			return fmt.Errorf("channel normalization fit disagrees with model block %d", i)
+ 		}
+-		block, err := prepareBlock(m.params, weights, m.gpus)
++		var compactFit *varianceBiasFit
++		if m.timeBiases != nil && (m.timeBiases[i].Fits || len(weights.norms[0].coefficients) <= 16) {
++			compactFit = &m.timeBiases[i]
++		}
++		if m.timeBiases != nil {
++			mode := "streaming"
++			if compactFit != nil {
++				mode = "compact"
++			}
++			fmt.Fprintf(os.Stderr, "Block %d time mix uses %s\n", i, mode)
++		}
++		block, err := prepareBlock(m.params, weights, m.gpus, compactFit)
+ 		if err != nil {
+ 			return fmt.Errorf("prepare model block %d: %w", i, err)
+ 		}
+ 		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
++		if m.windowedScan && compactFit == nil {
++			block.timeMix.window = &windowedTimeMix{
++				plan: newScanPlan(weights.time.decay, weights.time.c, weights.time.direct, 4),
++				refresh: func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					return block.refreshTo(ct, timeOutputLevel+4)
++				},
++			}
++		}
+ 		// Keep the original polynomial when it already leaves enough levels
+ 		// for the channel projection after refresh.
+ 		originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
+@@ -285,6 +321,10 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 			evaluation := time.Since(evaluationStarted)
+ 			state, inputs[j] = result.state, result.output
+ 			fmt.Printf("Evaluated encrypted block %d for sample %d/%d (%d refreshes)\n", i, j+1, len(inputs), block.refreshCount-previous)
++			if (compactFit != nil || m.windowedScan) && len(state.scan.pending) == 0 {
++				fmt.Fprintf(os.Stderr, "Saved windowed scan checkpoint in block %d for sample %d/%d at level %d\n",
++					i, j+1, len(inputs), state.scan.checkpoint.Level())
++			}
+ 			fmt.Fprintf(os.Stderr, "Block %d sample %d phases %s preparation, %s refresh, %s evaluation\n", i, j+1,
+ 				preparation.Round(time.Millisecond), (block.refreshTime - previousRefreshTime).Round(time.Millisecond),
+ 				evaluation.Round(time.Millisecond))
+diff --git a/ckks/time_gate_scale.go b/ckks/time_gate_scale.go
+new file mode 100644
+index 0000000..26ceddd
+--- /dev/null
++++ b/ckks/time_gate_scale.go
+@@ -0,0 +1,96 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func vectorProductAtScale(eval *ckks.Evaluator, input *rlwe.Ciphertext, weights []float64, outputScale rlwe.Scale) (*rlwe.Ciphertext, error) {
++	params := eval.GetParameters()
++	pt := ckks.NewPlaintext(*params, input.Level())
++	pt.LogDimensions = input.LogDimensions
++	pt.Scale = outputScale.Mul(rlwe.NewScale(params.Q()[input.Level()])).Div(input.Scale)
++	if err := eval.Encoder.Encode(weights, pt); err != nil {
++		return nil, err
++	}
++	result, err := multiplyRescale(eval, input, pt)
++	if err != nil {
++		return nil, err
++	}
++	if err := setVerifiedGateScale(result, outputScale); err != nil {
++		return nil, err
++	}
++	return result, nil
++}
++
++func setVerifiedGateScale(ct *rlwe.Ciphertext, target rlwe.Scale) error {
++	if !ct.Scale.InDelta(target, 45) {
++		return fmt.Errorf("gate scale %.12g differs from expected %.12g", ct.Scale.Float64(), target.Float64())
++	}
++	ct.Scale = target
++	return nil
++}
++
++func balancedTimeGateAtScale(eval *ckks.Evaluator, z *rlwe.Ciphertext, p0, p1, p2 []float64, outputLevel int) (*rlwe.Ciphertext, error) {
++	// The output projection uses the default plaintext scale. Its input
++	// scale must match the next rescale prime to return the default scale.
++	params := eval.GetParameters()
++	if params.LevelsConsumedPerRescaling() != 1 || z.Level()-2 < outputLevel || outputLevel < 1 {
++		return nil, fmt.Errorf("invalid levels for a scale-aligned balanced time gate")
++	}
++	target := rlwe.NewScale(params.Q()[outputLevel])
++	linear, err := vectorProductAtScale(eval, z, p0, target)
++	if err != nil {
++		return nil, err
++	}
++	square, err := multiplyRescale(eval, z, z)
++	if err != nil {
++		return nil, err
++	}
++	factorScale := target.Mul(rlwe.NewScale(params.Q()[square.Level()])).Div(square.Scale)
++	factor, err := vectorProductAtScale(eval, z, p2, factorScale)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Add(factor, p1, factor); err != nil {
++		return nil, err
++	}
++	gate, err := multiplyRescale(eval, square, factor)
++	if err != nil {
++		return nil, err
++	}
++	if err := setVerifiedGateScale(gate, target); err != nil {
++		return nil, err
++	}
++	return gate, eval.Add(gate, linear, gate)
++}
++
++func hornerTimeGateAtScale(eval *ckks.Evaluator, z *rlwe.Ciphertext, p0, p1, p2 []float64, outputLevel int) (*rlwe.Ciphertext, error) {
++	params := eval.GetParameters()
++	level := z.Level()
++	if params.LevelsConsumedPerRescaling() != 1 || level-3 < outputLevel || outputLevel < 1 {
++		return nil, fmt.Errorf("invalid levels for a scale-aligned Horner time gate")
++	}
++	q := params.Q()
++	target := rlwe.NewScale(q[outputLevel])
++	firstScale := target.Mul(rlwe.NewScale(q[level-1])).Mul(rlwe.NewScale(q[level-2])).Div(z.Scale.Mul(z.Scale))
++	gate, err := vectorProductAtScale(eval, z, p2, firstScale)
++	if err != nil {
++		return nil, err
++	}
++	for _, coefficient := range [][]float64{p1, p0} {
++		if err := eval.Add(gate, coefficient, gate); err != nil {
++			return nil, err
++		}
++		gate, err = multiplyRescale(eval, z, gate)
++		if err != nil {
++			return nil, err
++		}
++	}
++	if err := setVerifiedGateScale(gate, target); err != nil {
++		return nil, err
++	}
++	return gate, nil
++}
+diff --git a/ckks/time_mix.go b/ckks/time_mix.go
+index 78ec339..b3de0e2 100644
+--- a/ckks/time_mix.go
++++ b/ckks/time_mix.go
+@@ -108,11 +108,14 @@ func multiplyRescale(eval *ckks.Evaluator, a *rlwe.Ciphertext, other rlwe.Operan
+ }
+ 
+ func (tm *timeMixEvaluator) sumProducts(a *rlwe.Ciphertext, aWeight []float64, b *rlwe.Ciphertext, bWeight []float64) (*rlwe.Ciphertext, error) {
+-	result, err := multiplyRescale(tm.eval, a, aWeight)
++	// A refreshed checkpoint and an unrefreshed projection can have
++	// different scales. Encode both plaintexts for the same rescale target.
++	target := tm.eval.GetParameters().DefaultScale()
++	result, err := vectorProductAtScale(tm.eval, a, aWeight, target)
+ 	if err != nil || b == nil {
+ 		return result, err
+ 	}
+-	other, err := multiplyRescale(tm.eval, b, bWeight)
++	other, err := vectorProductAtScale(tm.eval, b, bWeight, target)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -147,23 +150,10 @@ func (tm *timeMixEvaluator) step(input *rlwe.Ciphertext, state timeMixState) (*r
+ 		z = advance.signal
+ 	}
+ 
+-	// Evaluate the pretrained cubic z*(p0 + z*(p1 + p2*z)).
+-	gate, err := multiplyRescale(tm.eval, z, tm.p2)
++	gate, err := hornerTimeGateAtScale(tm.eval, z, tm.p0, tm.p1, tm.p2, tm.wout.level)
+ 	if err != nil {
+ 		return nil, state, err
+ 	}
+-	for _, weight := range [][]float64{tm.p1, tm.p0} {
+-		if err := tm.eval.Add(gate, weight, gate); err != nil {
+-			return nil, state, err
+-		}
+-		gate, err = multiplyRescale(tm.eval, z, gate)
+-		if err != nil {
+-			return nil, state, err
+-		}
+-	}
+-	if gate.Level() < tm.wout.level {
+-		return nil, state, fmt.Errorf("gate ran out of CKKS levels (%d)", gate.Level())
+-	}
+ 	tm.eval.DropLevel(gate, gate.Level()-tm.wout.level)
+ 	out, _, err := tm.wout.apply(gate, tm.eval, tm.woutGPU, false)
+ 	if err != nil {
+diff --git a/ckks/variance_bias.go b/ckks/variance_bias.go
+index 19638ff..22cec31 100644
+--- a/ckks/variance_bias.go
++++ b/ckks/variance_bias.go
+@@ -21,7 +21,7 @@ type varianceBiasFit struct {
+ 	Coefficients []float64 `json:"coefficients"`
+ }
+ 
+-func readChannelBiases(path string, blocks int) ([]varianceBiasFit, error) {
++func readVarianceBiasFits(path string) ([]varianceBiasFit, error) {
+ 	data, err := os.ReadFile(path)
+ 	if err != nil {
+ 		return nil, err
+@@ -30,6 +30,41 @@ func readChannelBiases(path string, blocks int) ([]varianceBiasFit, error) {
+ 	if err := json.Unmarshal(data, &rows); err != nil {
+ 		return nil, err
+ 	}
++	return rows, nil
++}
++
++func readTimeBiases(path string, blocks int) ([]varianceBiasFit, error) {
++	rows, err := readVarianceBiasFits(path)
++	if err != nil {
++		return nil, err
++	}
++	fits := make([]varianceBiasFit, blocks)
++	seen := make([]bool, blocks)
++	for _, row := range rows {
++		if row.Site != "time" || row.Block >= blocks {
++			continue
++		}
++		if row.Block < 0 || seen[row.Block] {
++			return nil, fmt.Errorf("invalid or duplicate time normalization record for block %d", row.Block)
++		}
++		if row.Fits && (row.Amplitude < 1 || len(row.Coefficients) == 0) {
++			return nil, fmt.Errorf("invalid time normalization fit for block %d", row.Block)
++		}
++		seen[row.Block], fits[row.Block] = true, row
++	}
++	for index, present := range seen {
++		if !present {
++			return nil, fmt.Errorf("missing time normalization record for block %d", index)
++		}
++	}
++	return fits, nil
++}
++
++func readChannelBiases(path string, blocks int) ([]varianceBiasFit, error) {
++	rows, err := readVarianceBiasFits(path)
++	if err != nil {
++		return nil, err
++	}
+ 	fits := make([]varianceBiasFit, blocks)
+ 	for _, row := range rows {
+ 		if row.Site != "channel" || row.Block >= blocks {

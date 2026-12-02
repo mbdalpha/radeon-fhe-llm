@@ -12,6 +12,7 @@ LAYERS = 24
 REFRESHES_PER_REPLY = 71
 STARTUP_BYTES = 5_721_140_373
 PRODUCTS_PER_REFRESH = 36
+COMPACT_STREAMING_BLOCKS = {4, 5, 6}
 
 
 def require(condition, message):
@@ -34,7 +35,7 @@ def seconds(value):
     return sum(float(amount) * units[unit] for amount, unit in pairs)
 
 
-def verify(token_log, evaluator_log):
+def verify(token_log, evaluator_log, compact=False):
     replies = [json.loads(line) for line in token_log.splitlines()]
     ids = [row["token_id"] for row in replies]
     require(ids == TOKEN_IDS, "client tokens do not match the tuned native model")
@@ -45,6 +46,23 @@ def verify(token_log, evaluator_log):
 
     block_records = list(records(evaluator_log, "Evaluated encrypted block ",
                                  r"Evaluated encrypted block (\d+) for sample 1/1 \((\d+) refreshes\)"))
+    startup_bytes = STARTUP_BYTES
+    refreshes_per_reply = REFRESHES_PER_REPLY
+    if compact:
+        pattern = re.compile(r"Block (\d+) time mix uses (compact|streaming)")
+        modes, phases = [], []
+        for line in evaluator_log.splitlines():
+            if match := pattern.fullmatch(line):
+                modes.append((int(match[1]), match[2]))
+            else:
+                phases.append(line)
+        expected = [(i, "streaming" if i in COMPACT_STREAMING_BLOCKS else "compact") for i in range(LAYERS)]
+        require(modes == expected * len(ids), "compact branch selection or order differs")
+        counts = [1] + [3 if i in COMPACT_STREAMING_BLOCKS else 2 for i in range(1, LAYERS)]
+        require([int(count) for _, count in block_records] == counts * len(ids), "compact block refresh counts differ")
+        evaluator_log = "\n".join(phases)
+        startup_bytes = 4_626_932_477
+        refreshes_per_reply = sum(counts)
     phase_records = list(records(evaluator_log, "Block ",
                                  r"Block (\d+) sample 1 phases (\S+) preparation, (\S+) refresh, (\S+) evaluation"))
     expected_order = list(range(LAYERS)) * len(ids)
@@ -54,7 +72,7 @@ def verify(token_log, evaluator_log):
     for i, (token, margin) in enumerate(zip(ids, margins, strict=True)):
         start, stop = i * LAYERS, (i + 1) * LAYERS
         refreshes = sum(int(count) for _, count in block_records[start:stop])
-        require(refreshes == REFRESHES_PER_REPLY, f"unexpected refresh total for reply {i + 1}")
+        require(refreshes == refreshes_per_reply, f"unexpected refresh total for reply {i + 1}")
         times = [[seconds(value) for value in row[1:]] for row in phase_records[start:stop]]
         require(all(0 <= prep and 0 < refresh <= evaluation for prep, refresh, evaluation in times),
                 f"invalid phase timing for reply {i + 1}")
@@ -64,12 +82,12 @@ def verify(token_log, evaluator_log):
                        "block_refresh_seconds": refresh, "block_evaluation_seconds": evaluation})
 
     startup = list(records(evaluator_log, "Seeded request: ", r"Seeded request: (\d+) bytes"))
-    require(startup == [(str(STARTUP_BYTES),)], "unexpected seeded request size")
+    require(startup == [(str(startup_bytes),)], "unexpected seeded request size")
     products = list(records(evaluator_log, "Radeon refresh products: ",
                             r"Radeon refresh products: (\d+) total, (\d+) two-worker; .+"))
     expected_products = str(sum(row["refreshes"] for row in frames) * PRODUCTS_PER_REFRESH)
     require(products == [(expected_products, expected_products)], "Radeon key-switch product counts differ")
-    return {"frames": frames, "seeded_request_bytes": STARTUP_BYTES,
+    return {"frames": frames, "seeded_request_bytes": startup_bytes,
             "radeon_key_switch_products": int(expected_products)}
 
 
@@ -77,9 +95,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client_tokens", type=Path)
     parser.add_argument("evaluator_log", type=Path)
+    parser.add_argument("--compact", action="store_true", help="verify the combined compact time-mix run")
     args = parser.parse_args()
     try:
-        result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text())
+        result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(), args.compact)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))
