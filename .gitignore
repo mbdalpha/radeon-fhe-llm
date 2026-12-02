@@ -27,5 +27,6 @@
 !/pretrained/export_projection.py
 !/pretrained/fetch.sh
 !/pretrained/finetune.py
+!/pretrained/fit_variance_normalization.py
 !/pretrained/latent_probe.py
 !/pretrained/probe_chat.py

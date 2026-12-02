@@ -128,6 +128,15 @@ python pretrained/export_block.py --candidate pretrained/work/candidate \
 
 Run the encrypted block and generation checks with the candidate fixtures before using the candidate checkpoint.
 
+The experimental 14-prime run uses variance polynomials fitted to all 24 exported blocks. To reproduce the calibration, point the fitter at the export's reference directory.
+
+```bash
+python pretrained/fit_variance_normalization.py --fixtures pretrained/work/candidate-reference \
+  > pretrained/work/candidate-reference/variance-fits.json
+```
+
+The JSON contains one row per normalization site and records the sampled relative approximation error. Regenerate it after exporting a different checkpoint. [Tuned encrypted run](results/radeon-5700xt.md#first-full-tuned-encrypted-reply)
+
 ## Sources
 
 The model checkpoint, tokenizer, and calibration corpus are downloaded from their pinned upstream sources. The vendored Khronos OpenCL headers retain their Apache-2.0 notices. [OpenCL-Headers revision](https://github.com/KhronosGroup/OpenCL-Headers/tree/8a97ebc88daa3495d6f57ec10bb515224400186f) · [Khronos license](ckks/include/CL/LICENSE) · [Lattigo](https://github.com/tuneinsight/lattigo/tree/v6.2.0)
