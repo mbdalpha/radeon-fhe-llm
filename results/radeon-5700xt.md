@@ -190,3 +190,9 @@ The 400-step weight archive has SHA-256 `c31b2d6d1229f014e2e97a1a892dfdac3d7bb23
 ### Full tuned export in plaintext
 
 All 24 blocks of the 3,200-step checkpoint passed a comparison against the native recurrent model. The first exported fixture was byte-for-byte identical to the fixture used in the encrypted check. Across 301,056 plaintext values, the largest absolute difference was 1.02 × 10⁻⁷. The export matched all six greedy choices from the fixed prefixes. Starting from token 510, the native tuned model generated IDs 806 and 369. Those two IDs provide the reference for encrypted generation with the tuned weights.
+
+### First full tuned encrypted reply
+
+The RX 5700 XT evaluator completed all 24 blocks on the encrypted embedding of token 510. The client decrypted the reply and selected token 806, which matched the native tuned checkpoint. The greedy logit margin was 1.31. The run used an experimental degree-65,536 profile with 14 residual primes and channel normalization fitted to this checkpoint.
+
+In this run, the first reply arrived about 54 minutes 38 seconds after client process launch. That interval includes evaluation-key setup and transfer over a local pipe. The evaluator logged 71 CPU ciphertext refreshes, and the sampled Radeon compute counter advanced by 32.4 seconds. The client sent a fresh encrypted embedding for the next token, and the same evaluator kept the encrypted recurrent state. The second reply was still pending at this checkpoint.
