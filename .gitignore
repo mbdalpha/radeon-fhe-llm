@@ -74,3 +74,7 @@
 !/results/perseus-heat-frozen-norm.patch
 !/results/perseus-cpu-capture.patch
 !/transformer/recalibrate_frozen_heat.py
+!/results/perseus-heat-folded-lane-mask.patch
+!/results/perseus-heat-bounded-softmax.json
+!/results/verify-heat-softmax.py
+!/transformer/fit_bounded_heat.py

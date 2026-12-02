@@ -341,3 +341,60 @@ PYTHONPATH="$perseus/python" python transformer/recalibrate_frozen_heat.py --bas
   --configs "$decode/configs.json" --preset "$perseus/python/perseus/configs/approximation/gpt2.yaml" \
   --out "$decode/refit-configs.json"
 ```
+
+## Run the folded decoder with bounded softmax
+
+The inherited HEAT exponential stayed finite for a score of 6.8, inside its fitted interval of −14.78 to 12.97. The denominator was 47.08. Multiplying it by the reciprocal seed gave −20.31, outside Goldschmidt's convergence interval of 0 to 2. Both the scalar calculation and Perseus's packed simulator produced non-finite output. [Packed circuit check](verify-heat-softmax.py)
+
+The new fit subtracts each head's first key score and sizes the reciprocal for a bounded denominator. This keeps the softmax probabilities unchanged in exact arithmetic. The packed simulator matched exact softmax within 2.14 × 10⁻⁴ across 672 synthetic head rows with 1 to 32 keys. All 12 layer fits covered the score differences in 128 disjoint calibration holdout windows from the WikiText training split. [Perseus reference key fitting code](https://github.com/gladia-research-group/perseus/blob/d1728ff6c2011533f72c81d063da4c141d2e262f/scripts/utils/fit_gpt2_decode_sink.py)
+
+The fold also needs to preserve the original LayerNorm's mask for the real, active token lanes. With bounded softmax and the mask omitted, block 0's active attention output matched its exact reference to 7.11 × 10⁻¹⁵, but the MLP projection read other slots. Its scaled GELU input reached 3.35 while the exact active values stayed within 0.229. A fresh GELU fit still overflowed on those values. Restoring the mask gave all 16 reference predictions on the same public fixture. The remaining mask costs a ciphertext by plaintext multiplication at each folded site. [Mask patch](perseus-heat-folded-lane-mask.patch)
+
+Perseus compiled all 12 blocks and the vocabulary head for three position classes. The plan used 67 explicit placements and 12 refreshes built into the circuit, for 79 bootstraps per position. One RTX PRO 6000 Blackwell ran eight positions on ciphertexts for the public France fixture. All eight predicted token IDs matched the plaintext reference. Warm decode had a median of 1.164 seconds across the seven positions after the first. The range was 1.135 to 1.182 seconds. This is one GPU run. Setup and the evaluation-key transfer are outside those times. [Measurements](perseus-heat-bounded-softmax.json)
+
+Apply the lane mask patch after the identity LayerNorm patch. Build Perseus at the pinned revision with its GPU runtime. Use the export inputs above and run the fitter from the Radeon repository. The command uses the selected candidate, the public WikiText-2 train parquet, and the same GPT-2 preset as the earlier refit.
+
+```bash
+PYTHONPATH="$perseus/python:$perseus/scripts/utils" python transformer/fit_bounded_heat.py \
+  --base "$base" --checkpoint runs/frozen-heat/all.pt --train-data "$data/train.parquet" \
+  --configs "$decode/configs.json" --preset "$perseus/python/perseus/configs/approximation/gpt2.yaml" \
+  --context 32 --out "$decode/bounded-configs.json" --report "$decode/fit-summary.json"
+```
+
+Run the following from the Perseus checkout with its Python environment active. Use an absolute `decode` path. Keep `SM_CHEB_GS=1` from the shipped runtime line for the bounded fit.
+
+```bash
+export PYTHONPATH="$PWD/python" STEPS_T=16
+reference=bootstrap_placements/gpt2_decode/PLAN_CMD.txt
+read -ra runtime < <(sed -n 's/^runtime=//p' "$reference")
+switches=()
+for setting in "${runtime[@]}"; do switches+=(--set "$setting"); done
+cfg="$decode/bounded-configs.json"
+graph="$decode/masked-graph"
+weights="$decode/folded/weights.bin.zip"
+python -m perseus.examples.gpt2.run_decode --fake --tokens 16 --capture "$graph" \
+  --configs "$cfg" --weights "$weights" --io-dir "$decode/oracle" \
+  --set CORRECTION_FACTOR=6 "${switches[@]}"
+
+read -ra base_recipe < <(sed -n 's/^recipe=//p' "$reference")
+recipe=()
+for setting in "${base_recipe[@]}"; do
+  case "$setting" in PLAN_SITE_CF=*|PLAN_REFRESH_ENV_CAP_STEPS=*) ;; *) recipe+=("$setting");; esac
+done
+recipe+=("PLAN_REFRESH_ENV_CAP_STEPS=tail:50")
+plan="$PWD/bootstrap_placements/heat_folded_bounded"
+env PYTHON="$(command -v python)" "${recipe[@]}" bash python/perseus/examples/gpt2/make_plan.sh \
+  "$graph" heat_folded_bounded blocks
+{
+  printf 'configs=%s\ngraph=%s\nrecipe=%s\n' "$cfg" "$graph" "${recipe[*]}"
+  printf '%s CORRECTION_FACTOR=6\n' "$(sed -n '/^runtime=/p' "$reference")"
+} > "$plan/PLAN_CMD.txt"
+
+python -m perseus.examples.gpt2.run_decode --tokens 8 --device 0 --check --plan "$plan" \
+  --configs "$cfg" --weights "$weights" --io-dir "$decode/oracle" \
+  --work-dir "$decode/gpu-check"
+```
+
+The split client then generated four tokens for each of two public prompts. The evaluator ran under a separate OS user on the same Blackwell host and reported that it had no secret key. All eight generated token IDs matched exact decoding with the same weights. The first request took 77.07 seconds to set up and sent 8,303,072,283 bytes of evaluation keys. The second reused the keys and sent zero evaluation-key bytes. The two requests took 11.80 and 8.83 seconds after setup, including all 14 input positions. [Split generation measurements](perseus-heat-bounded-softmax.json)
+
+To replay the split check, use the same plan and weights with `transformer/serve_greedy.py` and `transformer/client_greedy.py` as in the key reuse example. Pass `"$decode/folded/client.npz"` for the embeddings and send the France and development prompts in that order. The setup and latency measurements cover a Unix socket on the GPU host. The remote connection and compact ingress experiments above used the original HEAT model.
