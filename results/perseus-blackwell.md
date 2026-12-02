@@ -166,4 +166,67 @@ python "$radeon_repo/results/verify-perseus-cpu-client.py" \
 
 The verifier checks seeded CKKS round trips, a rotation key's algebraic relation, and public-key encryption. It exercises the normal client CLI over a Unix socket. The test process encrypts synthetic logits and the client decodes four expected token IDs across two requests. The client sends one evaluation-key bundle. The test passed with the default `n32` client configuration and with the stock GPT-2 plan's `n32sph` configuration. The Linux extension links to standard system libraries and has no CUDA dependency.
 
-Give the client its own copy of the HEAT `client.npz` archive and plan directory. Pass those paths to `client_greedy.py`. The client generates and retains the secret key in its process. Full HEAT inference across two physical machines remains unverified.
+Give the client its own copy of the HEAT `client.npz` archive and plan directory. Pass those paths to `client_greedy.py`. The client generates and retains the secret key in its process.
+
+## Connect a separate client through a private tunnel
+
+The CPU-only client on an AMD Radeon devbox ran two public prompts against a temporary RTX PRO 6000 on a separate host. The server evaluated all 12 HEAT blocks on ciphertexts. The client held the decryption key and selected all eight reference tokens correctly. The evaluator's bundle-loading check reported `has_secret: false`. The client and evaluator wire counters agreed, and Runpod showed no public evaluator ports. [Cross-host measurements](perseus-heat-cross-host.json)
+
+The evaluation bundle contained 8,303,072,286 bytes and took 22 minutes 7 seconds to receive. Setup took 24 minutes 6 seconds, including client key generation, transfer, and evaluator initialization. The first request took 142.27 seconds after setup. The second took 251.62 seconds and reused the keys. These request times include their six and eight encrypted input positions, respectively, and four generated tokens each. The outbound relay used for this run makes the transfer time part of the measured request time.
+
+The stock forwarding tunnel moved about 0.4 MB/s in two samples during a partial bundle upload. A probe with a larger client buffer also reached its timeout before delivering 64 MiB. The completed run used a separate encrypted file-transfer path for the bundle. This is one cross-host session with two prompts. Private prompt readiness against an active evaluator remains unverified.
+
+Start the session evaluator on a Unix socket on the GPU host. The helper connects that socket to a loopback TCP port. Use the same version of [Magic Wormhole](https://github.com/magic-wormhole/magic-wormhole.rs/releases/tag/0.8.1) on both hosts. The benchmark build applies the [256 KiB forwarding buffer patch](wormhole-forwarding-buffer.patch) to version 0.8.1 and runs `cargo build --locked --release -p magic-wormhole-cli --no-default-features`.
+
+On the GPU host, run the helper with the evaluator's socket path. Read the selected port from the helper's `listening` line and set `server_port` to that value.
+
+```bash
+python "$radeon_repo/transformer/forward_once.py" loopback-to-unix "$server_socket" 0
+```
+
+In another terminal on the GPU host, start the tunnel and share its one-time code through a private channel.
+
+```bash
+wormhole-rs forward serve --force-relay --code-length 12 --no-qr "127.0.0.1:$server_port"
+```
+
+On the client host, choose a free loopback port and set `client_port` to it. Enter the one-time code when prompted.
+
+```bash
+wormhole-rs forward connect --force-relay --bind 127.0.0.1 --port "$client_port"
+```
+
+In another terminal on the client host, create a private directory and run the helper there. Pass the new Unix socket path to the CPU-only client using `--socket`. The helper handles one connection and prints its byte counters on exit.
+
+```bash
+run=$(mktemp -d)
+python "$radeon_repo/transformer/forward_once.py" unix-to-loopback "$run/client.sock" "$client_port"
+```
+
+The tunnel relays an authenticated, encrypted byte stream. Its service can observe connection metadata. The client and GPU evaluator still exchange CKKS ciphertexts inside the tunnel. This experiment uses public prompts and a trusted evaluator.
+
+### Transfer the evaluation bundle separately
+
+The evaluation bundle can travel through [Runpod's file transfer CLI](https://github.com/runpod/runpodctl/releases/tag/v3.1.1). The client and evaluator exchange a size and SHA-256 digest over the tunnel, and the evaluator verifies the received file before loading it. The client still generates every evaluation key locally.
+
+On the GPU host, create an empty private directory for `HEAT_BULK_WORK` under the session evaluator's work directory, on the same filesystem. Start `serve_greedy.py` through the wrapper. Set `HEAT_BULK_WORK` in the evaluator's environment.
+
+```bash
+python "$radeon_repo/transformer/bulk_bundle.py" receive "$radeon_repo/transformer/serve_greedy.py" \
+  --socket "$server_socket" --plan "$plan" --weights "$model/weights.bin.zip" --work-dir "$server_work"
+```
+
+On the client host, set `HEAT_BULK_WORK` to an empty private directory and set `HEAT_RUNPODCTL` to the path to `runpodctl`. Start `client_greedy.py` through the wrapper with the same client arguments as before.
+
+```bash
+python "$radeon_repo/transformer/bulk_bundle.py" send "$radeon_repo/transformer/client_greedy.py" \
+  --socket "$run/client.sock" --plan "$plan" --embeddings "$model/client.npz" \
+  --work "$run/client" --session-positions 8
+```
+
+Read the one-time transfer code from `sender-private.log` in the client's `HEAT_BULK_WORK` directory. Deliver the code privately to the evaluator operator. On the GPU host, run the receiver as the evaluator's OS user.
+
+```bash
+cd "$HEAT_BULK_WORK"
+runpodctl receive "$code" && touch done
+```

@@ -23,6 +23,8 @@
 !/results/perseus-heat-key-reuse.json
 !/results/perseus-cpu-client.patch
 !/results/verify-perseus-cpu-client.py
+!/results/wormhole-forwarding-buffer.patch
+!/results/perseus-heat-cross-host.json
 !/ckks/
 /ckks/*
 !/ckks/*.go
@@ -54,3 +56,5 @@
 /transformer/*
 !/transformer/client_greedy.py
 !/transformer/serve_greedy.py
+!/transformer/forward_once.py
+!/transformer/bulk_bundle.py

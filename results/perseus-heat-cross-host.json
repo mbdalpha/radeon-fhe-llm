@@ -1,0 +1,176 @@
+{
+  "model": "gladia/heat-gpt2-small-openwebtext",
+  "checkpoint_revision": "3fd32c8ea2df198a08f626755a6dfda171643b4e",
+  "gpu": {
+    "model": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "memory_mib": 97887,
+    "driver": "595.112.07",
+    "cuda": "13.2.86"
+  },
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "client_cuda_dependencies": [],
+  "different_host_boot_ids": true,
+  "evaluator_uid": 65534,
+  "transport": {
+    "request_stream": "Magic Wormhole forced relay, source 13e1cf7 with 256 KiB forwarding buffers",
+    "evaluation_bundle": "runpodctl 3.1.1 Croc transfer, checked by SHA-256 inside authenticated session",
+    "public_evaluator_ports": [],
+    "preflight": {
+      "stock_stream_bundle_bytes_before_stop": 55540736,
+      "stock_stream_samples": [
+        [
+          0,
+          18710528
+        ],
+        [
+          32,
+          29956096
+        ],
+        [
+          57,
+          40193024
+        ]
+      ],
+      "larger_sender_buffer_probe_bytes_before_timeout": 39255905,
+      "larger_sender_buffer_probe_limit_seconds": 105,
+      "bulk_probe_bytes": 33554432,
+      "bulk_probe_receive_seconds": 10.647509866
+    }
+  },
+  "weights_sha256": "12c2858372038a44ba45ee030a51a1668a764632a2a0cf7b6960a2e6842cd39d",
+  "embeddings_sha256": "c8826828ffed99289681342f6a8a23e08dfd705beaea5db889f28a7e594e2a9e",
+  "plan_placement_sha256": "26fb2e0fdcc1716c3e547164a889dfc6a591a2e039aeea85afd04b57dfd099b4",
+  "key_bundle": {
+    "verified_bytes": 8303072286,
+    "received_bytes": 8303072286,
+    "receive_exit": 0,
+    "receive_seconds": 1327.126001019
+  },
+  "evaluator_ready": {
+    "session_s": 10.61,
+    "import_s": 2.34,
+    "keys": 184,
+    "has_secret": false,
+    "bundle_recv_s": 1418.48,
+    "load_s": 16.22
+  },
+  "stream_wire": {
+    "sent": 29387984,
+    "received": 106447345,
+    "requests": 2
+  },
+  "requests": [
+    {
+      "prompt_ids": [
+        5211,
+        345,
+        892
+      ],
+      "expected_ids": [
+        345,
+        460,
+        466,
+        326
+      ],
+      "fixture": "public-dev",
+      "generated_ids": [
+        345,
+        460,
+        466,
+        326
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 1445.7009428660022,
+      "generation_seconds": 142.27056943600473,
+      "position_seconds": [
+        22.990479710002546,
+        28.917112488001294,
+        19.46561530699546,
+        22.279103392997058,
+        22.285466196000925,
+        26.332777442003135
+      ],
+      "encrypted_request_bytes": [
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 8303072286,
+      "request": 1,
+      "request_wire_bytes": 45620124,
+      "reply_wire_bytes": 12586175
+    },
+    {
+      "prompt_ids": [
+        464,
+        3139,
+        286,
+        4881,
+        318
+      ],
+      "expected_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "fixture": "france",
+      "generated_ids": [
+        262,
+        3139,
+        286,
+        262
+      ],
+      "evaluator_blocks": 12,
+      "evaluator_has_secret": false,
+      "setup_seconds": 0,
+      "generation_seconds": 251.61695466400124,
+      "position_seconds": [
+        24.16979517499567,
+        25.027814945999125,
+        33.40760895599669,
+        54.48244540199812,
+        27.608852710000065,
+        22.81802821999736,
+        26.598040560005757,
+        37.50435921499593
+      ],
+      "encrypted_request_bytes": [
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282,
+        7603282
+      ],
+      "encrypted_reply_bytes": [
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414,
+        2097414
+      ],
+      "key_bundle_bytes": 0,
+      "request": 2,
+      "request_wire_bytes": 60826849,
+      "reply_wire_bytes": 16781560
+    }
+  ]
+}

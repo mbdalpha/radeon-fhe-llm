@@ -1,0 +1,22 @@
+diff --git a/src/forwarding.rs b/src/forwarding.rs
+index e929e5a..d997e66 100644
+--- a/src/forwarding.rs
++++ b/src/forwarding.rs
+@@ -397,7 +397,7 @@ impl ForwardingServe {
+         let (mut connection_rd, connection_wr) = futures_lite::io::split(stream);
+         let mut backchannel_tx = self.backchannel_tx.clone();
+         let worker = crate::util::spawn(async move {
+-            let mut buffer = vec![0; 4096];
++            let mut buffer = vec![0; 256 * 1024];
+             /* Ignore errors */
+             macro_rules! break_on_err {
+                 ($expr:expr_2021) => {
+@@ -847,7 +847,7 @@ where
+             .await?;
+ 
+         let worker = crate::util::spawn(async move {
+-            let mut buffer = vec![0; 4096];
++            let mut buffer = vec![0; 256 * 1024];
+             /* Ignore errors */
+             macro_rules! break_on_err {
+                 ($expr:expr_2021) => {
