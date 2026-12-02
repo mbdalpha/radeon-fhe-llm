@@ -1,0 +1,854 @@
+{
+  "runtime": "Perseus CPU packed NumPy mirror",
+  "perseus_revision": "d1728ff6c2011533f72c81d063da4c141d2e262f",
+  "screen_sha256": "0a652e8524b4b4c65cc683c150c6e563700568e84a0a92d6dbec98625e643077",
+  "synthetic_cases_per_run": 20,
+  "synthetic_round_head_counts": [
+    4096,
+    2048,
+    1024,
+    512
+  ],
+  "synthetic_logit_margins": [
+    0.01,
+    0.05,
+    0.1,
+    0.25,
+    0.5
+  ],
+  "fixture_note": "Three modeled-noise runs and one noiseless run. The same 20 comparisons are exercised in each run, with the winner placed in the opposite half on odd-numbered seeds. The three modeled-noise runs also use the same 32 public model-logit rows.",
+  "count_note": "The CPU mirror records the number of input slots in the TFHE LUT batches and the number of degree-7 CKKS polynomial evaluations. The counts do not measure device time.",
+  "public_model_rows_sha256": "fa5d9301de3d5ab3ecafddb8e0f669e61e211fa046a05b9ca19cf416224c7fe2",
+  "profiles": {
+    "shipped": {
+      "cutoff": 6000,
+      "fine": 512,
+      "resolution": 0.5,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192
+      ],
+      "degree7_steps_by_round": [
+        6,
+        6,
+        6
+      ],
+      "degree7_steps": 18,
+      "tfhe_lut_values_by_round": [
+        4096,
+        2048,
+        1024,
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 10237,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 20,
+            "top1": 17,
+            "usable": 17
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 20,
+            "top1": 15,
+            "usable": 15
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 20,
+            "top1": 16,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 20,
+            "top1": 13,
+            "usable": 13
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h512": {
+      "cutoff": 512,
+      "fine": 512,
+      "resolution": 0.5,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048,
+        1024,
+        512
+      ],
+      "degree7_steps_by_round": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "degree7_steps": 42,
+      "tfhe_lut_values_by_round": [
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 1533,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 8,
+            "top1": 20,
+            "usable": 8
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 8,
+            "top1": 20,
+            "usable": 8
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 8,
+            "top1": 20,
+            "usable": 8
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 8,
+            "top1": 20,
+            "usable": 8
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h4096-f1024": {
+      "cutoff": 4096,
+      "fine": 1024,
+      "resolution": 0.5,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096
+      ],
+      "degree7_steps_by_round": [
+        6,
+        6,
+        6,
+        6
+      ],
+      "degree7_steps": 24,
+      "tfhe_lut_values_by_round": [
+        2048,
+        3072,
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 8189,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 19,
+            "usable": 16
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 18,
+            "usable": 15
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 16,
+            "usable": 13
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 18,
+            "usable": 15
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h2048": {
+      "cutoff": 2048,
+      "fine": 512,
+      "resolution": 0.5,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048
+      ],
+      "degree7_steps_by_round": [
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "degree7_steps": 30,
+      "tfhe_lut_values_by_round": [
+        1024,
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 4093,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 19,
+            "usable": 13
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 19,
+            "usable": 13
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 19,
+            "usable": 13
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 18,
+            "usable": 12
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h2048-f1024": {
+      "cutoff": 2048,
+      "fine": 1024,
+      "resolution": 0.5,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048
+      ],
+      "degree7_steps_by_round": [
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "degree7_steps": 30,
+      "tfhe_lut_values_by_round": [
+        3072,
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 6141,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 20,
+            "usable": 14
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 20,
+            "usable": 14
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 20,
+            "usable": 14
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 14,
+            "top1": 19,
+            "usable": 13
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h2048-f1024-r0.25": {
+      "cutoff": 2048,
+      "fine": 1024,
+      "resolution": 0.25,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048
+      ],
+      "degree7_steps_by_round": [
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "degree7_steps": 30,
+      "tfhe_lut_values_by_round": [
+        3072,
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 6141,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 20,
+            "usable": 16
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 19,
+            "usable": 15
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 19,
+            "usable": 15
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 20,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        }
+      ]
+    },
+    "h2048-f1024-r0.1": {
+      "cutoff": 2048,
+      "fine": 1024,
+      "resolution": 0.1,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048
+      ],
+      "degree7_steps_by_round": [
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "degree7_steps": 35,
+      "tfhe_lut_values_by_round": [
+        3072,
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 6141,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 18,
+            "top1": 20,
+            "usable": 18
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 18,
+            "top1": 20,
+            "usable": 18
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 18,
+            "top1": 19,
+            "usable": 17
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 18,
+            "top1": 20,
+            "usable": 18
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h1024-r0.1": {
+      "cutoff": 1024,
+      "fine": 512,
+      "resolution": 0.1,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048,
+        1024
+      ],
+      "degree7_steps_by_round": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "degree7_steps": 42,
+      "tfhe_lut_values_by_round": [
+        1536,
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 3069,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 20,
+            "usable": 17
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 20,
+            "usable": 17
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 19,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 17,
+            "top1": 19,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    },
+    "h512-r0.1": {
+      "cutoff": 512,
+      "fine": 512,
+      "resolution": 0.1,
+      "polynomial_round_heads": [
+        17489,
+        16384,
+        8192,
+        4096,
+        2048,
+        1024,
+        512
+      ],
+      "degree7_steps_by_round": [
+        7,
+        7,
+        7,
+        7,
+        7,
+        7,
+        7
+      ],
+      "degree7_steps": 49,
+      "tfhe_lut_values_by_round": [
+        768,
+        384,
+        192,
+        96,
+        48,
+        24,
+        12,
+        6,
+        3
+      ],
+      "tfhe_lut_values": 1533,
+      "runs": [
+        {
+          "noise_sigma": 0.0,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 20,
+            "usable": 16
+          },
+          "public_model_rows": null
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 0,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 20,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 32
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 1,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 20,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        },
+        {
+          "noise_sigma": 0.0053,
+          "noise_seed": 2,
+          "synthetic": {
+            "rows": 20,
+            "onehots": 16,
+            "top1": 20,
+            "usable": 16
+          },
+          "public_model_rows": {
+            "rows": 32,
+            "onehots": 32,
+            "usable": 31
+          }
+        }
+      ]
+    }
+  }
+}

@@ -715,3 +715,28 @@ Both selectors returned 30 valid one-hots. The alternative first diverged at the
 To reproduce the comparison, start with the working folded hybrid plan described above. Copy the full plan directory. Set `GPT2_SAMPLER` to `gpt2_tfhe_argmax_h512`, capture with the same folded weights, and regenerate only block 13 with the `argmax` planner stage. Keep the weights, prefill, and feedback circuits fixed.
 
 From the run directory, use the [fixture generator](perseus-heat-selector-feedback-fixtures.py) to prepare `selector-reference.json` and the client embeddings. It expects `folded/weights.bin.zip` in that directory. Check out revision `813fcc3eed31512c7dac93cddb36075d9f4e5f32` and apply the [benchmark patch](perseus-heat-selector-feedback-benchmark.patch). Start one client and evaluator per selector with `--position-cache host` on the evaluator and `--tokens 6` on the client. The timed requests omit the diagnostic ciphertexts.
+
+### Screen selector precision before GPU evaluation
+
+The packed NumPy mirror ran 20 synthetic cases at controlled logit margins of 0.01 to 0.5. The two highest logits first meet in a round with 512, 1,024, 2,048, or 4,096 comparisons. The screen also ran the same 32 public model-logit rows at three modeled noise seeds. A usable reply had both the expected token and a near-one-hot selection. [All settings and results](perseus-heat-selector-precision.json)
+
+| CKKS cutoff and resolution | TFHE lookup inputs | Degree-7 polynomial evaluations | Usable synthetic replies | Usable model replies |
+|---|---:|---:|---:|---:|
+| 6,000 at 0.5, shipped | 10,237 | 18 | 61 of 80 | 94 of 96 |
+| 512 at 0.5 | 1,533 | 42 | 32 of 80 | 94 of 96 |
+| 1,024 at 0.1 | 3,069 | 42 | 66 of 80 | 94 of 96 |
+| 2,048 at 0.1 with earlier TFHE refinement | 6,141 | 35 | 71 of 80 | 93 of 96 |
+
+The 512-at-0.5 profile picked the correct ID in all 80 synthetic evaluations. Only 32 outputs met the one-hot tolerance needed for feedback. The 1,024-at-0.1 profile is a candidate for the next encrypted GPU run. It uses 70% fewer TFHE lookup inputs than the shipped profile and more CKKS polynomial evaluations. The screen measures simulated precision and operation counts. GPU latency and encrypted feedback parity need separate measurements.
+
+Run the [precision screen](screen-perseus-selector-precision.py) with the pinned Perseus Python package. Add `--logits "$logits"` to each modeled-noise run to include the combined public oracle array from the standalone selector check.
+
+```bash
+python "$rad/results/screen-perseus-selector-precision.py" --output zero.json
+for seed in 0 1 2; do
+  python "$rad/results/screen-perseus-selector-precision.py" --noise 0.0053 \
+    --seed "$seed" --output "noise-$seed.json"
+done
+```
+
+For the 1,024-at-0.1 candidate, copy the shipped selector's `PLAN_CMD.txt` to an experimental selector directory. Change `sign=hybrid:6000:0.5` to `sign=hybrid:1024:0.1` and keep `fine=512`. Clear any existing `PF_SELECT_SIGN` environment setting. Capture and replan the selector using the same weights and feedback circuit as the [encrypted selector comparison](#test-the-alternative-selector-in-encrypted-feedback).
