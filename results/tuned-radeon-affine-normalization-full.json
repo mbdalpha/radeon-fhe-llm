@@ -1,0 +1,110 @@
+{
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "adapter_sha256": "d65bdad168246cdf3c79398961b74b993afc4a1b74505846ca838596d5da7717",
+  "parallel_blocks": [
+    5,
+    8,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "prompt_token_ids": [
+    510
+  ],
+  "generated_token_ids": [
+    806,
+    369
+  ],
+  "plaintext_logit_margins": [
+    1.2692270671996821,
+    0.26410647249745645
+  ],
+  "frames": [
+    {
+      "token_id": 806,
+      "blocks": 24,
+      "refreshes": 35,
+      "logit_margin": 1.2692713988802167,
+      "block_preparation_seconds": 87.951,
+      "block_refresh_seconds": 569.453,
+      "block_evaluation_seconds": 955.81,
+      "wall_seconds": 1112.107,
+      "sampled_radeon_compute_seconds": 17.278
+    },
+    {
+      "token_id": 369,
+      "blocks": 24,
+      "refreshes": 35,
+      "logit_margin": 0.2639598516304471,
+      "block_preparation_seconds": 88.338,
+      "block_refresh_seconds": 574.778,
+      "block_evaluation_seconds": 967.109,
+      "wall_seconds": 1055.576,
+      "sampled_radeon_compute_seconds": 17.062
+    }
+  ],
+  "seeded_request_bytes": 4630078357,
+  "radeon_key_switch_products": 2520,
+  "packed_channel_opencl_groups": 3072,
+  "ring_degree": 65536,
+  "residual_modulus_primes": 14,
+  "device": "AMD Radeon RX 5700 XT",
+  "binary_sha256": "659750e649a9f8e930a749c31438741c197b0fb51e8af76410c60f44fbe44fa7",
+  "ran_on_same_binary_as_eight_block_control": true,
+  "radeon_active_power_samples": 1085,
+  "radeon_power_sampling_seconds": 2173,
+  "runs_per_layout": 1,
+  "matched_eight_block_token_ids": true,
+  "eight_block_comparison": [
+    {
+      "reply": 1,
+      "same_input_token_prefix": true,
+      "eight_block_token_id": 806,
+      "twelve_block_token_id": 806,
+      "eight_block_refreshes": 39,
+      "twelve_block_refreshes": 35,
+      "eight_block_wall_seconds": 1182.245,
+      "twelve_block_wall_seconds": 1112.107,
+      "eight_block_refresh_seconds": 625.196,
+      "twelve_block_refresh_seconds": 569.453,
+      "wall_reduction_percent": 5.933
+    },
+    {
+      "reply": 2,
+      "same_input_token_prefix": true,
+      "eight_block_token_id": 369,
+      "twelve_block_token_id": 369,
+      "eight_block_refreshes": 39,
+      "twelve_block_refreshes": 35,
+      "eight_block_wall_seconds": 1123.936,
+      "twelve_block_wall_seconds": 1055.576,
+      "eight_block_refresh_seconds": 632.383,
+      "twelve_block_refresh_seconds": 574.778,
+      "wall_reduction_percent": 6.082
+    }
+  ],
+  "evaluator_base_git_revision": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "evaluator_patches": [
+    "scale-aligned-14-prime.patch",
+    "seeded-session.patch",
+    "radeon-refresh.patch",
+    "trimmed-seeded-session.patch",
+    "compact-time-branch.patch",
+    "combined-compact-session.patch",
+    "exact-time-normalization.patch",
+    "packed-channel-layout.patch",
+    "ssm-parallel-branches.patch"
+  ],
+  "eight_block_control_sha256": "5f88b8097a674547b7fbc393250608ff67c5162a17fa35a3a64c616850eaf943",
+  "export_manifest_sha256": "9a8bc492c470372347abd41ca8e792921e6c975100ead2785a57b1288cd8814d",
+  "inactive_channel_calibration_blocks": [
+    5
+  ]
+}

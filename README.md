@@ -13,6 +13,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Verify that the evaluator carries encrypted state across separate requests through two trained blocks.
 - [x] Measure two full encrypted replies with Radeon key switching during refresh. [Radeon refresh results](results/radeon-5700xt.md#full-tuned-generation-with-radeon-key-switching)
 - [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests, including with the tuned checkpoint. [Tuned results](results/radeon-5700xt.md#full-tuned-encrypted-generation)
+- [x] Run the 12-block normalization adaptation through the full checkpoint with 35 ciphertext refreshes per reply. [Measured comparison](results/radeon-5700xt.md#measure-the-full-12-block-adaptation)
 - [x] Reproduce the pinned modulus checks from the evaluator's parameter report. [Parameter check](results/radeon-5700xt.md#reproduce-the-modulus-check)
 - [ ] Complete the security estimates and independently review the private-prompt protocol.
 

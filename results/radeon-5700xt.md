@@ -803,6 +803,19 @@ env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
 
 Pass the affine quality report and maps to the [same exporter](#share-input-normalization-across-both-model-branches) with `--first-block 13 --last-block 15`. Pass that range to `pretrained/fit_variance_normalization.py` when fitting the exported reference fixtures. Use the same packed evaluator and split-session test with checkpoint blocks 13, 14, and 15.
 
+#### Measure the full 12-block adaptation
+
+The RX 5700 XT ran all 24 blocks and returned token IDs 806 and 369. Both matched the adapted plaintext reference and the eight-block control. Each reply used 35 ciphertext refreshes. The two requests ran 2,520 Radeon key-switch products and 3,072 OpenCL projection groups. The evaluator received evaluation keys and encrypted embeddings. The client retained the secret key and selected the next token locally. [Full-run measurements](tuned-radeon-affine-normalization-full.json)
+
+| Reply | Eight shared blocks | Twelve shared blocks | Observed time reduction |
+|---|---:|---:|---:|
+| First, including setup | 19 min 42 s | 18 min 32 s | 5.9% |
+| Follow-up | 18 min 44 s | 17 min 36 s | 6.1% |
+
+Each layout ran once with the same evaluator binary, source checkpoint, prompt, and generated token history. Refresh time dropped by 57.6 seconds in the follow-up, which finished 68.4 seconds sooner in this run. The initial request still sent 4.63 GB. The Radeon reported active in all 1,085 recorded samples during the 12-block run. [Eight-block control](tuned-radeon-shared-normalization.json)
+
+To reproduce the full run, export the affine model with `--first-block 0 --last-block 23`, fit the normalization records for all 24 blocks, and use the [full-generation command and verifier](#run-the-full-adapted-checkpoint). Pass the affine export's `generation-oracle.json` to `--parallel-plan`.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)
