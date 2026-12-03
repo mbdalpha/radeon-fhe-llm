@@ -167,6 +167,8 @@ The ciphertext reader checks the session's component count, modulus count, ring 
 
 Private-prompt use still requires independent cryptographic and protocol review. The review needs to cover evaluation integrity and any client feedback an evaluator can observe after supplying a ciphertext. [Security of approximate homomorphic encryption](https://eprint.iacr.org/2020/1533)
 
+The [Radeon vocabulary projection study](results/radeon-encrypted-vocab.md) checks the greedy head algebra and estimates the packing work for moving token selection into the evaluator.
+
 ## Experimental 65,536-degree profile
 
 The block circuit uses ring degree 32,768 by default. Pass `-block-log-n 16` to select the experimental 65,536-degree profile for `-block`, `-normalization`, `-model`, or `-generate` runs. The client passes the selected value to its evaluator subprocess.
