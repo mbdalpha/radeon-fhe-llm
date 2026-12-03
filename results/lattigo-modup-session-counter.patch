@@ -1,0 +1,28 @@
+diff --git a/circuits/ckks/bootstrapping/evaluator.go b/circuits/ckks/bootstrapping/evaluator.go
+--- a/circuits/ckks/bootstrapping/evaluator.go
++++ b/circuits/ckks/bootstrapping/evaluator.go
+@@ -756,6 +756,9 @@
+ 				ringQP.MulCoeffsMontgomery(sum, *expanded, product.Value[component])
+ 			}
+ 			ks.ModDown(levelQ, levelP, product, ctTmp)
++			if eval.ModUpMeasurement != nil {
++				eval.ModUpMeasurement.CombinedCalls++
++			}
+ 		}
+ 		ringQ.Add(ctIn.Value[0], ctTmp.Value[0], ctIn.Value[0])
+ 
+diff --git a/circuits/ckks/bootstrapping/modup_measurement.go b/circuits/ckks/bootstrapping/modup_measurement.go
+--- a/circuits/ckks/bootstrapping/modup_measurement.go
++++ b/circuits/ckks/bootstrapping/modup_measurement.go
+@@ -3,7 +3,8 @@
+ import "time"
+ 
+ type ModUpMeasurement struct {
+-	Stock bool
+-	Calls int
+-	Total time.Duration
++	Stock         bool
++	CombinedCalls int
++	Calls         int
++	Total         time.Duration
+ }

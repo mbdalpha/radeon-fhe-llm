@@ -87,3 +87,17 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 12m \
 	-modfile "$build/trained.mod" -run '^TestRadeonCombinedModUpRefresh$' .
 ```
+
+## Use the combined key in a split session
+
+The RX 5700 XT ran trained checkpoint blocks 4 and 5 through two encrypted replies. The client matched all 2,048 hidden values against its reference, with a largest reported absolute error of 1.99 × 10⁻⁶. The evaluator used the combined key in all four refreshes. It completed all 88 GPU key-switch products and all 136 GPU modulus-down conversions, with zero fallbacks. It retained the same file-backed mapping for both replies. This run measures correctness across separate requests. [Split-session measurements](radeon-modup-session.json)
+
+Prepare the evaluator and patched Lattigo from [the complete refresh comparison](#reproduce-the-complete-refresh-comparison). Apply the [generation modulus-down patch](radeon-moddown-generation.patch) before the session patch.
+
+```bash
+git -C "$lattigo" apply "$patches/lattigo-modup-session-counter.patch"
+git -C "$evaluator" apply "$patches/radeon-modup-session.patch"
+go -C "$evaluator/ckks" build -p 2 -modfile "$build/trained.mod" -o radeon-ckks .
+```
+
+Set `RADEON_MODUP_MODE=combined` and `RADEON_BOOTSTRAP_KEY_DIR` to a private writable directory on a Linux filesystem. Use the existing packed seeded session with the factored profile and fused GPU modulus-down. The evaluator logs one combined key switch per refresh. It unlinks the backing file before writing coefficients and releases the mapping when the session closes. [Generation and verification command](radeon-resident-moddown-refresh.md#verify-gpu-modulus-conversion-through-state-renewal)

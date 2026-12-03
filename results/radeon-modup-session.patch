@@ -1,0 +1,284 @@
+diff --git a/ckks/split.go b/ckks/split.go
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -133,6 +133,13 @@
+ }
+ 
+ func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
++	modUpMode := os.Getenv("RADEON_MODUP_MODE")
++	switch modUpMode {
++	case "", "stock", "combined":
++	default:
++		return fmt.Errorf("RADEON_MODUP_MODE must be stock, combined, or unset")
++	}
++	keyDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
+ 	gpuRefresh := os.Getenv("RADEON_GPU_REFRESH") == "1"
+ 	modDownMode := os.Getenv("RADEON_GPU_MODDOWN")
+ 	switch modDownMode {
+@@ -202,6 +209,11 @@
+ 	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
+ 		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
+ 	}
++	trim := trimmedKeyRequest(request.Tag)
++	seededRefresh := request.Tag == seededSessionTag || trim
++	if keyDirectory != "" && !seededRefresh {
++		return fmt.Errorf("RADEON_BOOTSTRAP_KEY_DIR requires seeded refresh keys")
++	}
+ 	var keys rlwe.MemEvaluationKeySet
+ 	if _, err := keys.ReadFrom(r); err != nil {
+ 		return fmt.Errorf("read residual evaluation keys: %w", err)
+@@ -222,8 +234,7 @@
+ 			return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+ 		}
+ 	}
+-	trim := trimmedKeyRequest(request.Tag)
+-	if request.Tag == seededSessionTag || trim {
++	if seededRefresh {
+ 		started := time.Now()
+ 		residualPlan := sessionResidualPlan(params, request.Tag)
+ 		if err := expandSeededKeySet(&keys, params, residualPlan); err != nil {
+@@ -231,8 +242,21 @@
+ 		}
+ 		residualExpanded := time.Now()
+ 		refreshPlan := bootstrapSeededKeyPlan(settings, trim)
+-		if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan); err != nil {
+-			return fmt.Errorf("expand refresh evaluation keys: %w", err)
++		if keyDirectory == "" {
++			if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan); err != nil {
++				return fmt.Errorf("expand refresh evaluation keys: %w", err)
++			}
++		} else {
++			mapping, err := mapSeededKeyExpansion(keyDirectory, bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan)
++			if err != nil {
++				return fmt.Errorf("map expanded refresh evaluation keys: %w", err)
++			}
++			defer func() {
++				if err := mapping.close(); err != nil {
++					fmt.Fprintf(os.Stderr, "Release mapped refresh keys: %v\n", err)
++				}
++			}()
++			fmt.Fprintf(os.Stderr, "Radeon mapped refresh keys: %d bytes\n", len(mapping))
+ 		}
+ 		fmt.Fprintf(os.Stderr, "Seeded expansion: residual %s, refresh %s\n",
+ 			residualExpanded.Sub(started).Round(time.Millisecond), time.Since(residualExpanded).Round(time.Millisecond))
+@@ -241,6 +265,19 @@
+ 	boot, err := bootstrapping.NewEvaluator(settings, &bootstrapKeys)
+ 	if err != nil {
+ 		return err
++	}
++	measurement := &bootstrapping.ModUpMeasurement{Stock: modUpMode != "combined"}
++	boot.ModUpMeasurement = measurement
++	if modUpMode == "combined" {
++		if err := boot.CombineSparseSwitchKey(); err != nil {
++			return fmt.Errorf("combine sparse-to-dense key: %w", err)
++		}
++	}
++	if modUpMode != "" {
++		defer func() {
++			fmt.Fprintf(os.Stderr, "Radeon modulus-up: %s, %d calls, %d combined key switches, %s elapsed\n",
++				modUpMode, measurement.Calls, measurement.CombinedCalls, measurement.Total.Round(time.Millisecond))
++		}()
+ 	}
+ 	var moddown *gpuModDown
+ 	if gpuRefresh {
+diff --git a/ckks/mapped_bootstrap_keys.go b/ckks/mapped_bootstrap_keys.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/mapped_bootstrap_keys.go
+@@ -0,0 +1,93 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"golang.org/x/sys/unix"
++)
++
++type mappedKeyCoefficients []byte
++
++// The evaluator borrows rows from the mapping until close. Lattigo generates
++// the second component into those rows using each key's existing seed.
++func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (mappedKeyCoefficients, error) {
++	coefficientCount := func(level int) int {
++		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
++		return digits * (level + 1 + params.PCount()) * params.N()
++	}
++	words := coefficientCount(plan.relinearization)
++	for _, level := range plan.rotations {
++		words += coefficientCount(level)
++	}
++
++	file, err := os.CreateTemp(directory, ".ckks-evaluation-key-*")
++	if err != nil {
++		return nil, err
++	}
++	defer file.Close()
++	if err := os.Remove(file.Name()); err != nil {
++		return nil, err
++	}
++	const wordBytes = 8
++	size := words * wordBytes
++	if err := unix.Fallocate(int(file.Fd()), 0, 0, int64(size)); err != nil {
++		return nil, fmt.Errorf("reserve key backing file: %w", err)
++	}
++	mapping, err := unix.Mmap(int(file.Fd()), 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
++	if err != nil {
++		return nil, fmt.Errorf("map key backing file: %w", err)
++	}
++
++	coefficients := unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words)
++	takePolynomial := func(limbs int) ring.Poly {
++		poly := ring.Poly{Coeffs: make([][]uint64, limbs)}
++		for i := range poly.Coeffs {
++			n := params.N()
++			poly.Coeffs[i] = coefficients[:n:n]
++			coefficients = coefficients[n:]
++		}
++		return poly
++	}
++	buffer := func(level int) *rlwe.GadgetCiphertext {
++		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
++		workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, digits)}
++		for i := range workspace.Value {
++			poly := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
++			workspace.Value[i] = []rlwe.VectorQP{{poly}}
++		}
++		return workspace
++	}
++	release := true
++	defer func() {
++		if release {
++			_ = unix.Munmap(mapping)
++		}
++	}()
++	if err := expandSeededKeySetUsing(keys, params, plan, buffer); err != nil {
++		return nil, err
++	}
++	if len(coefficients) != 0 {
++		return nil, fmt.Errorf("%d unused evaluation-key coefficients", len(coefficients))
++	}
++	if err := unix.Msync(mapping, unix.MS_SYNC); err != nil {
++		return nil, fmt.Errorf("flush key backing file: %w", err)
++	}
++	if err := unix.Mprotect(mapping, unix.PROT_READ); err != nil {
++		return nil, fmt.Errorf("protect expanded evaluation keys: %w", err)
++	}
++	if err := unix.Madvise(mapping, unix.MADV_DONTNEED); err != nil {
++		return nil, fmt.Errorf("release mapped key pages: %w", err)
++	}
++	release = false
++	return mappedKeyCoefficients(mapping), nil
++}
++
++func (mapping mappedKeyCoefficients) close() error {
++	return unix.Munmap(mapping)
++}
+diff --git a/ckks/modup_refresh_key_mapping_test.go b/ckks/modup_refresh_key_mapping_test.go
+--- a/ckks/modup_refresh_key_mapping_test.go
++++ b/ckks/modup_refresh_key_mapping_test.go
+@@ -2,99 +2,15 @@
+ 
+ import (
+ 	"bytes"
+-	"fmt"
+ 	"os"
+ 	"testing"
+-	"unsafe"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/ring"
+-	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ 	"github.com/tuneinsight/lattigo/v6/utils"
+-	"golang.org/x/sys/unix"
+ )
+-
+-type mappedKeyCoefficients []byte
+-
+-// The evaluator borrows rows from the mapping until close. Lattigo generates
+-// the second component into those rows using each key's existing seed.
+-func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (mappedKeyCoefficients, error) {
+-	coefficientCount := func(level int) int {
+-		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+-		return digits * (level + 1 + params.PCount()) * params.N()
+-	}
+-	words := coefficientCount(plan.relinearization)
+-	for _, level := range plan.rotations {
+-		words += coefficientCount(level)
+-	}
+-
+-	file, err := os.CreateTemp(directory, ".ckks-evaluation-key-*")
+-	if err != nil {
+-		return nil, err
+-	}
+-	defer file.Close()
+-	if err := os.Remove(file.Name()); err != nil {
+-		return nil, err
+-	}
+-	const wordBytes = 8
+-	size := words * wordBytes
+-	if err := unix.Fallocate(int(file.Fd()), 0, 0, int64(size)); err != nil {
+-		return nil, fmt.Errorf("reserve key backing file: %w", err)
+-	}
+-	mapping, err := unix.Mmap(int(file.Fd()), 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+-	if err != nil {
+-		return nil, fmt.Errorf("map key backing file: %w", err)
+-	}
+-
+-	coefficients := unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words)
+-	takePolynomial := func(limbs int) ring.Poly {
+-		poly := ring.Poly{Coeffs: make([][]uint64, limbs)}
+-		for i := range poly.Coeffs {
+-			n := params.N()
+-			poly.Coeffs[i] = coefficients[:n:n]
+-			coefficients = coefficients[n:]
+-		}
+-		return poly
+-	}
+-	buffer := func(level int) *rlwe.GadgetCiphertext {
+-		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+-		workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, digits)}
+-		for i := range workspace.Value {
+-			poly := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
+-			workspace.Value[i] = []rlwe.VectorQP{{poly}}
+-		}
+-		return workspace
+-	}
+-	release := true
+-	defer func() {
+-		if release {
+-			_ = unix.Munmap(mapping)
+-		}
+-	}()
+-	if err := expandSeededKeySetUsing(keys, params, plan, buffer); err != nil {
+-		return nil, err
+-	}
+-	if len(coefficients) != 0 {
+-		return nil, fmt.Errorf("%d unused evaluation-key coefficients", len(coefficients))
+-	}
+-	if err := unix.Msync(mapping, unix.MS_SYNC); err != nil {
+-		return nil, fmt.Errorf("flush key backing file: %w", err)
+-	}
+-	if err := unix.Mprotect(mapping, unix.PROT_READ); err != nil {
+-		return nil, fmt.Errorf("protect expanded evaluation keys: %w", err)
+-	}
+-	if err := unix.Madvise(mapping, unix.MADV_DONTNEED); err != nil {
+-		return nil, fmt.Errorf("release mapped key pages: %w", err)
+-	}
+-	release = false
+-	return mappedKeyCoefficients(mapping), nil
+-}
+-
+-func (mapping mappedKeyCoefficients) close() error {
+-	return unix.Munmap(mapping)
+-}
+ 
+ func TestMappedBootstrapKeys(t *testing.T) {
+ 	const logN, logSlots = 10, 6

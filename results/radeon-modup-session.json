@@ -1,0 +1,28 @@
+{
+  "scope": "Two sequential encrypted replies from separate client and evaluator processes through trained checkpoint blocks 4 and 5.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "frames": [
+    {
+      "reply": 1,
+      "checked_hidden_values": 1024,
+      "reported_max_absolute_error": 1.99e-06
+    },
+    {
+      "reply": 2,
+      "checked_hidden_values": 1024,
+      "reported_max_absolute_error": 1.51e-06
+    }
+  ],
+  "completed_block_evaluations": 4,
+  "refreshes": 4,
+  "combined_key_switches": 4,
+  "modulus_up_seconds": 9.126,
+  "mapped_refresh_key_bytes": 2624061440,
+  "radeon_key_switch_products": 88,
+  "gpu_mod_down_layout": "fused",
+  "gpu_mod_down_conversions": 136,
+  "gpu_mod_down_fallbacks": 0,
+  "gpu_mod_down_transfer_bytes": 3246391296,
+  "gpu_mod_down_elapsed_seconds": 1.755
+}
