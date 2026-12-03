@@ -130,3 +130,18 @@ RADEON_TEST_FACTORED_BOOTSTRAP=1 ckks/radeon-ckks -parameters > factored-paramet
 ```
 
 The client creates the key targeting the encapsulation secret with the first ciphertext prime and first auxiliary prime. It creates the reverse key under the main secret with the full bootstrap moduli. The evaluator combines the received reverse-key digits locally. The modulus checks cover these modeled key exposures. Private-prompt use also depends on the client response protocol and how it handles evaluator-supplied ciphertexts. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
+
+## Reuse encoded projection weights
+
+The evaluator can save encoded diagonals for public model weights and map them read-only on a later request. The archive identifies the weights, CKKS parameters, and projection layout by digest. The evaluator verifies the encoded coefficients before using them and releases the mapping when the block finishes.
+
+The RX 5700 XT ran trained blocks 5 and 6 twice, once with the archive disabled and once with the archive enabled. Both sessions replayed two activations from the same reference fixtures and used an 8 GiB Go memory target. Each session matched all 2,048 decrypted values and completed all 136 GPU modulus-down conversions without fallback. [Measured preparation and checks](radeon-projection-cache.json)
+
+| Weight preparation across both blocks | Archive off | Archive on |
+|---|---:|---:|
+| First reply | 8.62 s | 11.17 s |
+| Follow-up reply | 22.63 s | 1.37 s |
+
+The archive run wrote eight files totaling 1.68 GB for the first reply. It reused all eight on the follow-up. The table measures preparation, including archive I/O, from one run per configuration. Full-model latency with the archive remains to be measured.
+
+Apply the [projection archive patch](radeon-projection-cache.patch) after the [residual-key mapping patch](radeon-residual-key-mapping.patch). Repeat the combined split test with the block 5 and 6 fixtures from the 12-block export. Renumber their normalization fit records from zero. Set `RADEON_PROJECTION_CACHE_DIR` to an empty evaluator-owned directory for the archive run.

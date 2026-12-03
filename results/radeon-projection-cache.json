@@ -1,0 +1,71 @@
+{
+  "scope": "One stock and one cached session, replaying the same two public activations. The first cached reply writes the archive. The second reads it. These timings cover only public weight preparation.",
+  "configured_go_memory_limit": "8GiB",
+  "checkpoint_blocks": [
+    5,
+    6
+  ],
+  "archive_count": 8,
+  "archive_bytes": 1677722624,
+  "stock": {
+    "first_reply_preparation_seconds_by_block": [
+      3.855,
+      4.766
+    ],
+    "followup_preparation_seconds_by_block": [
+      11.455,
+      11.177
+    ],
+    "max_absolute_errors": [
+      2.07e-06,
+      1.33e-06
+    ],
+    "hidden_values_checked": 2048,
+    "refresh_verification": {
+      "completed_block_evaluations": 4,
+      "refreshes": 4,
+      "combined_key_switches": 4,
+      "modulus_up_seconds": 9.954,
+      "mapped_refresh_key_bytes": 2624061440,
+      "radeon_key_switch_products": 88,
+      "gpu_mod_down_layout": "fused",
+      "gpu_mod_down_conversions": 136,
+      "gpu_mod_down_fallbacks": 0,
+      "gpu_mod_down_transfer_bytes": 3246391296,
+      "gpu_mod_down_elapsed_seconds": 1.772,
+      "mapped_residual_key_bytes": 1720713216,
+      "evaluator_heap_after_setup_bytes": 6520102272
+    }
+  },
+  "cache": {
+    "first_reply_preparation_seconds_by_block": [
+      5.692,
+      5.478
+    ],
+    "followup_preparation_seconds_by_block": [
+      0.671,
+      0.6940000000000001
+    ],
+    "max_absolute_errors": [
+      1.72e-06,
+      1.66e-06
+    ],
+    "hidden_values_checked": 2048,
+    "refresh_verification": {
+      "completed_block_evaluations": 4,
+      "refreshes": 4,
+      "combined_key_switches": 4,
+      "modulus_up_seconds": 8.846,
+      "mapped_refresh_key_bytes": 2624061440,
+      "radeon_key_switch_products": 88,
+      "gpu_mod_down_layout": "fused",
+      "gpu_mod_down_conversions": 136,
+      "gpu_mod_down_fallbacks": 0,
+      "gpu_mod_down_transfer_bytes": 3246391296,
+      "gpu_mod_down_elapsed_seconds": 1.685,
+      "mapped_residual_key_bytes": 1720713216,
+      "evaluator_heap_after_setup_bytes": 6520102688
+    }
+  },
+  "followup_preparation_seconds_saved": 21.267
+}
