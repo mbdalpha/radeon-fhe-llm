@@ -1,0 +1,141 @@
+{
+  "checked_values_per_arm": 1024,
+  "device": "RX 5700 XT",
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "layout": "fused",
+  "ring_degree": 65536,
+  "timed_pairs": [
+    {
+      "activation": 1,
+      "cpu_mod_down": {
+        "refresh_seconds": 14.917756231,
+        "mod_down_seconds": 0.977809827,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 0,
+        "max_abs_error": 0.000002461899189484633
+      },
+      "gpu_mod_down": {
+        "refresh_seconds": 14.037429535,
+        "mod_down_seconds": 0.421963477,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 0.000002461899189484633
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 2,
+      "cpu_mod_down": {
+        "refresh_seconds": 14.443436159,
+        "mod_down_seconds": 0.996379131,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 0,
+        "max_abs_error": 0.000003175952343806472
+      },
+      "gpu_mod_down": {
+        "refresh_seconds": 13.885932096,
+        "mod_down_seconds": 0.417580412,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 0.000003175952343806472
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 0,
+      "cpu_mod_down": {
+        "refresh_seconds": 15.343419191,
+        "mod_down_seconds": 1.074492822,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 0,
+        "max_abs_error": 0.0000027287191097444263
+      },
+      "gpu_mod_down": {
+        "refresh_seconds": 14.112763356,
+        "mod_down_seconds": 0.41625815,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 0.0000027287191097444263
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 1,
+      "cpu_mod_down": {
+        "refresh_seconds": 14.88995428,
+        "mod_down_seconds": 1.093507433,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 0,
+        "max_abs_error": 0.000002461899189484633
+      },
+      "gpu_mod_down": {
+        "refresh_seconds": 13.801784767000001,
+        "mod_down_seconds": 0.432677948,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 0.000002461899189484633
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 2,
+      "cpu_mod_down": {
+        "refresh_seconds": 13.638097659,
+        "mod_down_seconds": 1.002754978,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 0,
+        "max_abs_error": 0.000003175952343806472
+      },
+      "gpu_mod_down": {
+        "refresh_seconds": 13.971698263,
+        "mod_down_seconds": 0.425569061,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 0.000003175952343806472
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 0,
+      "cpu_mod_down": {
+        "refresh_seconds": 13.902346641,
+        "mod_down_seconds": 0.995538393,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 0,
+        "max_abs_error": 0.0000027287191097444263
+      },
+      "gpu_mod_down": {
+        "refresh_seconds": 13.653054967,
+        "mod_down_seconds": 0.424508179,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 0.0000027287191097444263
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    }
+  ]
+}

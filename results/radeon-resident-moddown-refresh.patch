@@ -1,0 +1,847 @@
+diff --git a/ckks/moddown.h b/ckks/moddown.h
+new file mode 100644
+--- /dev/null
++++ b/ckks/moddown.h
+@@ -0,0 +1,22 @@
++#ifndef RADEON_MODDOWN_H
++#define RADEON_MODDOWN_H
++
++#include <stddef.h>
++#include <stdint.h>
++
++typedef struct ModDownGPU ModDownGPU;
++
++ModDownGPU *moddown_open(const char *device, const char *basis, const char *inverse,
++                         const char *forward, unsigned degree, unsigned q_count,
++                         unsigned p_count, const uint64_t *q_roots,
++                         const uint64_t *p_roots, const uint64_t *n_inv,
++                         const uint64_t *q, const uint64_t *q_inv,
++                         char *error, size_t error_size);
++int moddown_load_basis(ModDownGPU *gpu, unsigned p_count,
++                        const uint64_t *p_rows, const uint64_t *q_rows,
++                        const uint64_t *inverse_radices, const uint64_t *weights);
++int moddown_apply(ModDownGPU *gpu, unsigned q_count, unsigned p_count, int staged,
++                   const uint64_t *p_input, uint64_t *q_input_output);
++void moddown_close(ModDownGPU *gpu);
++
++#endif
+diff --git a/ckks/moddown_basis.cl b/ckks/moddown_basis.cl
+new file mode 100644
+--- /dev/null
++++ b/ckks/moddown_basis.cl
+@@ -0,0 +1,129 @@
++// All arrays are limb-major. The stride between limbs is the ring degree.
++// P rows: modulus, inverse modulo 2^64, reciprocal, floor(P/2) modulo the limb.
++// Q rows add the Montgomery representation of P^-1 modulo the limb.
++
++#define MAX_AUXILIARY_PRIMES 7
++#define P_ROW_WORDS 4
++#define Q_ROW_WORDS 5
++
++static ulong reduce_word(ulong value, ulong modulus, ulong reciprocal) {
++    ulong remainder = value - mul_hi(value, reciprocal) * modulus;
++    return remainder - (remainder >= modulus ? modulus : 0);
++}
++
++static ulong add_mod(ulong a, ulong b, ulong modulus) {
++    ulong sum = a + b;
++    return sum - (sum >= modulus ? modulus : 0);
++}
++
++static ulong sub_mod(ulong a, ulong b, ulong modulus) {
++    return a - b + (a < b ? modulus : 0);
++}
++
++static ulong montgomery(ulong a, ulong b, ulong modulus, ulong inverse) {
++    ulong product_high = mul_hi(a, b);
++    ulong correction_high = mul_hi((a * b) * inverse, modulus);
++    ulong result = product_high - correction_high + modulus;
++    return result - (result >= modulus ? modulus : 0);
++}
++
++static void reconstruct_digits(__global const ulong *auxiliary,
++                               __constant const ulong *p_rows,
++                               __constant const ulong *inverse_radices,
++                               uint degree, uint p_count, size_t coefficient,
++                               ulong *digits) {
++    for (uint limb = 0; limb < p_count; ++limb) {
++        __constant const ulong *parameters = p_rows + limb * P_ROW_WORDS;
++        ulong p = parameters[0];
++        ulong value = reduce_word(auxiliary[limb * (size_t)degree + coefficient], p, parameters[2]);
++        value = add_mod(value, parameters[3], p);
++        for (uint previous = 0; previous < limb; ++previous) {
++            ulong digit = reduce_word(digits[previous], p, parameters[2]);
++            ulong inverse = inverse_radices[limb * p_count + previous];
++            value = montgomery(sub_mod(value, digit, p), inverse, p, parameters[1]);
++        }
++        digits[limb] = value;
++    }
++}
++
++static ulong extend_digit_row(const ulong *digits,
++                              __constant const ulong *parameters,
++                              __constant const ulong *weights,
++                              uint p_count) {
++    ulong q = parameters[0];
++    ulong value = reduce_word(digits[0], q, parameters[2]);
++    for (uint limb = 1; limb < p_count; ++limb) {
++        ulong digit = reduce_word(digits[limb], q, parameters[2]);
++        value = add_mod(value, montgomery(digit, weights[limb], q, parameters[1]), q);
++    }
++    return sub_mod(value, parameters[3], q);
++}
++
++// Fused layout keeps all digits private to the work-item.
++__kernel void extend_centered_fused(__global const ulong *auxiliary,
++                                    __constant const ulong *p_rows,
++                                    __constant const ulong *inverse_radices,
++                                    __constant const ulong *q_rows,
++                                    __constant const ulong *weights,
++                                    __global ulong *extended,
++                                    uint degree, uint p_count, uint q_count) {
++    size_t coefficient = get_global_id(0);
++    if (coefficient >= degree) return;
++
++    ulong digits[MAX_AUXILIARY_PRIMES];
++    reconstruct_digits(auxiliary, p_rows, inverse_radices, degree, p_count, coefficient, digits);
++    for (uint limb = 0; limb < q_count; ++limb) {
++        extended[limb * (size_t)degree + coefficient] =
++            extend_digit_row(digits, q_rows + limb * Q_ROW_WORDS, weights + limb * p_count, p_count);
++    }
++}
++
++// Staged layout parallelizes the Q expansion over both limbs and coefficients.
++__kernel void centered_digits(__global const ulong *auxiliary,
++                              __constant const ulong *p_rows,
++                              __constant const ulong *inverse_radices,
++                              __global ulong *scratch,
++                              uint degree, uint p_count) {
++    size_t coefficient = get_global_id(0);
++    if (coefficient >= degree) return;
++
++    ulong digits[MAX_AUXILIARY_PRIMES];
++    reconstruct_digits(auxiliary, p_rows, inverse_radices, degree, p_count, coefficient, digits);
++    for (uint limb = 0; limb < p_count; ++limb) {
++        scratch[limb * (size_t)degree + coefficient] = digits[limb];
++    }
++}
++
++__kernel void extend_centered_staged(__global const ulong *scratch,
++                                     __constant const ulong *q_rows,
++                                     __constant const ulong *weights,
++                                     __global ulong *extended,
++                                     uint degree, uint p_count, uint q_count) {
++    size_t index = get_global_id(0);
++    if (index >= q_count * (size_t)degree) return;
++
++    size_t coefficient = index % degree;
++    uint limb = index / degree;
++    ulong digits[MAX_AUXILIARY_PRIMES];
++    for (uint i = 0; i < p_count; ++i) {
++        digits[i] = scratch[i * (size_t)degree + coefficient];
++    }
++    extended[index] = extend_digit_row(digits, q_rows + limb * Q_ROW_WORDS,
++                                       weights + limb * p_count, p_count);
++}
++
++// For ModDownQPtoQNTT both inputs to this last step are in the NTT domain.
++__kernel void finish_mod_down(__global const ulong *input_q,
++                              __global const ulong *centered_q,
++                              __constant const ulong *q_rows,
++                              __global ulong *output_q,
++                              uint degree, uint q_count) {
++    size_t index = get_global_id(0);
++    if (index >= q_count * (size_t)degree) return;
++
++    __constant const ulong *parameters = q_rows + (index / degree) * Q_ROW_WORDS;
++    ulong q = parameters[0];
++    ulong input = reduce_word(input_q[index], q, parameters[2]);
++    ulong centered = reduce_word(centered_q[index], q, parameters[2]);
++    output_q[index] = montgomery(sub_mod(input, centered, q), parameters[4], q, parameters[1]);
++}
+diff --git a/ckks/moddown_constants.go b/ckks/moddown_constants.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/moddown_constants.go
+@@ -0,0 +1,42 @@
++package main
++
++import (
++	"math/big"
++	"math/bits"
++
++	"github.com/tuneinsight/lattigo/v6/ring"
++)
++
++func modDownConstants(q, p *ring.Ring) (pRows, qRows, inverses, weights []uint64) {
++	pCount := p.Level() + 1
++	primes := p.ModuliChain()[:pCount]
++	product := p.Modulus()
++	half := new(big.Int).Rsh(new(big.Int).Set(product), 1)
++	inverses = make([]uint64, pCount*pCount)
++	weights = make([]uint64, 0, (q.Level()+1)*pCount)
++	prime, radix, scratch := new(big.Int), new(big.Int), new(big.Int)
++	for i, limb := range p.SubRings[:pCount] {
++		modulus := limb.Modulus
++		prime.SetUint64(modulus)
++		reciprocal, _ := bits.Div64(1, 0, modulus)
++		pRows = append(pRows, modulus, limb.MRedConstant, reciprocal, scratch.Mod(half, prime).Uint64())
++		for j := 0; j < i; j++ {
++			radix.ModInverse(radix.SetUint64(primes[j]), prime)
++			inverses[i*pCount+j] = ring.MForm(radix.Uint64(), modulus, limb.BRedConstant)
++		}
++	}
++	for _, limb := range q.SubRings[:q.Level()+1] {
++		modulus := limb.Modulus
++		prime.SetUint64(modulus)
++		reciprocal, _ := bits.Div64(1, 0, modulus)
++		radix.ModInverse(product, prime)
++		qRows = append(qRows, modulus, limb.MRedConstant, reciprocal, scratch.Mod(half, prime).Uint64(),
++			ring.MForm(radix.Uint64(), modulus, limb.BRedConstant))
++		radix.SetUint64(1)
++		for _, pPrime := range primes {
++			weights = append(weights, ring.MForm(radix.Uint64(), modulus, limb.BRedConstant))
++			radix.Mod(radix.Mul(radix, scratch.SetUint64(pPrime)), prime)
++		}
++	}
++	return
++}
+diff --git a/ckks/moddown_inverse.cl b/ckks/moddown_inverse.cl
+new file mode 100644
+--- /dev/null
++++ b/ckks/moddown_inverse.cl
+@@ -0,0 +1,88 @@
++#define INVERSE_NTT_TILE 256
++
++static ulong inverse_reduce(ulong value, ulong modulus, ulong reciprocal) {
++    ulong remainder = value - mul_hi(value, reciprocal) * modulus;
++    return remainder - (remainder >= modulus ? modulus : 0);
++}
++
++static ulong inverse_montgomery(ulong a, ulong b, ulong modulus, ulong inverse) {
++    ulong value = mul_hi(a, b) - mul_hi((a * b) * inverse, modulus) + modulus;
++    return value - (value >= modulus ? modulus : 0);
++}
++
++static ulong2 inverse_butterfly(ulong a, ulong b, ulong root, ulong modulus, ulong inverse) {
++    ulong sum = a + b;
++    ulong difference = a - b + (a < b ? modulus : 0);
++    return (ulong2)(sum - (sum >= modulus ? modulus : 0),
++                    inverse_montgomery(difference, root, modulus, inverse));
++}
++
++// Each limb has its own inverse roots, inverse degree, and modulus parameters.
++// Four input words per P row: p, Montgomery inverse, reciprocal, centering offset.
++__kernel void inverse_ntt_stage(__global ulong *values,
++                                __global const ulong *roots,
++                                __constant const ulong *p_rows,
++                                __constant const ulong *inverse_degree,
++                                uint degree, uint distance) {
++    size_t index = get_global_id(0);
++    uint row = index / (degree / 2);
++    uint butterfly = index % (degree / 2);
++    uint group = butterfly / distance;
++    size_t first = (size_t)row * degree + 2 * group * distance + butterfly % distance;
++    __constant const ulong *params = p_rows + 4 * row;
++    ulong modulus = params[0], inverse = params[1];
++    ulong root = roots[(size_t)row * degree + degree / (2 * distance) + group];
++    ulong a = values[first], b = values[first + distance];
++    if (distance == 1) {
++        a = inverse_reduce(a, modulus, params[2]);
++        b = inverse_reduce(b, modulus, params[2]);
++    }
++    ulong2 result = inverse_butterfly(a, b, root, modulus, inverse);
++    if (distance == degree / 2) {
++        result.x = inverse_montgomery(result.x, inverse_degree[row], modulus, inverse);
++        result.y = inverse_montgomery(result.y, inverse_degree[row], modulus, inverse);
++    }
++    values[first] = result.x;
++    values[first + distance] = result.y;
++}
++
++// Inverse butterflies start within independent tiles. Hold the first eight
++// stages in local memory, then use inverse_ntt_stage for larger strides.
++__kernel void inverse_ntt_tile(__global ulong *values,
++                               __global const ulong *roots,
++                               __constant const ulong *p_rows,
++                               __constant const ulong *inverse_degree,
++                               uint degree,
++                               __local ulong *coefficients) {
++    size_t tile = get_group_id(0);
++    uint row = tile / (degree / INVERSE_NTT_TILE);
++    uint offset = (tile % (degree / INVERSE_NTT_TILE)) * INVERSE_NTT_TILE;
++    size_t start = (size_t)row * degree + offset;
++    uint lane = get_local_id(0);
++    __constant const ulong *params = p_rows + 4 * row;
++    ulong modulus = params[0], inverse = params[1], reciprocal = params[2];
++    coefficients[lane] = inverse_reduce(values[start + lane], modulus, reciprocal);
++    coefficients[lane + INVERSE_NTT_TILE / 2] =
++        inverse_reduce(values[start + lane + INVERSE_NTT_TILE / 2], modulus, reciprocal);
++    barrier(CLK_LOCAL_MEM_FENCE);
++
++    for (uint distance = 1; distance < INVERSE_NTT_TILE; distance <<= 1) {
++        uint group = lane / distance;
++        uint first = 2 * group * distance + lane % distance;
++        uint root_index = (degree + offset) / (2 * distance) + group;
++        ulong root = roots[(size_t)row * degree + root_index];
++        ulong2 result = inverse_butterfly(coefficients[first], coefficients[first + distance],
++                                          root, modulus, inverse);
++        coefficients[first] = result.x;
++        coefficients[first + distance] = result.y;
++        barrier(CLK_LOCAL_MEM_FENCE);
++    }
++
++    ulong a = coefficients[lane], b = coefficients[lane + INVERSE_NTT_TILE / 2];
++    if (degree == INVERSE_NTT_TILE) {
++        a = inverse_montgomery(a, inverse_degree[row], modulus, inverse);
++        b = inverse_montgomery(b, inverse_degree[row], modulus, inverse);
++    }
++    values[start + lane] = a;
++    values[start + lane + INVERSE_NTT_TILE / 2] = b;
++}
+diff --git a/ckks/moddown_refresh_test.go b/ckks/moddown_refresh_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/moddown_refresh_test.go
+@@ -0,0 +1,189 @@
++package main
++
++import (
++	"math"
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type timedCPUModDown struct {
++	*gadgetGPUEvaluator
++	calls   int
++	elapsed time.Duration
++}
++
++func (e *timedCPUModDown) ModDownQPtoQNTT(levelQ, levelP int, inputQ, inputP, output ring.Poly) {
++	start := time.Now()
++	e.Evaluator.ModDownQPtoQNTT(levelQ, levelP, inputQ, inputP, output)
++	e.elapsed += time.Since(start)
++	e.calls++
++}
++
++func TestRadeonResidentModDownRefresh(t *testing.T) {
++	report := os.Getenv("RADEON_MODDOWN_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_MODDOWN_REPORT to compare GPU and CPU modulus-down in a trained refresh")
++	}
++	mode := os.Getenv("RADEON_MODDOWN_LAYOUT")
++	if mode != "fused" && mode != "staged" {
++		t.Fatal("RADEON_MODDOWN_LAYOUT must be fused or staged")
++	}
++	device := os.Getenv("RADEON_TEST_GPU")
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	residual := ckks.NewEvaluator(params, nil)
++
++	values := [][]float64{fixture.samples[0].timeNorm, fixture.samples[1].timeResidual, fixture.samples[1].output}
++	levels := []int{0, 1, 1}
++	inputs := make([]*rlwe.Ciphertext, len(values))
++	for i, input := range values {
++		plain := ckks.NewPlaintext(params, levels[i])
++		plain.LogDimensions.Cols = blockLogSlots
++		if i == 2 {
++			plain.Scale = plain.Scale.Mul(rlwe.NewScale(1.017))
++		}
++		if err := encoder.Encode(input, plain); err != nil {
++			t.Fatal(err)
++		}
++		inputs[i], err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
++		t.Fatal(err)
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	cpu := &timedCPUModDown{gadgetGPUEvaluator: gadget}
++	resident, err := openModDown(device, settings.BootstrappingParameters, mode == "staged")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer resident.close()
++	gpu := &modulusDownEvaluator{gadgetGPUEvaluator: gadget, moddown: resident}
++	transforms := [2]*ckkslintrans.Evaluator{ckkslintrans.NewEvaluator(cpu), ckkslintrans.NewEvaluator(gpu)}
++
++	type result struct {
++		WallSeconds      float64 `json:"refresh_seconds"`
++		ModDownSeconds   float64 `json:"mod_down_seconds"`
++		ModDownCalls     int     `json:"mod_down_calls"`
++		KeySwitches      int     `json:"radeon_key_switches"`
++		GPUTransferBytes uint64  `json:"gpu_transfer_bytes"`
++		MaxError         float64 `json:"max_abs_error"`
++	}
++	type pair struct {
++		Activation           int     `json:"activation"`
++		CPU                  result  `json:"cpu_mod_down"`
++		GPU                  result  `json:"gpu_mod_down"`
++		MaxDifference        float64 `json:"max_abs_difference_between_arms"`
++		ComparedRNSWords     int     `json:"compared_rns_words"`
++		NonidenticalRNSWords int     `json:"nonidentical_rns_words"`
++	}
++	pairs := make([]pair, 0, 6)
++	for round := range 7 {
++		activation := round % len(inputs)
++		var results [2]result
++		var outputs [2]*rlwe.Ciphertext
++		for offset := range outputs {
++			arm := (round + offset) % 2
++			boot.DFTEvaluator.LTEvaluator = transforms[arm]
++			beforeTime := [2]time.Duration{cpu.elapsed, resident.elapsed}
++			beforeCalls := [2]int{cpu.calls, resident.calls}
++			beforeProducts, beforeBytes := gadget.calls, resident.totalBytes
++			start := time.Now()
++			output, err := refreshCiphertext(residual, boot, inputs[activation])
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if resident.failure != nil || resident.fallbacks != 0 {
++				t.Fatalf("GPU modulus-down did not run cleanly, %d fallbacks: %v", resident.fallbacks, resident.failure)
++			}
++			if output.Level() != params.MaxLevel() || !output.Scale.Equal(params.DefaultScale()) {
++				t.Fatal("refresh changed the required level or scale")
++			}
++			gap, err := checkBlockValues(encoder, client, output, values[activation], 2e-5, 5e-3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			endTime := [2]time.Duration{cpu.elapsed, resident.elapsed}
++			endCalls := [2]int{cpu.calls, resident.calls}
++			results[arm] = result{elapsed.Seconds(), (endTime[arm] - beforeTime[arm]).Seconds(),
++				endCalls[arm] - beforeCalls[arm], gadget.calls - beforeProducts,
++				resident.totalBytes - beforeBytes, gap.MaxAbsolute}
++			outputs[arm] = output.CopyNew()
++		}
++		if results[0].ModDownCalls == 0 || results[0].ModDownCalls != results[1].ModDownCalls ||
++			results[0].KeySwitches != 22 || results[1].KeySwitches != 22 || results[1].GPUTransferBytes == 0 {
++			t.Fatalf("refresh paths performed different work: %+v", results)
++		}
++		decoded := [2][]float64{make([]float64, fixture.width), make([]float64, fixture.width)}
++		for arm := range outputs {
++			if err := encoder.Decode(client.DecryptNew(outputs[arm]), decoded[arm]); err != nil {
++				t.Fatal(err)
++			}
++		}
++		record := pair{Activation: activation, CPU: results[0], GPU: results[1]}
++		for i, value := range decoded[0] {
++			record.MaxDifference = max(record.MaxDifference, math.Abs(value-decoded[1][i]))
++		}
++		if math.IsNaN(record.MaxDifference) || record.MaxDifference > 2e-5 {
++			t.Fatalf("refreshed activations differed by %.6g", record.MaxDifference)
++		}
++		moduli := params.Q()
++		for component, poly := range outputs[0].Value {
++			for limb, row := range poly.Coeffs {
++				modulus := moduli[limb]
++				for i, value := range row {
++					record.ComparedRNSWords++
++					if value%modulus != outputs[1].Value[component].Coeffs[limb][i]%modulus {
++						record.NonidenticalRNSWords++
++					}
++				}
++			}
++		}
++		if round > 0 {
++			pairs = append(pairs, record)
++		}
++		t.Logf("round %d: CPU %.3fs, GPU %.3fs, %d conversions, absolute difference %.3g",
++			round, record.CPU.WallSeconds, record.GPU.WallSeconds, record.GPU.ModDownCalls, record.MaxDifference)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": fixture.digest,
++		"layout": mode, "timed_pairs": pairs, "checked_values_per_arm": fixture.width,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/opencl.c b/ckks/opencl.c
+--- a/ckks/opencl.c
++++ b/ckks/opencl.c
+@@ -252,3 +252,198 @@
+ }
+
+ const char *ntt_name(const NTTGPU *gpu) { return gpu->name; }
++#include "moddown.h"
++
++enum ModDownBuffer {
++    MD_P, MD_Q, MD_CENTERED, MD_DIGITS, MD_P_ROOTS, MD_Q_ROOTS,
++    MD_N_INV, MD_MODULI, MD_INVERSES, MD_LIMBS, MD_BUFFER_COUNT,
++};
++enum ModDownKernel {
++    MD_FUSED, MD_DIGIT_STAGE, MD_EXPAND, MD_FINISH,
++    MD_INVERSE_STAGE, MD_INVERSE_TILE, MD_FORWARD_STAGE, MD_FORWARD_TILE, MD_KERNEL_COUNT,
++};
++enum ModDownBasis { MD_P_PARAMETERS, MD_Q_PARAMETERS, MD_RADIX, MD_WEIGHT, MD_BASIS_COUNT };
++
++struct ModDownGPU {
++    cl_context context;
++    cl_command_queue queue;
++    cl_program programs[3];
++    cl_kernel kernels[MD_KERNEL_COUNT];
++    cl_mem buffers[MD_BUFFER_COUNT];
++    cl_mem basis[8][MD_BASIS_COUNT];
++    unsigned degree, q_count, p_count;
++};
++
++static void moddown_release_buffers(cl_mem *buffers, unsigned count) {
++    for (unsigned i = 0; i < count; ++i) {
++        if (buffers[i]) clReleaseMemObject(buffers[i]);
++        buffers[i] = NULL;
++    }
++}
++
++void moddown_close(ModDownGPU *gpu) {
++    if (!gpu) return;
++    moddown_release_buffers(gpu->buffers, MD_BUFFER_COUNT);
++    for (unsigned i = 1; i <= 7; ++i) moddown_release_buffers(gpu->basis[i], MD_BASIS_COUNT);
++    for (unsigned i = 0; i < MD_KERNEL_COUNT; ++i) {
++        if (gpu->kernels[i]) clReleaseKernel(gpu->kernels[i]);
++    }
++    for (unsigned i = 0; i < 3; ++i) {
++        if (gpu->programs[i]) clReleaseProgram(gpu->programs[i]);
++    }
++    if (gpu->queue) clReleaseCommandQueue(gpu->queue);
++    if (gpu->context) clReleaseContext(gpu->context);
++    free(gpu);
++}
++
++static cl_mem moddown_buffer(cl_context context, size_t bytes, const void *input, cl_int *status) {
++    cl_mem_flags flags = input ? CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR : CL_MEM_READ_WRITE;
++    return clCreateBuffer(context, flags, bytes, (void *)input, status);
++}
++
++ModDownGPU *moddown_open(const char *selection, const char *basis, const char *inverse,
++                         const char *forward, unsigned degree, unsigned q_count,
++                         unsigned p_count, const uint64_t *q_roots,
++                         const uint64_t *p_roots, const uint64_t *n_inv,
++                         const uint64_t *q, const uint64_t *q_inv,
++                         char *error, size_t error_size) {
++    if (degree < 256 || (degree & (degree - 1)) != 0 || q_count == 0 || q_count > 32 ||
++        p_count == 0 || p_count > 7) {
++        snprintf(error, error_size, "Unsupported modulus-down dimensions");
++        return NULL;
++    }
++    cl_device_id device = find_gpu(selection);
++    if (!device) {
++        snprintf(error, error_size, "Expected one OpenCL GPU matching '%s'", selection);
++        return NULL;
++    }
++    ModDownGPU *gpu = calloc(1, sizeof(*gpu));
++    if (!gpu) {
++        snprintf(error, error_size, "Could not allocate modulus-down resources");
++        return NULL;
++    }
++    gpu->degree = degree;
++    gpu->q_count = q_count;
++    gpu->p_count = p_count;
++    error[0] = '\0';
++    cl_int status;
++    gpu->context = clCreateContext(NULL, 1, &device, NULL, NULL, &status);
++    if (status != CL_SUCCESS) goto fail;
++    gpu->queue = clCreateCommandQueue(gpu->context, device, 0, &status);
++    if (status != CL_SUCCESS) goto fail;
++    const char *sources[] = {basis, inverse, forward};
++    for (unsigned i = 0; i < 3; ++i) {
++        gpu->programs[i] = clCreateProgramWithSource(gpu->context, 1, &sources[i], NULL, &status);
++        if (status != CL_SUCCESS) goto fail;
++        status = clBuildProgram(gpu->programs[i], 1, &device, "-cl-std=CL1.2", NULL, NULL);
++        if (status != CL_SUCCESS) {
++            clGetProgramBuildInfo(gpu->programs[i], device, CL_PROGRAM_BUILD_LOG, error_size, error, NULL);
++            goto fail;
++        }
++    }
++    const char *names[] = {"extend_centered_fused", "centered_digits", "extend_centered_staged", "finish_mod_down",
++                           "inverse_ntt_stage", "inverse_ntt_tile", "ntt_stage", "ntt_tail"};
++    for (unsigned i = 0; i < MD_KERNEL_COUNT; ++i) {
++        unsigned program = i < MD_INVERSE_STAGE ? 0 : (i < MD_FORWARD_STAGE ? 1 : 2);
++        gpu->kernels[i] = clCreateKernel(gpu->programs[program], names[i], &status);
++        if (status != CL_SUCCESS) goto fail;
++    }
++    cl_uint limbs[32];
++    for (unsigned i = 0; i < q_count; ++i) limbs[i] = i;
++    size_t qp_bytes = (size_t)q_count * degree * sizeof(uint64_t);
++    size_t pp_bytes = (size_t)p_count * degree * sizeof(uint64_t);
++    const size_t bytes[] = {pp_bytes, qp_bytes, qp_bytes, pp_bytes, pp_bytes, qp_bytes,
++                            p_count * sizeof(uint64_t), q_count * sizeof(uint64_t),
++                            q_count * sizeof(uint64_t), q_count * sizeof(cl_uint)};
++    const void *inputs[] = {NULL, NULL, NULL, NULL, p_roots, q_roots, n_inv, q, q_inv, limbs};
++    for (unsigned i = 0; i < MD_BUFFER_COUNT; ++i) {
++        gpu->buffers[i] = moddown_buffer(gpu->context, bytes[i], inputs[i], &status);
++        if (status != CL_SUCCESS) goto fail;
++    }
++    return gpu;
++
++fail:
++    if (!error[0]) snprintf(error, error_size, "OpenCL modulus-down setup failed (%d)", status);
++    moddown_close(gpu);
++    return NULL;
++}
++
++int moddown_load_basis(ModDownGPU *gpu, unsigned p_count, const uint64_t *p_rows,
++                        const uint64_t *q_rows, const uint64_t *inverse_radices,
++                        const uint64_t *weights) {
++    if (p_count == 0 || p_count > gpu->p_count) return CL_INVALID_VALUE;
++    if (gpu->basis[p_count][MD_P_PARAMETERS]) return CL_SUCCESS;
++    const uint64_t *inputs[] = {p_rows, q_rows, inverse_radices, weights};
++    const size_t words[] = {4 * p_count, 5 * gpu->q_count, p_count * p_count, p_count * gpu->q_count};
++    for (unsigned i = 0; i < MD_BASIS_COUNT; ++i) {
++        cl_int status;
++        gpu->basis[p_count][i] = moddown_buffer(gpu->context, words[i] * sizeof(uint64_t), inputs[i], &status);
++        if (status != CL_SUCCESS) {
++            moddown_release_buffers(gpu->basis[p_count], MD_BASIS_COUNT);
++            return status;
++        }
++    }
++    return CL_SUCCESS;
++}
++
++#define MD_TRY(operation) do { cl_int status = operation; if (status != CL_SUCCESS) return status; } while (0)
++
++static cl_int moddown_enqueue(cl_command_queue queue, cl_kernel kernel, size_t global,
++                              const cl_mem *buffers, unsigned buffer_count,
++                              const cl_uint *values, unsigned value_count,
++                              size_t local, size_t scratch) {
++    for (unsigned i = 0; i < buffer_count; ++i) {
++        MD_TRY(clSetKernelArg(kernel, i, sizeof(buffers[i]), &buffers[i]));
++    }
++    for (unsigned i = 0; i < value_count; ++i) {
++        MD_TRY(clSetKernelArg(kernel, buffer_count + i, sizeof(values[i]), &values[i]));
++    }
++    if (scratch) {
++        MD_TRY(clSetKernelArg(kernel, buffer_count + value_count, scratch, NULL));
++    }
++    return clEnqueueNDRangeKernel(queue, kernel, 1, NULL, &global, local ? &local : NULL, 0, NULL, NULL);
++}
++
++int moddown_apply(ModDownGPU *gpu, unsigned q_count, unsigned p_count, int staged,
++                   const uint64_t *p_input, uint64_t *q_input_output) {
++    if (q_count == 0 || q_count > gpu->q_count || p_count == 0 || p_count > gpu->p_count ||
++        !gpu->basis[p_count][MD_P_PARAMETERS]) return CL_INVALID_VALUE;
++    cl_mem *mem = gpu->buffers;
++    cl_mem *basis = gpu->basis[p_count];
++    cl_command_queue queue = gpu->queue;
++    cl_kernel *kernels = gpu->kernels;
++    unsigned degree = gpu->degree;
++    size_t p_words = (size_t)degree * p_count, q_words = (size_t)degree * q_count;
++    MD_TRY(clEnqueueWriteBuffer(queue, mem[MD_P], CL_TRUE, 0, p_words * sizeof(uint64_t), p_input, 0, NULL, NULL));
++    MD_TRY(clEnqueueWriteBuffer(queue, mem[MD_Q], CL_TRUE, 0, q_words * sizeof(uint64_t), q_input_output, 0, NULL, NULL));
++
++    const cl_mem inverse[] = {mem[MD_P], mem[MD_P_ROOTS], basis[MD_P_PARAMETERS], mem[MD_N_INV]};
++    const cl_uint shape[] = {degree, p_count, q_count};
++    MD_TRY(moddown_enqueue(queue, kernels[MD_INVERSE_TILE], p_words / 2, inverse, 4, shape, 1, 128, 256 * sizeof(uint64_t)));
++    for (cl_uint distance = 256; distance < degree; distance *= 2) {
++        const cl_uint values[] = {degree, distance};
++        MD_TRY(moddown_enqueue(queue, kernels[MD_INVERSE_STAGE], p_words / 2, inverse, 4, values, 2, 0, 0));
++    }
++    if (staged) {
++        const cl_mem first[] = {mem[MD_P], basis[MD_P_PARAMETERS], basis[MD_RADIX], mem[MD_DIGITS]};
++        const cl_mem second[] = {mem[MD_DIGITS], basis[MD_Q_PARAMETERS], basis[MD_WEIGHT], mem[MD_CENTERED]};
++        MD_TRY(moddown_enqueue(queue, kernels[MD_DIGIT_STAGE], degree, first, 4, shape, 2, 0, 0));
++        MD_TRY(moddown_enqueue(queue, kernels[MD_EXPAND], q_words, second, 4, shape, 3, 0, 0));
++    } else {
++        const cl_mem buffers[] = {mem[MD_P], basis[MD_P_PARAMETERS], basis[MD_RADIX],
++                                  basis[MD_Q_PARAMETERS], basis[MD_WEIGHT], mem[MD_CENTERED]};
++        MD_TRY(moddown_enqueue(queue, kernels[MD_FUSED], degree, buffers, 6, shape, 3, 0, 0));
++    }
++    const cl_mem forward[] = {mem[MD_CENTERED], mem[MD_Q_ROOTS], mem[MD_MODULI], mem[MD_INVERSES], mem[MD_LIMBS]};
++    for (cl_uint distance = degree / 2; distance >= 256; distance /= 2) {
++        const cl_uint values[] = {degree, distance};
++        MD_TRY(moddown_enqueue(queue, kernels[MD_FORWARD_STAGE], q_words / 2, forward, 5, values, 2, 0, 0));
++    }
++    MD_TRY(moddown_enqueue(queue, kernels[MD_FORWARD_TILE], q_words / 2, forward, 5, shape, 1, 128, 0));
++    const cl_mem finish[] = {mem[MD_Q], mem[MD_CENTERED], basis[MD_Q_PARAMETERS], mem[MD_Q]};
++    const cl_uint finish_shape[] = {degree, q_count};
++    MD_TRY(moddown_enqueue(queue, kernels[MD_FINISH], q_words, finish, 4, finish_shape, 2, 0, 0));
++    return clEnqueueReadBuffer(queue, mem[MD_Q], CL_TRUE, 0, q_words * sizeof(uint64_t), q_input_output, 0, NULL, NULL);
++}
++
++#undef MD_TRY
+diff --git a/ckks/opencl_moddown.go b/ckks/opencl_moddown.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/opencl_moddown.go
+@@ -0,0 +1,145 @@
++package main
++
++/*
++#include <stdlib.h>
++#include "moddown.h"
++*/
++import "C"
++
++import (
++	_ "embed"
++	"fmt"
++	"time"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++//go:embed moddown_basis.cl
++var moddownBasisSource string
++
++//go:embed moddown_inverse.cl
++var moddownInverseSource string
++
++type gpuModDown struct {
++	device *C.ModDownGPU
++	n      int
++	q, p   *ring.Ring
++	loaded []bool
++	qInput []uint64
++	pInput []uint64
++	staged C.int
++
++	calls, fallbacks int
++	totalBytes       uint64
++	elapsed          time.Duration
++	failure          error
++}
++
++func openModDown(device string, params ckks.Parameters, staged bool) (*gpuModDown, error) {
++	q, p := params.RingQ(), params.RingP()
++	if p == nil || params.N() < 256 || q.Type() != ring.Standard ||
++		p.Level()+1 > 7 || q.Level()+1 > 32 {
++		return nil, fmt.Errorf("GPU modulus-down requires a standard QP ring with at most seven P and 32 Q limbs")
++	}
++	n := params.N()
++	qRoots, pRoots := make([]uint64, n*(q.Level()+1)), make([]uint64, n*(p.Level()+1))
++	inverseDegree := make([]uint64, p.Level()+1)
++	for i, limb := range q.SubRings {
++		if limb.Modulus >= 1<<62 || len(limb.RootsForward) != n {
++			return nil, fmt.Errorf("unsupported modulus-down Q limb %d", i)
++		}
++		copy(qRoots[i*n:], limb.RootsForward)
++	}
++	for i, limb := range p.SubRings {
++		if limb.Modulus >= 1<<62 || len(limb.RootsBackward) != n {
++			return nil, fmt.Errorf("unsupported modulus-down P limb %d", i)
++		}
++		copy(pRoots[i*n:], limb.RootsBackward)
++		inverseDegree[i] = limb.NInv
++	}
++	name, basis, inverse, forward := C.CString(device), C.CString(moddownBasisSource),
++		C.CString(moddownInverseSource), C.CString(nttSource)
++	defer C.free(unsafe.Pointer(name))
++	defer C.free(unsafe.Pointer(basis))
++	defer C.free(unsafe.Pointer(inverse))
++	defer C.free(unsafe.Pointer(forward))
++	var message [4096]C.char
++	ptr := C.moddown_open(name, basis, inverse, forward, C.uint(n), C.uint(q.Level()+1), C.uint(p.Level()+1),
++		moddownWords(qRoots), moddownWords(pRoots), moddownWords(inverseDegree),
++		moddownWords(q.ModuliChain()), moddownWords(q.MRedConstants()), &message[0], C.size_t(len(message)))
++	if ptr == nil {
++		return nil, fmt.Errorf("%s", C.GoString(&message[0]))
++	}
++	result := &gpuModDown{
++		device: ptr, n: n, q: q, p: p, loaded: make([]bool, p.Level()+1),
++		qInput: make([]uint64, n*(q.Level()+1)), pInput: make([]uint64, n*(p.Level()+1)),
++	}
++	if staged {
++		result.staged = 1
++	}
++	return result, nil
++}
++
++func moddownWords(words []uint64) *C.uint64_t {
++	return (*C.uint64_t)(&words[0])
++}
++
++func (d *gpuModDown) close() {
++	C.moddown_close(d.device)
++}
++
++func (d *gpuModDown) prepareBasis(levelP int) error {
++	pRows, qRows, inverses, weights := modDownConstants(d.q, d.p.AtLevel(levelP))
++	status := C.moddown_load_basis(d.device, C.uint(levelP+1), moddownWords(pRows),
++		moddownWords(qRows), moddownWords(inverses), moddownWords(weights))
++	if status != 0 {
++		return fmt.Errorf("upload modulus-down P level %d: OpenCL %d", levelP, status)
++	}
++	d.loaded[levelP] = true
++	return nil
++}
++
++func (d *gpuModDown) apply(levelQ, levelP int, inputQ, inputP, output ring.Poly) error {
++	if !d.loaded[levelP] {
++		if err := d.prepareBasis(levelP); err != nil {
++			return err
++		}
++	}
++	for i, row := range inputQ.Coeffs[:levelQ+1] {
++		copy(d.qInput[i*d.n:], row)
++	}
++	for i, row := range inputP.Coeffs[:levelP+1] {
++		copy(d.pInput[i*d.n:], row)
++	}
++	if status := C.moddown_apply(d.device, C.uint(levelQ+1), C.uint(levelP+1), d.staged,
++		moddownWords(d.pInput), moddownWords(d.qInput)); status != 0 {
++		return fmt.Errorf("GPU modulus-down at Q level %d and P level %d: OpenCL %d", levelQ, levelP, status)
++	}
++	for i, row := range output.Coeffs[:levelQ+1] {
++		copy(row, d.qInput[i*d.n:])
++	}
++	d.calls++
++	d.totalBytes += uint64(d.n) * 8 * (2*uint64(levelQ+1) + uint64(levelP+1))
++	return nil
++}
++
++type modulusDownEvaluator struct {
++	*gadgetGPUEvaluator
++	moddown *gpuModDown
++}
++
++func (e *modulusDownEvaluator) ModDownQPtoQNTT(levelQ, levelP int, inputQ, inputP, output ring.Poly) {
++	d := e.moddown
++	if d.failure == nil {
++		start := time.Now()
++		d.failure = d.apply(levelQ, levelP, inputQ, inputP, output)
++		d.elapsed += time.Since(start)
++		if d.failure == nil {
++			return
++		}
++	}
++	d.fallbacks++
++	e.Evaluator.ModDownQPtoQNTT(levelQ, levelP, inputQ, inputP, output)
++}
