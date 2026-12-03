@@ -160,6 +160,16 @@ The pinned rotated-primal-meet model reproduced its published boundary estimate 
 
 The client creates the key targeting the encapsulation secret with the first ciphertext prime and first auxiliary prime. It creates the reverse key under the main secret with the full bootstrap moduli. The evaluator combines the received reverse-key digits locally. The modulus checks cover these modeled key exposures. Private-prompt use also depends on the client response protocol and how it handles evaluator-supplied ciphertexts. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
 
+## Screen the modular reduction depth
+
+Each refresh uses a degree-30 cosine approximation and three double-angle steps for modular reduction. A plaintext replay kept the factored profile's first modulus, integer range, and message ratio. It sampled 257 fractional offsets between −1/256 and 1/256 at each of the 31 integer positions. The default had a maximum fractional residue error of about 5.81 × 10⁻⁶. Every tested shallower setting lost that precision. The replay confirmed each setting's worst observed error at 256-bit precision. [Scalar results](radeon-mod1-depth-screen.json)
+
+Run the screen from the repository root with the pinned Lattigo version in `ckks/go.mod`.
+
+```bash
+go -C ckks run ../results/screen-radeon-mod1.go
+```
+
 ## Share modulus conversion across projection rotations
 
 The evaluator can accumulate rotated giant-step outputs in the extended RNS basis. It converts the sum back to the ciphertext basis once per component. The Radeon still computes the projection groups. The host performs the rotations and the final two conversions.

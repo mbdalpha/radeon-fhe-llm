@@ -1,0 +1,139 @@
+{
+  "q0": 8796090007553,
+  "integer_interval_half_range": 16,
+  "log_message_ratio": 8,
+  "candidates": [
+    {
+      "degree": 30,
+      "double_angle_steps": 3,
+      "polynomial_depth": 5,
+      "budgeted_depth": 8,
+      "polynomial_coefficient_l1": 2.1868434925004676,
+      "max_sine_approximation_error": 0.0000054201283741436845,
+      "max_fractional_residue_error": 0.000005812299404839901,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 0.000005812299406166322
+    },
+    {
+      "degree": 30,
+      "double_angle_steps": 2,
+      "polynomial_depth": 5,
+      "budgeted_depth": 7,
+      "polynomial_coefficient_l1": 19272.972974362838,
+      "max_sine_approximation_error": 744060913088.1738,
+      "max_fractional_residue_error": 744060913088.1738,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 744060913088.1963
+    },
+    {
+      "degree": 31,
+      "double_angle_steps": 2,
+      "polynomial_depth": 5,
+      "budgeted_depth": 7,
+      "polynomial_coefficient_l1": 19272.972974362838,
+      "max_sine_approximation_error": 744060913088.1738,
+      "max_fractional_residue_error": 744060913088.1738,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 744060913088.1963
+    },
+    {
+      "degree": 30,
+      "double_angle_steps": 1,
+      "polynomial_depth": 5,
+      "budgeted_depth": 6,
+      "polynomial_coefficient_l1": 862681013.6688327,
+      "max_sine_approximation_error": 1956790023810864.8,
+      "max_fractional_residue_error": 1956790023810864.8,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 1956790023810851.5
+    },
+    {
+      "degree": 30,
+      "double_angle_steps": 0,
+      "polynomial_depth": 5,
+      "budgeted_depth": 5,
+      "polynomial_coefficient_l1": 39987.78372757271,
+      "max_sine_approximation_error": 1998.543423408538,
+      "max_fractional_residue_error": 1998.543423800709,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 1998.5434238007047
+    },
+    {
+      "degree": 36,
+      "double_angle_steps": 2,
+      "polynomial_depth": 6,
+      "budgeted_depth": 8,
+      "polynomial_coefficient_l1": 26.586566891929273,
+      "max_sine_approximation_error": 0.14490130944705845,
+      "max_fractional_residue_error": 0.14490091727602775,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 0.14490091727602908
+    },
+    {
+      "degree": 62,
+      "double_angle_steps": 1,
+      "polynomial_depth": 6,
+      "budgeted_depth": 7,
+      "polynomial_coefficient_l1": 8096357.626430754,
+      "max_sine_approximation_error": 4274494.402300063,
+      "max_fractional_residue_error": 4274494.402300455,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 4274494.4022990335
+    },
+    {
+      "degree": 63,
+      "double_angle_steps": 1,
+      "polynomial_depth": 6,
+      "budgeted_depth": 7,
+      "polynomial_coefficient_l1": 9951493.105087517,
+      "max_sine_approximation_error": 5317093.074762836,
+      "max_fractional_residue_error": 5317093.074763228,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 5317093.074773991
+    },
+    {
+      "degree": 62,
+      "double_angle_steps": 0,
+      "polynomial_depth": 6,
+      "budgeted_depth": 6,
+      "polynomial_coefficient_l1": 28259167849.90067,
+      "max_sine_approximation_error": 4877781.503265914,
+      "max_fractional_residue_error": 4877781.5032655215,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 4877781.5032611275
+    },
+    {
+      "degree": 126,
+      "double_angle_steps": 0,
+      "polynomial_depth": 7,
+      "budgeted_depth": 7,
+      "polynomial_coefficient_l1": 160066467019344.03,
+      "max_sine_approximation_error": 2096198.6598288831,
+      "max_fractional_residue_error": 2096198.6598292752,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 2096198.672290298
+    },
+    {
+      "degree": 127,
+      "double_angle_steps": 0,
+      "polynomial_depth": 7,
+      "budgeted_depth": 7,
+      "polynomial_coefficient_l1": 160066467019344.03,
+      "max_sine_approximation_error": 2096198.6598288831,
+      "max_fractional_residue_error": 2096198.6598292752,
+      "worst_integer": -15,
+      "worst_fractional_input": -0.00390625,
+      "worst_point_error_at_256_bit_precision": 2096198.672290298
+    }
+  ]
+}
