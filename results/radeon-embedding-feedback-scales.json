@@ -1,0 +1,66 @@
+{
+  "scope": "Matched default and 128-fold input mask scales on three public selection-weight fixtures using the same secret and evaluation keys.",
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "input_scale_factors_relative_to_default": {
+    "default-scale": 1,
+    "high-scale": 128
+  },
+  "weight_scale_factor_relative_to_q2": 8,
+  "output_scale": "CKKS default",
+  "opencl_groups_per_case": 32,
+  "exact_residues_per_case": 12582912,
+  "channels_per_case": 1024,
+  "acceptance_max_absolute_error": 2e-06,
+  "acceptance_relative_rms_error": 2e-05,
+  "cases": {
+    "second-lane-winner": {
+      "default-scale": {
+        "mask_max_absolute_error": 7.77316998e-08,
+        "input_effect_max_absolute_error": 2.21531901e-06,
+        "circuit_effect_max_absolute_error": 4.11896814e-06,
+        "total_max_absolute_error": 6.33428715e-06,
+        "passed": false
+      },
+      "high-scale": {
+        "mask_max_absolute_error": 5.45962332e-10,
+        "input_effect_max_absolute_error": 1.00549736e-08,
+        "circuit_effect_max_absolute_error": 1.67748326e-08,
+        "total_max_absolute_error": 2.68298062e-08,
+        "passed": true
+      }
+    },
+    "paired": {
+      "high-scale": {
+        "mask_max_absolute_error": 6.15413256e-10,
+        "input_effect_max_absolute_error": 2.4282896e-09,
+        "circuit_effect_max_absolute_error": 1.5263719e-08,
+        "total_max_absolute_error": 1.7415964e-08,
+        "passed": true
+      },
+      "default-scale": {
+        "mask_max_absolute_error": 7.61225213e-08,
+        "input_effect_max_absolute_error": 9.53279871e-08,
+        "circuit_effect_max_absolute_error": 1.02402388e-06,
+        "total_max_absolute_error": 9.96591076e-07,
+        "passed": true
+      }
+    },
+    "paired-and-padding": {
+      "default-scale": {
+        "mask_max_absolute_error": 7.39996562e-08,
+        "input_effect_max_absolute_error": 2.10503448e-07,
+        "circuit_effect_max_absolute_error": 2.69603479e-06,
+        "total_max_absolute_error": 2.83328799e-06,
+        "passed": false
+      },
+      "high-scale": {
+        "mask_max_absolute_error": 5.80173614e-10,
+        "input_effect_max_absolute_error": 2.11287671e-09,
+        "circuit_effect_max_absolute_error": 1.72356121e-08,
+        "total_max_absolute_error": 1.91467714e-08,
+        "passed": true
+      }
+    }
+  }
+}

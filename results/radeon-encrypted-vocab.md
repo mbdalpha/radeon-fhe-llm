@@ -73,6 +73,8 @@ The RX 5700 XT evaluated three encrypted weight fixtures through the trained tie
 
 Apply the [feedback patch](radeon-embedding-feedback-device.patch) after the [vocabulary patch](radeon-vocabulary-device.patch). Use the same public checkpoint head and OpenCL setup with `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonEmbeddingFeedback$' .`. The inputs are test weights encrypted by the client. A selector and the next model block still need to be connected and verified.
 
+In a matched rerun, the client encrypted each fixture at the default input scale and at 128 times that scale. The two arms shared the evaluation keys and returned embeddings at the default output scale. The higher input scale passed all three fixtures, with a worst error of 2.68 × 10⁻⁸. The default scale passed one fixture and reached 6.33 × 10⁻⁶. A server-side selector still needs to produce weights with comparable precision. The updated feedback test runs both scales and reports the default-scale misses as failures. To run only the higher scale, pass `-run '^TestRadeonEmbeddingFeedback$/.+/^high-scale$'`. [Matched measurements](radeon-embedding-feedback-scales.json)
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.

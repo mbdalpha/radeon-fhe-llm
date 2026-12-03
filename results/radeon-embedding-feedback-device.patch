@@ -81,10 +81,10 @@ index 0000000..231c948
 +}
 diff --git a/ckks/vocabulary_feedback_test.go b/ckks/vocabulary_feedback_test.go
 new file mode 100644
-index 0000000..e5c0b24
+index 0000000..f592044
 --- /dev/null
 +++ b/ckks/vocabulary_feedback_test.go
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,150 @@
 +package main
 +
 +import (
@@ -147,66 +147,77 @@ index 0000000..e5c0b24
 +		{"paired", []entry{{1023, 0.875}, {p.slots + 1023, 0.125}}},
 +		{"paired-and-padding", []entry{{1023, 0.875}, {p.slots + 1023, 0.125}, {headVocabulary, 1}}},
 +	}
-+	for _, sample := range tests {
-+		t.Run(sample.name, func(t *testing.T) {
-+			plain := ckks.NewPlaintext(params, p.level)
-+			plain.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
-+			values := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
-+			expected := make([]float64, blockWidth)
-+			for _, e := range sample.mass {
-+				values[e.token/p.slots][e.token%p.slots] = e.mass
-+				if e.token < headVocabulary {
-+					for i, value := range head.embed(e.token) {
-+						expected[i] += value * e.mass
++	for sampleIndex, sample := range tests {
++		scales := []float64{1, 128}
++		if sampleIndex%2 != 0 {
++			slices.Reverse(scales)
++		}
++		for _, scaleFactor := range scales {
++			scaleName := "default-scale"
++			if scaleFactor != 1 {
++				scaleName = "high-scale"
++			}
++			t.Run(sample.name+"/"+scaleName, func(t *testing.T) {
++				plain := ckks.NewPlaintext(params, p.level)
++				plain.Scale = params.DefaultScale().Mul(rlwe.NewScale(scaleFactor))
++				plain.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
++				values := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
++				expected := make([]float64, blockWidth)
++				for _, e := range sample.mass {
++					values[e.token/p.slots][e.token%p.slots] = e.mass
++					if e.token < headVocabulary {
++						for i, value := range head.embed(e.token) {
++							expected[i] += value * e.mass
++						}
 +					}
 +				}
-+			}
-+			var encrypted [2]*rlwe.Ciphertext
-+			actualMasks := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
-+			for i := range encrypted {
-+				if err := encoder.Encode(values[i], plain); err != nil {
-+					t.Fatal(err)
++				var encrypted [2]*rlwe.Ciphertext
++				actualMasks := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
++				for i := range encrypted {
++					if err := encoder.Encode(values[i], plain); err != nil {
++						t.Fatal(err)
++					}
++					encrypted[i], err = client.EncryptNew(plain)
++					if err != nil {
++						t.Fatal(err)
++					}
++					if err := encoder.Decode(decrypter.DecryptNew(encrypted[i]), actualMasks[i]); err != nil {
++						t.Fatal(err)
++					}
 +				}
-+				encrypted[i], err = client.EncryptNew(plain)
++				out, stats, err := p.embeddingFeedback(eval, encrypted, gpu, true)
 +				if err != nil {
 +					t.Fatal(err)
 +				}
-+				if err := encoder.Decode(decrypter.DecryptNew(encrypted[i]), actualMasks[i]); err != nil {
++				groups := p.inputs / p.baby
++				if out.Level() != 0 || !out.Scale.InDelta(params.DefaultScale(), 35) || out.Slots() != blockWidth ||
++					len(stats.GroupSeconds) != groups || stats.Coefficients != groups*2*params.N()*(p.level+1) {
++					t.Fatalf("unexpected output layout or projection counts")
++				}
++				actual := make([]float64, blockWidth)
++				if err := encoder.Decode(decrypter.DecryptNew(out), actual); err != nil {
 +					t.Fatal(err)
 +				}
-+			}
-+			out, stats, err := p.embeddingFeedback(eval, encrypted, gpu, true)
-+			if err != nil {
-+				t.Fatal(err)
-+			}
-+			groups := p.inputs / p.baby
-+			if out.Level() != 0 || !out.Scale.InDelta(plain.Scale, 35) || out.Slots() != blockWidth ||
-+				len(stats.GroupSeconds) != groups || stats.Coefficients != groups*2*params.N()*(p.level+1) {
-+				t.Fatalf("unexpected output layout or projection counts")
-+			}
-+			actual := make([]float64, blockWidth)
-+			if err := encoder.Decode(decrypter.DecryptNew(out), actual); err != nil {
-+				t.Fatal(err)
-+			}
-+			denseDecoded, maskError := projectDecodedMask(head, actualMasks, values)
-+			inputEffect, err := checkValues(denseDecoded, expected, math.Inf(1), math.Inf(1))
-+			if err != nil {
-+				t.Fatal(err)
-+			}
-+			circuitEffect, err := checkValues(actual, denseDecoded, math.Inf(1), math.Inf(1))
-+			if err != nil {
-+				t.Fatal(err)
-+			}
-+			totalEffect, err := checkValues(actual, expected, math.Inf(1), math.Inf(1))
-+			if err != nil {
-+				t.Fatal(err)
-+			}
-+			t.Logf("%s degree %d: %d groups, %d exact residues, %d feedback channels, mask error %.9g, input effect %.9g, circuit effect %.9g, total effect %.9g",
-+				gpu.name, params.N(), groups, stats.Coefficients, blockWidth, maskError, inputEffect.MaxAbsolute, circuitEffect.MaxAbsolute, totalEffect.MaxAbsolute)
-+			if _, err := checkValues(actual, expected, 2e-6, 2e-5); err != nil {
-+				t.Fatal(err)
-+			}
-+		})
++				denseDecoded, maskError := projectDecodedMask(head, actualMasks, values)
++				inputEffect, err := checkValues(denseDecoded, expected, math.Inf(1), math.Inf(1))
++				if err != nil {
++					t.Fatal(err)
++				}
++				circuitEffect, err := checkValues(actual, denseDecoded, math.Inf(1), math.Inf(1))
++				if err != nil {
++					t.Fatal(err)
++				}
++				totalEffect, err := checkValues(actual, expected, math.Inf(1), math.Inf(1))
++				if err != nil {
++					t.Fatal(err)
++				}
++				t.Logf("%s degree %d: %d groups, %d exact residues, %d feedback channels, mask error %.9g, input effect %.9g, circuit effect %.9g, total effect %.9g",
++					gpu.name, params.N(), groups, stats.Coefficients, blockWidth, maskError, inputEffect.MaxAbsolute, circuitEffect.MaxAbsolute, totalEffect.MaxAbsolute)
++				if _, err := checkValues(actual, expected, 2e-6, 2e-5); err != nil {
++					t.Fatal(err)
++				}
++			})
++		}
 +	}
 +}
 +
