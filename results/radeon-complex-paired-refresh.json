@@ -40,5 +40,190 @@
         "max_difference_from_separate": 4.03942563e-07
       }
     ]
-  ]
+  ],
+  "trained_precision_study": {
+    "scope": "Reduced-ring CPU checks on 128 channels from two consecutive archived activations of trained block 15. All 512 physical slots per output were checked.",
+    "zero_based_channel_start": 896,
+    "channel_count": 128,
+    "modular_reduction_sample_grid": {
+      "integer_min": -15,
+      "integer_max": 15,
+      "samples_per_interval": 257,
+      "fractional_radius_base": 0.00390625,
+      "depth": 8
+    },
+    "modular_reduction_grid_results": [
+      {
+        "kind": "discrete",
+        "degree": 30,
+        "envelope_multiplier": 1,
+        "max_fractional_residue_error": 5.812299404839901e-06,
+        "worst_point_error_at_256_bit_precision": 5.812299406166322e-06
+      },
+      {
+        "kind": "discrete",
+        "degree": 30,
+        "envelope_multiplier": 2,
+        "max_fractional_residue_error": 8.715841439311742e-06,
+        "worst_point_error_at_256_bit_precision": 8.715841438901022e-06
+      },
+      {
+        "kind": "discrete",
+        "degree": 30,
+        "envelope_multiplier": 4,
+        "max_fractional_residue_error": 3.0985269557080516e-05,
+        "worst_point_error_at_256_bit_precision": 3.0985269558754206e-05
+      },
+      {
+        "kind": "discrete",
+        "degree": 31,
+        "envelope_multiplier": 1,
+        "max_fractional_residue_error": 5.812299404839901e-06,
+        "worst_point_error_at_256_bit_precision": 5.812299406166322e-06
+      },
+      {
+        "kind": "discrete",
+        "degree": 31,
+        "envelope_multiplier": 2,
+        "max_fractional_residue_error": 8.715841439311742e-06,
+        "worst_point_error_at_256_bit_precision": 8.715841438901022e-06
+      },
+      {
+        "kind": "discrete",
+        "degree": 31,
+        "envelope_multiplier": 4,
+        "max_fractional_residue_error": 3.0985269557080516e-05,
+        "worst_point_error_at_256_bit_precision": 3.0985269558754206e-05
+      },
+      {
+        "kind": "continuous",
+        "degree": 30,
+        "envelope_multiplier": 1,
+        "max_fractional_residue_error": 3.929427606647745e-07,
+        "worst_point_error_at_256_bit_precision": 3.92942760377388e-07
+      },
+      {
+        "kind": "continuous",
+        "degree": 30,
+        "envelope_multiplier": 2,
+        "max_fractional_residue_error": 3.1378708434531832e-06,
+        "worst_point_error_at_256_bit_precision": 3.1378708433772984e-06
+      },
+      {
+        "kind": "continuous",
+        "degree": 30,
+        "envelope_multiplier": 4,
+        "max_fractional_residue_error": 2.5088423187089037e-05,
+        "worst_point_error_at_256_bit_precision": 2.508842318797514e-05
+      },
+      {
+        "kind": "continuous",
+        "degree": 31,
+        "envelope_multiplier": 1,
+        "max_fractional_residue_error": 3.92663733101567e-07,
+        "worst_point_error_at_256_bit_precision": 3.926637343297864e-07
+      },
+      {
+        "kind": "continuous",
+        "degree": 31,
+        "envelope_multiplier": 2,
+        "max_fractional_residue_error": 3.1375869459504546e-06,
+        "worst_point_error_at_256_bit_precision": 3.137586948486208e-06
+      },
+      {
+        "kind": "continuous",
+        "degree": 31,
+        "envelope_multiplier": 4,
+        "max_fractional_residue_error": 2.5088129850522195e-05,
+        "worst_point_error_at_256_bit_precision": 2.5088129851801076e-05
+      }
+    ],
+    "continuous_cosine": [
+      [
+        {
+          "activation": "input",
+          "control_max_abs_error": 2.52198907e-07,
+          "candidate_max_abs_error": 5.18196571e-07
+        },
+        {
+          "activation": "time_norm",
+          "control_max_abs_error": 1.59456915e-05,
+          "candidate_max_abs_error": 1.58534502e-05
+        },
+        {
+          "activation": "time_residual",
+          "control_max_abs_error": 2.20095233e-07,
+          "candidate_max_abs_error": 4.36031716e-07
+        }
+      ],
+      [
+        {
+          "activation": "input",
+          "control_max_abs_error": 2.37193391e-07,
+          "candidate_max_abs_error": 5.87075712e-07
+        },
+        {
+          "activation": "time_norm",
+          "control_max_abs_error": 1.59762203e-05,
+          "candidate_max_abs_error": 1.58325738e-05
+        },
+        {
+          "activation": "time_residual",
+          "control_max_abs_error": 2.13033851e-07,
+          "candidate_max_abs_error": 4.83499642e-07
+        }
+      ]
+    ],
+    "sine_replay_for_normalized_activation": [
+      {
+        "kind": "discrete",
+        "lane": 0,
+        "encrypted_max_abs_error": 1.59744757e-05,
+        "ideal_sine_max_abs_error": 1.62274743e-05,
+        "max_abs_difference_from_ideal_sine": 1.01899237e-06
+      },
+      {
+        "kind": "discrete",
+        "lane": 1,
+        "encrypted_max_abs_error": 1.5079633e-05,
+        "ideal_sine_max_abs_error": 1.46737025e-05,
+        "max_abs_difference_from_ideal_sine": 1.22096196e-06
+      },
+      {
+        "kind": "continuous",
+        "lane": 0,
+        "encrypted_max_abs_error": 1.60549925e-05,
+        "ideal_sine_max_abs_error": 1.62274743e-05,
+        "max_abs_difference_from_ideal_sine": 1.26100081e-06
+      },
+      {
+        "kind": "continuous",
+        "lane": 1,
+        "encrypted_max_abs_error": 1.49265097e-05,
+        "ideal_sine_max_abs_error": 1.46737025e-05,
+        "max_abs_difference_from_ideal_sine": 1.31551169e-06
+      }
+    ],
+    "half_amplitude": {
+      "input_amplitude": 0.5,
+      "paired_output_transform_scaling": 1,
+      "scope": "Each arm encrypted its own input encoding. Both arms used the same key set within each trial. The trial does not run the normalization layer.",
+      "trials": [
+        [
+          {
+            "activation": "time_norm",
+            "control_max_abs_error": 1.60147505e-05,
+            "candidate_max_abs_error": 3.61127279e-06
+          }
+        ],
+        [
+          {
+            "activation": "time_norm",
+            "control_max_abs_error": 1.60267082e-05,
+            "candidate_max_abs_error": 3.96169056e-06
+          }
+        ]
+      ]
+    }
+  }
 }

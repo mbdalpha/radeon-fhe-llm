@@ -21,6 +21,10 @@ Pack one real activation into the real lane and the other into the imaginary lan
 
 Two CPU trials used fresh keys, synthetic inputs, and the production residual primes at ring degree 1,024. Each trial decoded all 512 physical slots per output, including the repeated positions outside the 128-slot input layout. Both outputs retained level 13 and scale 2³⁵. The check covers the paired refresh and extraction. Trained-block accuracy and Radeon timings remain open. [CPU results](radeon-complex-paired-refresh.json)
 
+A reduced-ring follow-up used 128 trained channels from two consecutive block-15 positions. A continuous cosine improved the scalar fit at the same depth. It left the encrypted normalized-input error near 1.6 × 10⁻⁵. Applying the ideal sine to the encoded plaintext coefficients reproduced that error within 1.32 × 10⁻⁶ across both outputs. [Precision measurements](radeon-complex-paired-refresh.json)
+
+Two CPU trials encoded the normalized inputs at half amplitude and compensated in the final SlotsToCoeffs transform. The largest error was 3.96 × 10⁻⁶. Both outputs retained level 13 at scale 2³⁵. The test begins with encrypted activations. Folding the amplitude change into the model and measuring it on Radeon remain open. [Half-amplitude measurements](radeon-complex-paired-refresh.json)
+
 Run the [complex-pair test patch](radeon-complex-paired-refresh-test.patch) on the factored evaluator with the [combined modulus-raise build](radeon-modup.md#use-the-combined-key-in-a-split-session). Set `patches` to this repository's `results` directory. Set `evaluator` to the prepared evaluator tree and `modfile` to its module file with patched Lattigo.
 
 ```bash
