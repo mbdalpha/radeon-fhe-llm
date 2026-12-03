@@ -1,0 +1,747 @@
+--- a/ckks/ntt.cl
++++ b/ckks/ntt.cl
+@@ -11,6 +11,22 @@
+     return sum >= modulus ? sum - modulus : sum;
+ }
+ 
++inline uint physical_row(__global const uint *rows, uint logical) {
++#ifdef NTT_PHYSICAL_ROWS_LIMBS
++    return rows[logical];
++#else
++    return logical;
++#endif
++}
++
++inline uint row_modulus(__global const uint *rows, uint logical) {
++#ifdef NTT_PHYSICAL_ROWS_LIMBS
++    return rows[logical] % NTT_PHYSICAL_ROWS_LIMBS;
++#else
++    return rows[logical];
++#endif
++}
++
+ __kernel void ntt_stage(__global ulong *values,
+                         __global const ulong *roots,
+                         __global const ulong *moduli,
+@@ -21,8 +37,8 @@
+     uint row = index / (degree / 2);
+     uint butterfly = index % (degree / 2);
+     uint group = butterfly / distance;
+-    size_t first = (size_t)row * degree + 2 * group * distance + butterfly % distance;
+-    uint limb = row_limbs[row];
++    size_t first = (size_t)physical_row(row_limbs, row) * degree + 2 * group * distance + butterfly % distance;
++    uint limb = row_modulus(row_limbs, row);
+     ulong modulus = moduli[limb];
+     ulong root = roots[(size_t)limb * degree + degree / (2 * distance) + group];
+     ulong u = values[first];
+@@ -41,9 +57,9 @@
+     size_t tile = get_group_id(0);
+     uint row = tile / (degree / NTT_TILE);
+     uint offset = (tile % (degree / NTT_TILE)) * NTT_TILE;
+-    size_t start = (size_t)row * degree + offset;
++    size_t start = (size_t)physical_row(row_limbs, row) * degree + offset;
+     uint lane = get_local_id(0);
+-    uint limb = row_limbs[row];
++    uint limb = row_modulus(row_limbs, row);
+     ulong modulus = moduli[limb], inverse = inverses[limb];
+     __local ulong scratch[NTT_TILE];
+     scratch[lane] = values[start + lane];
+--- a/ckks/opencl.c
++++ b/ckks/opencl.c
+@@ -11,6 +11,9 @@
+     cl_program program;
+     cl_kernel kernel;
+     cl_mem rotations, diagonals, moduli, inverses, output;
++    cl_kernel forward_stage, forward_tail;
++    cl_mem forward_roots, forward_rows;
++    cl_uint forward_row_count;
+     cl_uint degree, limbs, babies;
+     size_t poly_words, diagonal_words;
+     char name[256];
+@@ -18,6 +21,10 @@
+ 
+ void projection_close(ProjectionGPU *gpu) {
+     if (!gpu) return;
++    if (gpu->forward_stage) clReleaseKernel(gpu->forward_stage);
++    if (gpu->forward_tail) clReleaseKernel(gpu->forward_tail);
++    if (gpu->forward_roots) clReleaseMemObject(gpu->forward_roots);
++    if (gpu->forward_rows) clReleaseMemObject(gpu->forward_rows);
+     if (gpu->rotations) clReleaseMemObject(gpu->rotations);
+     if (gpu->diagonals) clReleaseMemObject(gpu->diagonals);
+     if (gpu->moduli) clReleaseMemObject(gpu->moduli);
+@@ -60,8 +67,9 @@
+     return matches == 1 ? result : NULL;
+ }
+ 
+-ProjectionGPU *projection_open(const char *selection, const char *source, unsigned degree,
+-        unsigned limbs, unsigned babies, unsigned diagonal_degree, char *error, size_t error_size) {
++static ProjectionGPU *projection_open_buffers(const char *selection, const char *source, unsigned degree,
++        unsigned limbs, unsigned babies, unsigned diagonal_degree, cl_mem_flags diagonal_access,
++        char *error, size_t error_size) {
+     cl_device_id device = find_gpu(selection);
+     if (!device) {
+         snprintf(error, error_size, "Expected one OpenCL GPU matching '%s'", selection);
+@@ -97,7 +105,7 @@
+     size_t poly = gpu->poly_words * sizeof(uint64_t);
+     gpu->rotations = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, 2 * babies * poly, NULL, &rc);
+     if (rc != CL_SUCCESS) goto fail;
+-    gpu->diagonals = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, babies * gpu->diagonal_words * sizeof(uint64_t), NULL, &rc);
++    gpu->diagonals = clCreateBuffer(gpu->context, diagonal_access, babies * gpu->diagonal_words * sizeof(uint64_t), NULL, &rc);
+     if (rc != CL_SUCCESS) goto fail;
+     gpu->output = clCreateBuffer(gpu->context, CL_MEM_WRITE_ONLY, 2 * poly, NULL, &rc);
+     if (rc != CL_SUCCESS) goto fail;
+@@ -122,6 +130,71 @@
+     return NULL;
+ }
+ 
++ProjectionGPU *projection_open(const char *selection, const char *source, unsigned degree,
++        unsigned limbs, unsigned babies, unsigned diagonal_degree, char *error, size_t error_size) {
++    return projection_open_buffers(selection, source, degree, limbs, babies, diagonal_degree,
++            CL_MEM_READ_ONLY, error, error_size);
++}
++
++static cl_int bind_ntt(cl_kernel stage, cl_kernel tail, cl_mem values, cl_mem roots,
++        cl_mem moduli, cl_mem inverses, cl_mem rows, cl_uint degree) {
++    const cl_mem buffers[] = {values, roots, moduli, inverses, rows};
++    const cl_kernel kernels[] = {stage, tail};
++    for (size_t k = 0; k < sizeof(kernels) / sizeof(*kernels); ++k) {
++        for (cl_uint i = 0; i < sizeof(buffers) / sizeof(*buffers); ++i) {
++            cl_int rc = clSetKernelArg(kernels[k], i, sizeof(cl_mem), &buffers[i]);
++            if (rc != CL_SUCCESS) return rc;
++        }
++        cl_int rc = clSetKernelArg(kernels[k], 5, sizeof(degree), &degree);
++        if (rc != CL_SUCCESS) return rc;
++    }
++    return CL_SUCCESS;
++}
++
++ProjectionGPU *projection_open_with_forward(const char *selection, const char *source, unsigned degree,
++        unsigned limbs, unsigned babies, const uint64_t *roots, const uint32_t *rows,
++        unsigned row_count, char *error, size_t error_size) {
++    if (degree < 256 || (degree & (degree - 1)) || row_count == 0 || row_count > (size_t)limbs * babies) {
++        snprintf(error, error_size, "Invalid dimensions for the device-resident transforms");
++        return NULL;
++    }
++    ProjectionGPU *gpu = projection_open_buffers(selection, source, degree, limbs, babies, degree,
++            CL_MEM_READ_WRITE, error, error_size);
++    if (!gpu) return NULL;
++    cl_int rc;
++    gpu->forward_stage = clCreateKernel(gpu->program, "ntt_stage", &rc);
++    if (rc != CL_SUCCESS) goto fail;
++    gpu->forward_tail = clCreateKernel(gpu->program, "ntt_tail", &rc);
++    if (rc != CL_SUCCESS) goto fail;
++    gpu->forward_roots = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
++            gpu->poly_words * sizeof(uint64_t), (void *)roots, &rc);
++    if (rc != CL_SUCCESS) goto fail;
++    gpu->forward_rows = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR,
++            (size_t)row_count * sizeof(uint32_t), (void *)rows, &rc);
++    if (rc != CL_SUCCESS) goto fail;
++    rc = bind_ntt(gpu->forward_stage, gpu->forward_tail, gpu->diagonals, gpu->forward_roots,
++            gpu->moduli, gpu->inverses, gpu->forward_rows, gpu->degree);
++    if (rc != CL_SUCCESS) goto fail;
++    gpu->forward_row_count = row_count;
++    return gpu;
++fail:
++    snprintf(error, error_size, "OpenCL device-resident transform setup failed (%d)", rc);
++    projection_close(gpu);
++    return NULL;
++}
++
++static cl_int enqueue_ntt(cl_command_queue queue, cl_kernel stage, cl_kernel tail, cl_uint degree, cl_uint rows) {
++    size_t global = (size_t)rows * degree / 2;
++    for (cl_uint distance = degree / 2; distance >= 256; distance >>= 1) {
++        cl_int rc = clSetKernelArg(stage, 6, sizeof(distance), &distance);
++        if (rc != CL_SUCCESS) return rc;
++        rc = clEnqueueNDRangeKernel(queue, stage, 1, NULL, &global, NULL, 0, NULL, NULL);
++        if (rc != CL_SUCCESS) return rc;
++    }
++    const size_t local = 128;
++    return clEnqueueNDRangeKernel(queue, tail, 1, NULL, &global, &local, 0, NULL, NULL);
++}
++
+ static cl_int upload(ProjectionGPU *gpu, cl_mem destination, size_t words, const uint64_t *src) {
+     return clEnqueueWriteBuffer(gpu->queue, destination, CL_TRUE, 0, words * sizeof(*src), src, 0, NULL, NULL);
+ }
+@@ -137,6 +210,10 @@
+ int projection_group(ProjectionGPU *gpu, const uint64_t *diagonals, uint64_t *output) {
+     cl_int rc = upload(gpu, gpu->diagonals, gpu->babies * gpu->diagonal_words, diagonals);
+     if (rc != CL_SUCCESS) return rc;
++    if (gpu->forward_row_count) {
++        rc = enqueue_ntt(gpu->queue, gpu->forward_stage, gpu->forward_tail, gpu->degree, gpu->forward_row_count);
++        if (rc != CL_SUCCESS) return rc;
++    }
+     size_t global = 2 * gpu->poly_words;
+     rc = clEnqueueNDRangeKernel(gpu->queue, gpu->kernel, 1, NULL, &global, NULL, 0, NULL, NULL);
+     if (rc != CL_SUCCESS) return rc;
+@@ -214,16 +291,9 @@
+     if (rc != CL_SUCCESS) goto fail;
+     gpu->row_limbs = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, (size_t)max_rows * sizeof(uint32_t), NULL, &rc);
+     if (rc != CL_SUCCESS) goto fail;
+-    const cl_mem buffers[] = {gpu->values, gpu->roots, gpu->moduli, gpu->inverses, gpu->row_limbs};
+-    const cl_kernel kernels[] = {gpu->stage, gpu->tail};
+-    for (size_t k = 0; k < sizeof(kernels) / sizeof(*kernels); ++k) {
+-        for (cl_uint i = 0; i < sizeof(buffers) / sizeof(*buffers); ++i) {
+-            rc = clSetKernelArg(kernels[k], i, sizeof(cl_mem), &buffers[i]);
+-            if (rc != CL_SUCCESS) goto fail;
+-        }
+-        rc = clSetKernelArg(kernels[k], 5, sizeof(gpu->degree), &gpu->degree);
+-        if (rc != CL_SUCCESS) goto fail;
+-    }
++    rc = bind_ntt(gpu->stage, gpu->tail, gpu->values, gpu->roots, gpu->moduli, gpu->inverses,
++            gpu->row_limbs, gpu->degree);
++    if (rc != CL_SUCCESS) goto fail;
+     return gpu;
+ fail:
+     snprintf(error, error_size, "OpenCL NTT initialization failed (%d)", rc);
+@@ -238,15 +308,7 @@
+     if (rc != CL_SUCCESS) return rc;
+     rc = clEnqueueWriteBuffer(gpu->queue, gpu->row_limbs, CL_TRUE, 0, (size_t)rows * sizeof(*row_limbs), row_limbs, 0, NULL, NULL);
+     if (rc != CL_SUCCESS) return rc;
+-    size_t global = (size_t)rows * gpu->degree / 2;
+-    for (cl_uint distance = gpu->degree / 2; distance >= 256; distance >>= 1) {
+-        rc = clSetKernelArg(gpu->stage, 6, sizeof(distance), &distance);
+-        if (rc != CL_SUCCESS) return rc;
+-        rc = clEnqueueNDRangeKernel(gpu->queue, gpu->stage, 1, NULL, &global, NULL, 0, NULL, NULL);
+-        if (rc != CL_SUCCESS) return rc;
+-    }
+-    const size_t local = 128;
+-    rc = clEnqueueNDRangeKernel(gpu->queue, gpu->tail, 1, NULL, &global, &local, 0, NULL, NULL);
++    rc = enqueue_ntt(gpu->queue, gpu->stage, gpu->tail, gpu->degree, rows);
+     if (rc != CL_SUCCESS) return rc;
+     return clEnqueueReadBuffer(gpu->queue, gpu->values, CL_TRUE, 0, bytes, values, 0, NULL, NULL);
+ }
+--- a/ckks/opencl.go
++++ b/ckks/opencl.go
+@@ -23,17 +23,45 @@
+ 	ntt                               *gpuNTT
+ 	name                              string
+ 	poly, diagonalPoly, babies, limbs int
++	traffic                           projectionTraffic
++}
++
++type projectionTraffic struct {
++	rotationWords, diagonalWords, outputWords int
++}
++
++type forwardTransformRows struct {
++	roots   []uint64
++	indices []uint32
+ }
+ 
+ func openGPU(name string, degree, limbs, babies, diagonalDegree int) (*gpuProjection, error) {
++	return openProjection(name, degree, limbs, babies, diagonalDegree, nil)
++}
++
++func openProjection(name string, degree, limbs, babies, diagonalDegree int, forward *forwardTransformRows) (*gpuProjection, error) {
+ 	if diagonalDegree < 1 || degree%diagonalDegree != 0 {
+ 		return nil, fmt.Errorf("diagonal encoding must divide the ring degree")
+ 	}
+-	device, source := C.CString(name), C.CString(projectionSource)
++	program := projectionSource
++	if forward != nil {
++		if diagonalDegree != degree || len(forward.roots) != degree*limbs || len(forward.indices) == 0 {
++			return nil, fmt.Errorf("inconsistent forward transform dimensions")
++		}
++		program = fmt.Sprintf("#define NTT_PHYSICAL_ROWS_LIMBS %d\n%s\n%s", limbs, projectionSource, nttSource)
++	}
++	device, source := C.CString(name), C.CString(program)
+ 	defer C.free(unsafe.Pointer(device))
+ 	defer C.free(unsafe.Pointer(source))
+ 	var message [4096]C.char
+-	gpu := C.projection_open(device, source, C.uint(degree), C.uint(limbs), C.uint(babies), C.uint(diagonalDegree), &message[0], C.size_t(len(message)))
++	var gpu *C.ProjectionGPU
++	if forward == nil {
++		gpu = C.projection_open(device, source, C.uint(degree), C.uint(limbs), C.uint(babies), C.uint(diagonalDegree), &message[0], C.size_t(len(message)))
++	} else {
++		gpu = C.projection_open_with_forward(device, source, C.uint(degree), C.uint(limbs), C.uint(babies),
++			(*C.uint64_t)(&forward.roots[0]), (*C.uint32_t)(&forward.indices[0]), C.uint(len(forward.indices)),
++			&message[0], C.size_t(len(message)))
++	}
+ 	if gpu == nil {
+ 		return nil, fmt.Errorf("%s", C.GoString(&message[0]))
+ 	}
+@@ -51,6 +79,7 @@
+ 	if c != 0 {
+ 		return fmt.Errorf("upload CKKS rotations and moduli: OpenCL %d", c)
+ 	}
++	g.traffic.rotationWords += len(rotations)
+ 	return nil
+ }
+ 
+@@ -63,5 +92,7 @@
+ 		return fmt.Errorf("evaluate CKKS diagonal group: OpenCL %d", c)
+ 	}
+ 	g.groupsExecuted++
++	g.traffic.diagonalWords += len(diagonals)
++	g.traffic.outputWords += len(output)
+ 	return nil
+ }
+--- a/ckks/opencl.h
++++ b/ckks/opencl.h
+@@ -6,6 +6,9 @@
+ typedef struct ProjectionGPU ProjectionGPU;
+ ProjectionGPU *projection_open(const char *device, const char *source, unsigned degree,
+         unsigned limbs, unsigned babies, unsigned diagonal_degree, char *error, size_t error_size);
++ProjectionGPU *projection_open_with_forward(const char *device, const char *source, unsigned degree,
++        unsigned limbs, unsigned babies, const uint64_t *roots, const uint32_t *rows,
++        unsigned row_count, char *error, size_t error_size);
+ int projection_inputs(ProjectionGPU *gpu, const uint64_t *rotations,
+         const uint64_t *moduli, const uint64_t *inverses);
+ int projection_group(ProjectionGPU *gpu, const uint64_t *diagonals, uint64_t *output);
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -18,6 +18,7 @@
+ 	moduli, inverses    []uint64
+ 	digits              []ringqp.Poly
+ 	keys, input, output []uint64
++	forwardOnDevice     bool
+ }
+ 
+ type gadgetGPUEvaluator struct {
+@@ -25,11 +26,22 @@
+ 	device              string
+ 	shapes              map[[2]int]*gadgetGPUState
+ 	parallelDecomposing bool
++	forwardMode         gadgetForwardMode
++	forwardShape        [2]int
++	stagedForward       *gpuNTT
+ 
+-	calls, parallelCalls                      int
++	calls, parallelCalls, deviceForwardCalls  int
+ 	decomposition, pack, keyUpload, groupTime time.Duration
+ }
+ 
++type gadgetForwardMode uint8
++
++const (
++	gadgetCPUForward gadgetForwardMode = iota
++	gadgetStagedForward
++	gadgetResidentForward
++)
++
+ func (e *gadgetGPUEvaluator) close() {
+ 	for _, shape := range e.shapes {
+ 		shape.gpu.close()
+@@ -44,20 +56,38 @@
+ 	p := e.GetRLWEParameters()
+ 	moduli := slices.Concat(p.Q()[:levelQ+1], p.P()[:levelP+1])
+ 	degree, count := p.N(), p.BaseRNSDecompositionVectorSize(levelQ, levelP)
+-	gpu, err := openGPU(e.device, degree, len(moduli), count, degree)
++	ringQP := p.RingQP().AtLevel(levelQ, levelP)
++	var forward *forwardTransformRows
++	if e.forwardMode == gadgetResidentForward && shape == e.forwardShape {
++		var err error
++		forward, err = gadgetForwardRows(ringQP, count)
++		if err != nil {
++			return nil, err
++		}
++	}
++	gpu, err := openProjection(e.device, degree, len(moduli), count, degree, forward)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	words := degree * len(moduli)
+-	ringQP := p.RingQP().AtLevel(levelQ, levelP)
+ 	state := &gadgetGPUState{
+ 		gpu: gpu, moduli: moduli, inverses: make([]uint64, len(moduli)),
+ 		ringQP: ringQP, coefficients: ringQP.RingQ.NewPoly(),
+ 		digits: make([]ringqp.Poly, count), keys: make([]uint64, 2*count*words),
+ 		input: make([]uint64, count*words), output: make([]uint64, 2*words),
++		forwardOnDevice: forward != nil,
+ 	}
+ 	for i := range state.digits {
+-		state.digits[i] = ringQP.NewPoly()
++		if state.forwardOnDevice {
++			start := i * words
++			endQ := start + (levelQ+1)*degree
++			state.digits[i] = ringqp.Poly{
++				Q: gadgetPolyView(state.input[start:endQ], degree),
++				P: gadgetPolyView(state.input[endQ:start+words], degree),
++			}
++		} else {
++			state.digits[i] = ringQP.NewPoly()
++		}
+ 	}
+ 	for i, q := range moduli {
+ 		state.inverses[i] = ring.GenMRedConstant(q)
+@@ -80,7 +110,17 @@
+ 	words := degree * len(state.moduli)
+ 	start := time.Now()
+ 	digits := state.digits
+-	if e.parallelDecomposing {
++	staged := e.forwardMode == gadgetStagedForward && [2]int{levelQ, levelP} == e.forwardShape
++	if state.forwardOnDevice {
++		prepareGadgetCoefficientRows(e.Evaluator, state, input)
++		e.parallelCalls++
++	} else if staged {
++		digits, err = e.stagedForward.decomposePolynomial(e.Evaluator, input, levelQ, levelP, true)
++		if err != nil {
++			return fmt.Errorf("stage the forward transforms: %w", err)
++		}
++		e.parallelCalls++
++	} else if e.parallelDecomposing {
+ 		decomposeTwoWay(e.Evaluator, state.ringQP, input, state.coefficients, digits)
+ 		e.parallelCalls++
+ 	} else {
+@@ -89,7 +129,9 @@
+ 	e.decomposition += time.Since(start)
+ 	start = time.Now()
+ 	for i, digit := range digits {
+-		packGadgetPolynomial(state.input[i*words:], digit, levelQ, levelP, state.moduli)
++		if !state.forwardOnDevice {
++			packGadgetPolynomial(state.input[i*words:], digit, levelQ, levelP, state.moduli)
++		}
+ 		for component, poly := range key.Value[i][0] {
+ 			packGadgetPolynomial(state.keys[(2*i+component)*words:], poly, levelQ, levelP, state.moduli)
+ 		}
+@@ -104,6 +146,9 @@
+ 	if err := state.gpu.group(state.input, state.output); err != nil {
+ 		return fmt.Errorf("multiply gadget digits: %w", err)
+ 	}
++	if state.forwardOnDevice || staged {
++		e.deviceForwardCalls++
++	}
+ 	e.groupTime += time.Since(start)
+ 	start = time.Now()
+ 	for i, component := range output.Value {
+--- /dev/null
++++ b/ckks/opencl_gadget_forward.go
+@@ -0,0 +1,67 @@
++package main
++
++import (
++	"fmt"
++	"slices"
++
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func gadgetForwardRows(shape ringqp.Ring, digits int) (*forwardTransformRows, error) {
++	q, p := shape.RingQ, shape.RingP
++	degree, qCount, pCount := q.N(), q.Level()+1, p.Level()+1
++	subrings := slices.Concat(q.SubRings[:qCount], p.SubRings[:pCount])
++	rows := &forwardTransformRows{roots: make([]uint64, degree*len(subrings))}
++	for limb, subring := range subrings {
++		if subring.Modulus >= 1<<62 || len(subring.RootsForward) != degree {
++			return nil, fmt.Errorf("unsupported modulus or root table for digit limb %d", limb)
++		}
++		copy(rows.roots[limb*degree:], subring.RootsForward)
++	}
++	for digit := range digits {
++		for limb := range subrings {
++			if limb >= digit*pCount && limb < min((digit+1)*pCount, qCount) {
++				continue
++			}
++			rows.indices = append(rows.indices, uint32(digit*len(subrings)+limb))
++		}
++	}
++	return rows, nil
++}
++
++func gadgetPolyView(storage []uint64, degree int) ring.Poly {
++	poly := ring.Poly{Coeffs: make([][]uint64, len(storage)/degree)}
++	for limb := range poly.Coeffs {
++		end := (limb + 1) * degree
++		poly.Coeffs[limb] = storage[limb*degree : end : end]
++	}
++	return poly
++}
++
++func prepareGadgetCoefficientRows(eval *ckks.Evaluator, state *gadgetGPUState, input ring.Poly) {
++	q, p := state.ringQP.RingQ, state.ringQP.RingP
++	qCount, pCount := q.Level()+1, p.Level()+1
++	withTwoWorkers(func(worker int) {
++		for limb := worker; limb < qCount; limb += 2 {
++			q.SubRings[limb].INTT(input.Coeffs[limb], state.coefficients.Coeffs[limb])
++		}
++	})
++	withTwoWorkers(func(worker int) {
++		for digit := worker; digit < len(state.digits); digit += 2 {
++			dst := state.digits[digit]
++			eval.Decomposer.DecomposeAndSplit(q.Level(), p.Level(), pCount, digit, state.coefficients, dst.Q, dst.P)
++			for limb, row := range dst.Q.Coeffs {
++				if limb >= digit*pCount && limb < (digit+1)*pCount {
++					packGadgetLimb(row, input.Coeffs[limb], state.moduli[limb])
++				} else {
++					packGadgetLimb(row, row, state.moduli[limb])
++				}
++			}
++			for limb, row := range dst.P.Coeffs {
++				packGadgetLimb(row, row, state.moduli[qCount+limb])
++			}
++		}
++	})
++}
+--- /dev/null
++++ b/ckks/opencl_gadget_forward_test.go
+@@ -0,0 +1,186 @@
++package main
++
++import (
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils/sampling"
++)
++
++type forwardProductMeasurement struct {
++	TotalMS         float64 `json:"total_ms"`
++	DecompositionMS float64 `json:"decomposition_ms"`
++	PackingMS       float64 `json:"packing_ms"`
++	KeyUploadMS     float64 `json:"key_upload_ms"`
++	DeviceGroupMS   float64 `json:"device_group_ms"`
++}
++
++type forwardProductRound struct {
++	CPU    forwardProductMeasurement `json:"cpu_forward"`
++	Staged forwardProductMeasurement `json:"staged_radeon_forward"`
++	Fused  forwardProductMeasurement `json:"resident_radeon_forward"`
++}
++
++type forwardProductReport struct {
++	Layout                   string                `json:"bootstrap_layout"`
++	Degree                   int                   `json:"ring_degree"`
++	QPrimes                  int                   `json:"q_primes"`
++	PPrimes                  int                   `json:"p_primes"`
++	Digits                   int                   `json:"digits"`
++	ForwardRows              int                   `json:"forward_rows"`
++	KeyUploadBytes           int                   `json:"key_upload_bytes_per_product"`
++	DigitUploadBytes         int                   `json:"digit_upload_bytes_per_product"`
++	StagedExtraTransferBytes int                   `json:"staged_extra_digit_transfer_bytes_per_product"`
++	OutputReadBytes          int                   `json:"output_read_bytes_per_product"`
++	CheckedWords             int                   `json:"checked_words_including_warmup"`
++	Rounds                   []forwardProductRound `json:"timed_rounds"`
++}
++
++func TestRadeonResidentGadgetForward(t *testing.T) {
++	path, device := os.Getenv("RADEON_RESIDENT_FORWARD_REPORT"), os.Getenv("RADEON_TEST_GPU")
++	if path == "" {
++		t.Skip("set RADEON_RESIDENT_FORWARD_REPORT to compare CPU, staged, and resident transforms")
++	}
++	base, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	var reports []forwardProductReport
++	for _, layout := range []string{"stock", "factored"} {
++		t.Run(layout, func(t *testing.T) {
++			if layout == "factored" {
++				t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++			} else {
++				t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "")
++			}
++			settings, err := bootstrapParameters(base, blockLogSlots)
++			if err != nil {
++				t.Fatal(err)
++			}
++			reports = append(reports, measureForwardGadgetProduct(t, device, layout, settings.BootstrappingParameters))
++		})
++	}
++	if t.Failed() {
++		return
++	}
++	if err := writeJSONReport(path, map[string]any{"device": device, "shapes": reports, "warmup_rounds_per_shape": 1}); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func measureForwardGadgetProduct(t *testing.T, device, layout string, params ckks.Parameters) forwardProductReport {
++	t.Helper()
++	qLevel, pLevel := params.MaxLevelQ(), params.MaxLevelP()
++	shape := params.RingQP().AtLevel(qLevel, pLevel)
++	counts := [2]int{qLevel, pLevel}
++	digits := params.BaseRNSDecompositionVectorSize(qLevel, pLevel)
++	qCount, pCount := qLevel+1, pLevel+1
++	words := (qCount + pCount) * params.N()
++	forwardRows := (qCount+pCount)*digits - qCount
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	key := keygen.GenGaloisKeyNew(params.GaloisElement(1), secret)
++	cpu := ckks.NewEvaluator(params, nil)
++	staging, err := openNTT(device, params)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer staging.close()
++	modes := [...]gadgetForwardMode{gadgetCPUForward, gadgetStagedForward, gadgetResidentForward}
++	var implementations [len(modes)]*gadgetGPUEvaluator
++	var outputs [len(modes)]*rlwe.Element[ringqp.Poly]
++	for i, mode := range modes {
++		eval := &gadgetGPUEvaluator{
++			Evaluator: cpu, device: device, shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true,
++			forwardMode: mode, forwardShape: counts,
++		}
++		if mode == gadgetStagedForward {
++			eval.stagedForward = staging
++		}
++		implementations[i] = eval
++		outputs[i] = rlwe.NewElementExtended(params, 1, qLevel, pLevel)
++		defer eval.close()
++	}
++	reference := rlwe.NewElementExtended(params, 1, qLevel, pLevel)
++	rng, err := sampling.NewKeyedPRNG([]byte("radeon resident bootstrap forward transform comparison"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	sampler := ring.NewUniformSampler(rng, shape.RingQ)
++	input := shape.RingQ.NewPoly()
++	report := forwardProductReport{
++		Layout: layout, Degree: params.N(), QPrimes: qCount, PPrimes: pCount, Digits: digits, ForwardRows: forwardRows,
++		KeyUploadBytes: 16 * digits * words, DigitUploadBytes: 8 * digits * words,
++		StagedExtraTransferBytes: 16 * forwardRows * params.N(), OutputReadBytes: 16 * words,
++	}
++	const pairs = 6
++	for trial := 0; trial <= pairs; trial++ {
++		sampler.Read(input)
++		if err := cpu.GadgetProductLazy(qLevel, input, &key.GadgetCiphertext, reference); err != nil {
++			t.Fatal(err)
++		}
++		var measurements [len(modes)]forwardProductMeasurement
++		for offset := range modes {
++			arm := (trial + offset) % len(modes)
++			eval := implementations[arm]
++			previous := *eval
++			var trafficBefore projectionTraffic
++			if state := eval.shapes[counts]; state != nil {
++				trafficBefore = state.gpu.traffic
++			}
++			stagedRows := staging.rowCount
++			started := time.Now()
++			if err := eval.GadgetProductLazy(qLevel, input, &key.GadgetCiphertext, outputs[arm]); err != nil {
++				t.Fatalf("%s trial %d arm %d: %v", layout, trial, arm, err)
++			}
++			elapsed := time.Since(started)
++			deviceCalls := eval.deviceForwardCalls - previous.deviceForwardCalls
++			state := eval.shapes[counts]
++			if eval.calls-previous.calls != 1 || eval.parallelCalls-previous.parallelCalls != 1 ||
++				(deviceCalls == 1) != (modes[arm] != gadgetCPUForward) ||
++				(staging.rowCount-stagedRows == forwardRows) != (modes[arm] == gadgetStagedForward) ||
++				state.forwardOnDevice != (modes[arm] == gadgetResidentForward) {
++				t.Fatalf("%s trial %d arm %d did not use the expected transform path", layout, trial, arm)
++			}
++			traffic := state.gpu.traffic
++			if 8*(traffic.rotationWords-trafficBefore.rotationWords) != report.KeyUploadBytes ||
++				8*(traffic.diagonalWords-trafficBefore.diagonalWords) != report.DigitUploadBytes ||
++				8*(traffic.outputWords-trafficBefore.outputWords) != report.OutputReadBytes {
++				t.Fatalf("%s trial %d arm %d did not transfer the expected OpenCL buffers", layout, trial, arm)
++			}
++			for component, expected := range reference.Value {
++				actual := outputs[arm].Value[component]
++				report.CheckedWords += checkForwardResidues(t, shape.RingQ, expected.Q, actual.Q)
++				report.CheckedWords += checkForwardResidues(t, shape.RingP, expected.P, actual.P)
++			}
++			toMilliseconds := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
++			measurements[arm] = forwardProductMeasurement{
++				TotalMS: toMilliseconds(elapsed), DecompositionMS: toMilliseconds(eval.decomposition - previous.decomposition),
++				PackingMS: toMilliseconds(eval.pack - previous.pack), KeyUploadMS: toMilliseconds(eval.keyUpload - previous.keyUpload),
++				DeviceGroupMS: toMilliseconds(eval.groupTime - previous.groupTime),
++			}
++			t.Logf("%s trial %d arm %d: %s", layout, trial, arm, elapsed.Round(time.Millisecond))
++		}
++		if trial > 0 {
++			report.Rounds = append(report.Rounds, forwardProductRound{measurements[0], measurements[1], measurements[2]})
++		}
++	}
++	return report
++}
++
++func checkForwardResidues(t *testing.T, basis *ring.Ring, want, got ring.Poly) int {
++	t.Helper()
++	for limb, subring := range basis.SubRings[:basis.Level()+1] {
++		for i, expected := range want.Coeffs[limb] {
++			if expected%subring.Modulus != got.Coeffs[limb][i]%subring.Modulus {
++				t.Fatalf("gadget output mismatch at modulus %d coefficient %d", subring.Modulus, i)
++			}
++		}
++	}
++	return basis.N() * (basis.Level() + 1)
++}
+--- a/ckks/opencl_ntt.go
++++ b/ckks/opencl_ntt.go
+@@ -30,7 +30,7 @@
+ 	values, moduli  []uint64
+ 	rows            [][]uint64
+ 	limbs           []uint32
+-	scratch         map[int]nttScratch
++	scratch         map[[2]int]nttScratch
+ 	calls, rowCount int
+ 	deviceTime      time.Duration
+ }
+@@ -68,7 +68,7 @@
+ 	}
+ 	return &gpuNTT{device: ptr, name: C.GoString(C.ntt_name(ptr)), values: make([]uint64, maxRows*n),
+ 		moduli: moduli, rows: make([][]uint64, 0, maxRows), limbs: make([]uint32, 0, maxRows),
+-		scratch: make(map[int]nttScratch)}, nil
++		scratch: make(map[[2]int]nttScratch)}, nil
+ }
+ 
+ func (g *gpuNTT) close() { C.ntt_close(g.device) }
+@@ -82,11 +82,16 @@
+ // transforms for all decomposition digits into one trip to the GPU. Its
+ // result remains valid until the next decomposition at the same level.
+ func (g *gpuNTT) decompose(eval *ckks.Evaluator, ct *rlwe.Ciphertext) ([]ringqp.Poly, error) {
++
++	return g.decomposePolynomial(eval, ct.Value[1], ct.Level(), eval.GetParameters().MaxLevelP(), false)
++}
++
++func (g *gpuNTT) decomposePolynomial(eval *ckks.Evaluator, input ring.Poly, levelQ, levelP int, parallel bool) ([]ringqp.Poly, error) {
+ 	params := eval.GetParameters()
+-	levelQ, levelP := ct.Level(), params.MaxLevelP()
+ 	q := params.RingQ().AtLevel(levelQ)
+-	p := params.RingP()
+-	scratch, ok := g.scratch[levelQ]
++	p := params.RingP().AtLevel(levelP)
++	shape := [2]int{levelQ, levelP}
++	scratch, ok := g.scratch[shape]
+ 	if !ok {
+ 		qp := ringqp.Ring{RingQ: q, RingP: p}
+ 		scratch.coefficients = q.NewPoly()
+@@ -94,17 +99,37 @@
+ 		for i := range scratch.digits {
+ 			scratch.digits[i] = qp.NewPoly()
+ 		}
+-		g.scratch[levelQ] = scratch
++
++		g.scratch[shape] = scratch
++	}
++	convertDigit := func(digit int) {
++		part := scratch.digits[digit]
++		eval.Decomposer.DecomposeAndSplit(levelQ, levelP, levelP+1, digit, scratch.coefficients, part.Q, part.P)
++	}
++	if parallel {
++		withTwoWorkers(func(worker int) {
++			for limb := worker; limb <= levelQ; limb += 2 {
++				q.SubRings[limb].INTT(input.Coeffs[limb], scratch.coefficients.Coeffs[limb])
++			}
++		})
++		withTwoWorkers(func(worker int) {
++			for digit := worker; digit < len(scratch.digits); digit += 2 {
++				convertDigit(digit)
++			}
++		})
++	} else {
++		q.INTT(input, scratch.coefficients)
++		for digit := range scratch.digits {
++			convertDigit(digit)
++		}
+ 	}
+-	q.INTT(ct.Value[1], scratch.coefficients)
+ 	g.rows, g.limbs = g.rows[:0], g.limbs[:0]
+ 	defer func() { clear(g.rows) }()
+ 	for digit, part := range scratch.digits {
+-		eval.Decomposer.DecomposeAndSplit(levelQ, levelP, p.Level()+1, digit, scratch.coefficients, part.Q, part.P)
+ 		start, end := digit*(levelP+1), (digit+1)*(levelP+1)
+ 		for i, row := range part.Q.Coeffs {
+ 			if start <= i && i < end {
+-				copy(row, ct.Value[1].Coeffs[i])
++				copy(row, input.Coeffs[i])
+ 			} else {
+ 				g.rows = append(g.rows, row)
+ 				g.limbs = append(g.limbs, uint32(i))

@@ -736,6 +736,28 @@ A complete refresh test offloaded forward transforms for just the 25-prime shape
 
 Selective offload shortened decomposition in five pairs and shortened the complete refresh in two. The timed candidate read the transformed digits back to the host before the key-switch path uploaded them again. These measurements give no repeatable complete-refresh gain for the staged offload path.
 
+#### Keep the transformed digits in GPU memory
+
+The resident path uploads each digit buffer once. It runs the forward number-theoretic transforms and the key-switch multiplication on the same OpenCL queue, using the same buffer. The staged path transfers the transformed rows back to the host before uploading the complete digit buffer. The resident path avoids 130 MiB of OpenCL reads and writes per stock product and 165 MiB per factored product. All three paths still upload the evaluation key and read back the product. [Measurements and transfer counts](radeon-resident-gadget-forward.json)
+
+The RX 5700 XT benchmark used one Galois key per degree-65,536 layout and six matched synthetic RNS inputs after one warm-up. It rotated the order of the three paths. The timer covered decomposition, packing, transfers, and the complete gadget product. All 173,408,256 checked output residues matched the CPU reference, including the warm-up.
+
+| Bootstrap layout | CPU forward transforms | Staged GPU forward transforms | Resident GPU forward transforms |
+|---|---:|---:|---:|
+| Stock, 25 Q primes and 6 P primes | 183.89 ms | 180.11 ms | 121.32 ms |
+| Factored, 27 Q primes and 5 P primes | 224.23 ms | 222.67 ms | 154.81 ms |
+
+The resident path finished sooner than both controls in all six timed rounds at each shape. Its paired median reduction against the CPU path was 34.4% for stock and 31.5% for factored. Resident timings ranged from 118.81 to 133.15 ms for stock and 140.72 to 176.84 ms for factored. These timings cover one gadget product. The complete refresh also performs modulus conversion and other operations.
+
+Apply the [shared-buffer patch](radeon-resident-gadget-forward.patch) after the [factored refresh patch](radeon-factored-state.patch) on the full adapted evaluator. Use the same OpenCL loader and start the [Radeon heartbeat](#radeon-key-switching-in-tuned-generation). Run the matched test.
+
+```bash
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
+	RADEON_TEST_GPU='RX 5700 XT' RADEON_RESIDENT_FORWARD_REPORT="$PWD/resident-forward.json" \
+	go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 4m \
+	-run '^TestRadeonResidentGadgetForward$' .
+```
+
 #### Factor the tuned refresh transforms
 
 The factored layout reduced the two transforms from 253 to 107 total diagonals and from 36 to 22 measured Radeon key-switch products per refresh. The tuned residual parameters stayed fixed at degree 65,536 with 14 modulus primes. Five 56-bit auxiliary primes kept the candidate's bootstrap modulus below the stock layout's value. An earlier run with seven 40-bit auxiliary primes failed the first decrypted comparison. [Matched measurements and rejected trial](radeon-tuned-refresh-layout.json)
