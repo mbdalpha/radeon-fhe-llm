@@ -1,0 +1,276 @@
+diff --git a/ckks/selector_score_handoff_test.go b/ckks/selector_score_handoff_test.go
+new file mode 100644
+index 0000000..00a37a0
+--- /dev/null
++++ b/ckks/selector_score_handoff_test.go
+@@ -0,0 +1,205 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"math"
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++const selectorScoreDivisor = 64
++
++type selectorHandoffFixture struct {
++	projection *projection
++	hidden     []float64
++	scores     []float64
++	token      int
++	margin     float64
++	digest     string
++}
++
++func readSelectorHandoffFixture(t *testing.T) selectorHandoffFixture {
++	t.Helper()
++	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
++	hiddenPath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
++	scorePath := os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE")
++	if headPath == "" || hiddenPath == "" || scorePath == "" {
++		t.Skip("set the trained vocabulary head, hidden fixture, and score fixture")
++	}
++	const tightestFixtureRow = 5
++	fixture, err := readBlockFixture(hiddenPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(fixture.samples) <= tightestFixtureRow {
++		t.Fatal("the trained fixture does not contain the selector row")
++	}
++	head, err := readClientHead(headPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	raw, err := os.ReadFile(scorePath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != 8+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:8]) != headVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	projection, err := preparePairedScores(params, head, selectorScoreDivisor)
++	if err != nil {
++		t.Fatal(err)
++	}
++	scores := make([]float64, headVocabulary)
++	token, highest, second := -1, math.Inf(-1), math.Inf(-1)
++	for i := range scores {
++		offset := 8 + 8*i
++		score := math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:]))
++		if !isFinite(score) {
++			t.Fatalf("nonfinite reference in vocabulary slot %d", i)
++		}
++		scores[i] = score
++		if score > highest {
++			token, highest, second = i, score, highest
++		} else {
++			second = max(second, score)
++		}
++	}
++	return selectorHandoffFixture{
++		projection: projection,
++		hidden:     fixture.samples[tightestFixtureRow].output,
++		scores:     scores,
++		token:      token,
++		margin:     highest - second,
++		digest:     fmt.Sprintf("%x", sha256.Sum256(raw)),
++	}
++}
++
++func (f selectorHandoffFixture) compare(values []complex128) (winner int, maxScore float64, maxPadding float64) {
++	highest := math.Inf(-1)
++	winner = -1
++	for slot, paired := range values {
++		for lane, value := range [2]float64{real(paired), imag(paired)} {
++			if !isFinite(value) {
++				return -1, math.Inf(1), math.Inf(1)
++			}
++			token := lane*len(values) + slot
++			if token >= headVocabulary {
++				maxPadding = max(maxPadding, math.Abs(value))
++				continue
++			}
++			maxScore = max(maxScore, math.Abs(value-f.scores[token]))
++			if value > highest {
++				winner, highest = token, value
++			}
++		}
++	}
++	return winner, maxScore, maxPadding
++}
++
++func TestPairedScoreHandoffFixture(t *testing.T) {
++	f := readSelectorHandoffFixture(t)
++	p := f.projection
++	values := make([]complex128, p.slots)
++	for slot := range values {
++		for channel, activation := range f.hidden {
++			values[slot] += complex(activation, 0) * p.streamedWeights(slot, channel)
++		}
++	}
++	winner, score, padding := f.compare(values)
++	t.Logf("%d trained scores in one paired vector, winner %d, largest logit error %.9g, largest padding value %.9g",
++		headVocabulary, winner, score, padding)
++	passed := winner == f.token && score < 1e-12 && padding == 0
++	if path := os.Getenv("RADEON_PAIRED_SCORE_FIXTURE_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":          "Plaintext replay of the actual paired projection weight callback against the full trained selector fixture.",
++			"fixture_sha256": f.digest, "expected_token": f.token, "selected_token": winner, "score_margin": f.margin,
++			"max_score_error": score, "max_padding_value": padding, "vocabulary": headVocabulary,
++			"paired_slots": p.slots, "logit_divisor": selectorScoreDivisor, "passed": passed,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if !passed {
++		t.Fatal("paired vocabulary weights do not reproduce the selector fixture")
++	}
++}
++
++func TestRadeonPairedScoreHandoff(t *testing.T) {
++	report := os.Getenv("RADEON_PAIRED_SCORE_HANDOFF_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_PAIRED_SCORE_HANDOFF_REPORT to run on the Radeon")
++	}
++	f := readSelectorHandoffFixture(t)
++	p := f.projection
++	params := p.params
++	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer gpu.close()
++
++	generator := rlwe.NewKeyGenerator(params)
++	secret := generator.GenSecretKeyNew()
++	keys := generator.GenGaloisKeysNew(p.galoisElements(), secret, rlwe.EvaluationKeyParameters{
++		LevelQ: utils.Pointy(p.level),
++	})
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, keys...))
++	encoder := ckks.NewEncoder(params)
++	input := ckks.NewPlaintext(params, p.level)
++	input.LogDimensions.Cols = blockLogSlots
++	if err := encoder.Encode(f.hidden, input); err != nil {
++		t.Fatal(err)
++	}
++	ciphertext, err := rlwe.NewEncryptor(params, secret).EncryptNew(input)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	started := time.Now()
++	scores, stats, err := p.pairedLogits(eval, ciphertext, params.DefaultScale(), gpu, true)
++	elapsed := time.Since(started)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if scores.Level() != 0 || !scores.Scale.Equal(params.DefaultScale()) || scores.Slots() != p.slots {
++		t.Fatal("projection output is incompatible with the selector")
++	}
++	values := make([]complex128, scores.Slots())
++	if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(scores), values); err != nil {
++		t.Fatal(err)
++	}
++	winner, score, padding := f.compare(values)
++	const heldComparisonMargin = 1e-5
++	budget := (f.margin - heldComparisonMargin) / 20
++	groups := p.inputs / p.baby
++	passed := winner == f.token && score < budget && padding < budget &&
++		len(stats.GroupSeconds) == groups && stats.Coefficients == groups*2*params.N()*(p.level+1)
++	t.Logf("winner %d, largest logit error %.9g, padding %.9g, projection budget %.9g, %d GPU groups, %d exact residues",
++		winner, score, padding, budget, len(stats.GroupSeconds), stats.Coefficients)
++	if err := writeJSONReport(report, map[string]any{
++		"scope":          "A freshly encrypted trained final-block activation projected to the full paired score input of the tournament. The timer includes coefficient diagnostics.",
++		"fixture_sha256": f.digest, "expected_token": f.token, "selected_token": winner, "score_margin": f.margin,
++		"max_score_error": score, "max_padding_error": padding, "projection_error_budget": budget,
++		"vocabulary": headVocabulary, "slots": scores.Slots(), "input_level": ciphertext.Level(),
++		"output_level": scores.Level(), "output_log_scale": params.LogDefaultScale(), "projection_seconds": elapsed.Seconds(),
++		"gpu_groups": len(stats.GroupSeconds), "exact_coefficient_checks": stats.Coefficients,
++		"passed": passed,
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if !passed {
++		t.Fatal("paired score handoff missed the projection gate")
++	}
++}
+diff --git a/ckks/vocabulary.go b/ckks/vocabulary.go
+index 811cfa9..8a9af1a 100644
+--- a/ckks/vocabulary.go
++++ b/ckks/vocabulary.go
+@@ -12,6 +12,10 @@ import (
+ const vocabularyProjectionLevel = 1
+ 
+ func prepareVocabularyProjection(params ckks.Parameters, head clientHead) (*projection, error) {
++	return preparePairedScores(params, head, 1)
++}
++
++func preparePairedScores(params ckks.Parameters, head clientHead, divisor float64) (*projection, error) {
+ 	p, err := packedVocabularyProjection(params, head)
+ 	if err != nil {
+ 		return nil, err
+@@ -20,7 +24,7 @@ func prepareVocabularyProjection(params ckks.Parameters, head clientHead) (*proj
+ 		if token >= headVocabulary {
+ 			return 0
+ 		}
+-		return float64(head.weights[token*blockWidth+col]) * float64(head.gain[col])
++		return float64(head.weights[token*blockWidth+col]) * float64(head.gain[col]) / divisor
+ 	}
+ 	p.streamedWeights = func(row, sourceSlot int) complex128 {
+ 		col := sourceSlot & (blockWidth - 1)
+@@ -42,18 +46,34 @@ func packedVocabularyProjection(params ckks.Parameters, head clientHead) (*proje
+ 	}, nil
+ }
+ 
+-// vocabularyLogits returns twice the unnormalized logits in each of two
+-// ciphertexts. The unused tail of the second ciphertext contains padding.
+-func (p *projection) vocabularyLogits(eval *ckks.Evaluator, input *rlwe.Ciphertext, gpu *gpuProjection, check bool) ([2]*rlwe.Ciphertext, projectionStats, error) {
+-	var out [2]*rlwe.Ciphertext
++// pairedLogits maps the real hidden channels into the two score lanes
++// of one full-width complex ciphertext at the requested scale.
++func (p *projection) pairedLogits(eval *ckks.Evaluator, input *rlwe.Ciphertext, target rlwe.Scale, gpu *gpuProjection, check bool) (*rlwe.Ciphertext, projectionStats, error) {
+ 	if input.Slots() != p.inputs || input.Level() < p.level {
+-		return out, projectionStats{}, fmt.Errorf("vocabulary input has %d slots at level %d", input.Slots(), input.Level())
++		return nil, projectionStats{}, fmt.Errorf("vocabulary input has %d slots at level %d", input.Slots(), input.Level())
+ 	}
+ 	// Sparse CKKS slots repeat when viewed at a greater packing dimension.
+ 	// Unit-stride rotations walk through the repeated hidden vector.
+ 	expanded := eval.DropLevelNew(input, input.Level()-p.level)
+ 	expanded.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
+-	paired, stats, err := p.apply(expanded, eval, gpu, check)
++	configured := *p
++	configured.weightScale = target.Mul(rlwe.NewScale(p.params.Q()[p.level])).Div(input.Scale)
++	paired, stats, err := configured.apply(expanded, eval, gpu, check)
++	if err != nil {
++		return nil, stats, err
++	}
++	if !paired.Scale.InDelta(target, 30) {
++		return nil, stats, fmt.Errorf("vocabulary output scale does not match the selector")
++	}
++	paired.Scale = target
++	return paired, stats, nil
++}
++
++// vocabularyLogits returns twice the unnormalized logits in each of two
++// ciphertexts. The unused tail of the second ciphertext contains padding.
++func (p *projection) vocabularyLogits(eval *ckks.Evaluator, input *rlwe.Ciphertext, gpu *gpuProjection, check bool) ([2]*rlwe.Ciphertext, projectionStats, error) {
++	var out [2]*rlwe.Ciphertext
++	paired, stats, err := p.pairedLogits(eval, input, input.Scale, gpu, check)
+ 	if err != nil {
+ 		return out, stats, err
+ 	}

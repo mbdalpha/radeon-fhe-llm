@@ -25,6 +25,14 @@ The implementation streams one encoded weight group at a time. It promotes the r
 
 A balanced maximum over 50,277 valid logits has 16 comparison rounds. The level-1 projection leaves its output at level 0. Encrypted comparison therefore needs its own refresh and precision measurements. Autoregressive feedback then needs to select the original tied embedding row under encryption. The existing Blackwell implementation demonstrates these two stages with hybrid CKKS and TFHE on its own backend. [Blackwell encrypted feedback](perseus-blackwell.md#generate-with-encrypted-server-side-feedback) · [Perseus scheme switching](https://github.com/gladia-research-group/perseus#features)
 
+### Produce the selector's packed scores directly
+
+The vocabulary projection can return both score lanes in one complex ciphertext. It folds the channel gains and the selector's divisor of 64 into the public weights. One rescale brings the result to level zero at the selector's scale. The full score vector can then enter the selector without splitting and rejoining the lanes.
+
+A plaintext replay of the projection's weight callback compared all 50,277 scores against the tournament's trained fixture. It selected token 247. The maximum absolute score error was 1.95 × 10⁻¹⁷, and every padding value was zero. This check covers the weights and lane layout. The corresponding Radeon test starts from a freshly encrypted trained final-block activation. [Plaintext measurements](radeon-paired-score-handoff-plaintext.json)
+
+Apply the vocabulary and embedding patches, then the [paired score patch](radeon-paired-score-handoff.patch). Export the score fixture with the coefficient screen below. Set `RADEON_VOCABULARY_HEAD`, `RADEON_VOCABULARY_FIXTURE`, and `RADEON_SELECTOR_GAIN_FIXTURE`. Run `TestPairedScoreHandoffFixture` to replay the plaintext check. Set `RADEON_PAIRED_SCORE_HANDOFF_REPORT` and run `TestRadeonPairedScoreHandoff` to check the encrypted projection on the Radeon.
+
 ## Screen a comparison-free selector
 
 CutMax repeatedly centers and rescales logits, raises them to an odd power, and normalizes the final weights. The replay uses exact floating-point square roots and normalization on four synthetic score vectors of length 50,277. It excludes padding before computing any moments. One synthetic row uses the smallest margin observed in the six trained fixtures. [CutMax paper](https://arxiv.org/abs/2509.08383) · [Synthetic results](radeon-cutmax-controlled.json)

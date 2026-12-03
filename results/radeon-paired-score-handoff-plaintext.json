@@ -1,0 +1,13 @@
+{
+  "expected_token": 247,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "logit_divisor": 64,
+  "max_padding_value": 0,
+  "max_score_error": 1.951563910473908e-17,
+  "paired_slots": 32768,
+  "passed": true,
+  "scope": "Plaintext replay of the actual paired projection weight callback against the full trained selector fixture.",
+  "score_margin": 0.000022971780615756165,
+  "selected_token": 247,
+  "vocabulary": 50277
+}
