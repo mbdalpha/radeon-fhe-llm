@@ -839,6 +839,14 @@ Apply the [shared normalization patch](ssm-parallel-branches.patch) after the fu
 
 For the recurrent refresh check, export the same three blocks with `--fixture-steps 5`. Set `RADEON_TEST_FIVE_REPLIES=1` in the split test environment and pass `-timeout 16m` to `go test`.
 
+#### Prefill two encrypted prompt positions before state renewal
+
+The factored RX 5700 XT evaluator ran the same three trained blocks. One request supplied two encrypted prompt positions and returned one encrypted reply. The client then supplied three more encrypted inputs over the same connection. It verified all 4,096 returned hidden values against the adapted plaintext reference. The largest printed absolute error was 2.41 × 10⁻⁶. [Prefill and renewal measurements](radeon-prefill-renewal.json)
+
+The evaluator saved a level-4 recurrent checkpoint per block at input position four. At position five it renewed all three checkpoints. Refresh counts were six for prefill, three for each of the next two replies, and six for the final reply. The evaluator recorded 396 Radeon key-switch products and 960 packed OpenCL groups. The complete test took 659.79 seconds, including key setup and client checks. These are measurements from one trained three-block slice.
+
+Export the five-position fixtures for blocks 15 through 17 using the commands above. Apply the [factored refresh patch](radeon-factored-state.patch) and the [prefill test patch](radeon-prefill-renewal-test.patch) to the packed evaluator. In the split test environment, set `RADEON_TEST_FACTORED_BOOTSTRAP=1`, `RADEON_TEST_FIVE_REPLIES=1`, and `RADEON_TEST_PREFILL=2`. Write the verbose Go test output to `session.log` in the directory that holds the export manifest. Verify the trace with `python results/verify-radeon-prefill-renewal.py "$run/export"`.
+
 #### Run the full adapted checkpoint
 
 The RX 5700 XT evaluated all 24 blocks for each of two encrypted replies. Both replies matched the adapted plaintext reference and the earlier sequential checkpoint's token IDs 806 and 369. The evaluator logged shared normalization once in each of the eight adapted blocks per reply. It counted 39 refreshes per reply, 2,808 Radeon key-switch products, and 3,072 packed OpenCL groups across the session. The initial seeded request contained 4,630,078,357 bytes. [Full adapted measurements](tuned-radeon-shared-normalization.json)

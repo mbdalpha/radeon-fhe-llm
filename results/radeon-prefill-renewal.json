@@ -1,0 +1,57 @@
+{
+  "device": "RX 5700 XT",
+  "bootstrap_layout": "factored",
+  "ring_degree": 65536,
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "adapter_sha256": "de14af94f0be88507c8dcb0632278abf1fef6523dbdeabaa2515fe5f00f67362",
+  "checkpoint_blocks": [
+    15,
+    16,
+    17
+  ],
+  "prompt_positions": 2,
+  "encrypted_replies": 4,
+  "checked_output_values": 4096,
+  "max_abs_error_printed": 2.41e-06,
+  "refreshes_per_reply": [
+    6,
+    3,
+    3,
+    6
+  ],
+  "checkpoint_level_at_position_four": 4,
+  "seeded_request_bytes": 4577647939,
+  "packed_channel_opencl_groups": 960,
+  "radeon_key_switch_products": 396,
+  "session_seconds": 659.79,
+  "frames": [
+    {
+      "positions": 2,
+      "refreshes": 6,
+      "block_preparation_seconds": 11.771,
+      "block_refresh_seconds": 103.807,
+      "block_evaluation_seconds": 203.024
+    },
+    {
+      "positions": 1,
+      "refreshes": 3,
+      "block_preparation_seconds": 11.294,
+      "block_refresh_seconds": 48.902,
+      "block_evaluation_seconds": 98.844
+    },
+    {
+      "positions": 1,
+      "refreshes": 3,
+      "block_preparation_seconds": 11.374,
+      "block_refresh_seconds": 46.894,
+      "block_evaluation_seconds": 95.214
+    },
+    {
+      "positions": 1,
+      "refreshes": 6,
+      "block_preparation_seconds": 11.671,
+      "block_refresh_seconds": 93.759,
+      "block_evaluation_seconds": 143.369
+    }
+  ]
+}
