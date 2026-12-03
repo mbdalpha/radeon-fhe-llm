@@ -25,6 +25,14 @@ The implementation streams one encoded weight group at a time. It promotes the r
 
 A balanced maximum over 50,277 valid logits has 16 comparison rounds. The level-1 projection leaves its output at level 0. Encrypted comparison therefore needs its own refresh and precision measurements. Autoregressive feedback then needs to select the original tied embedding row under encryption. The existing Blackwell implementation demonstrates these two stages with hybrid CKKS and TFHE on its own backend. [Blackwell encrypted feedback](perseus-blackwell.md#generate-with-encrypted-server-side-feedback) · [Perseus scheme switching](https://github.com/gladia-research-group/perseus#features)
 
+## Screen a comparison-free selector
+
+CutMax repeatedly centers and rescales logits, raises them to an odd power, and normalizes the final weights. The replay uses exact floating-point square roots and normalization on four synthetic score vectors of length 50,277. It excludes padding before computing any moments. One synthetic row uses the smallest margin observed in the six trained fixtures. [CutMax paper](https://arxiv.org/abs/2509.08383) · [Synthetic results](radeon-cutmax-controlled.json)
+
+The published power-19, divisor-27 setting ranked the correct token first in all four cases after three iterations. On the synthetic row with the observed minimum margin, the total absolute error against the ideal one-hot was 0.723 after three iterations and 0.000220 after four. The power-19, divisor-5 setting concentrated faster in that case and raised the largest unscaled intermediate power to 3.67 × 10³¹. A CKKS implementation needs to scale the intermediate values before powering and validate the resulting variance and reciprocal ranges. The replay measures selection weights in plaintext.
+
+Run `python3 results/screen-radeon-cutmax.py` for the synthetic screen. Add `--head` and `--fixture` for the six trained score vectors that match the published digests.
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
