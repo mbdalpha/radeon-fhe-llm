@@ -75,6 +75,22 @@ A matched CPU test used a Fejér approximation to amplify small differences befo
 
 Apply the [CPU test patch](radeon-encrypted-selector-league-test.patch) to the base checkout and run `go -C ckks test -p 1 -v -count=1 -run '^TestEncryptedLeagueFeedback$' .` to compare all three profiles. Set `RADEON_LEAGUE_REPORT` to write the measurements to a JSON file.
 
+### Arrange comparisons across the full vocabulary
+
+The layout pairs the two vocabulary lanes and then merges groups of candidates. A merge compares each child score against its peers and multiplies the comparison weights in each child. Repeated slots from early merges make room for larger groups later. Selection weights from the merges combine into one mask in the original token order. [Hierarchical argmax research](https://petsymposium.org/popets/2026/popets-2026-0010.php)
+
+| Merge layout | Sequential comparison waves | Peer transpose rotations |
+|---|---:|---:|
+| Binary | 16 | 30 |
+| Groups of up to 16 | 7 | 34 |
+| Groups of up to 128 | 6 | 48 |
+
+The wave counts include the lane pair. The rotation counts cover the peer transpose inside the groups. The layout check verifies the baby-step giant-step transpose in every slot. Other rotations, refreshes, and arithmetic are outside the rotation column. These are counts from a plaintext layout check.
+
+The 128-way layout returned the exact one-hot mask on all five synthetic 50,277-score vectors with 35-bit rounding and four stages of sign amplification. Using two amplification stages left almost half the mass off target in the two closest cases. In a separate control within the same screen, weighting signed group scores allowed a tied losing group to outrank the true winner. Shifting the scores into a nonnegative range recovered the winner. Ciphertext accuracy remains to be measured. [Synthetic results](radeon-hierarchical-selector-synthetic.json)
+
+Run `python3 results/screen-radeon-hierarchical-selector.py` with NumPy installed to repeat the screen.
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
