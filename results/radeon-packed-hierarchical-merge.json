@@ -1,0 +1,29 @@
+{
+  "root_cause": "Marking the final step polynomial as even-only retained its constant and discarded its odd terms.",
+  "even_only_control": {
+    "arity": 16,
+    "child_width": 16,
+    "max_mask_error": 0.9999847412094596,
+    "max_peer_error": 5.600202523936559e-10,
+    "max_score_error": 0.48991561905376524,
+    "passed": false,
+    "peer_rotations": 10,
+    "refreshes": 3,
+    "ring_degree": 1024,
+    "scope": "A CPU CKKS merge of two independent groups of sixteen synthetic scores.",
+    "slots": 512
+  },
+  "mixed_parity": {
+    "arity": 16,
+    "child_width": 16,
+    "max_mask_error": 7.674190172224371e-10,
+    "max_peer_error": 6.554277121040286e-10,
+    "max_score_error": 3.630644673791039e-10,
+    "passed": true,
+    "peer_rotations": 10,
+    "refreshes": 3,
+    "ring_degree": 1024,
+    "scope": "A CPU CKKS merge of two independent groups of sixteen synthetic scores.",
+    "slots": 512
+  }
+}

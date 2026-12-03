@@ -1,0 +1,211 @@
+diff --git a/ckks/selector_packed_hierarchy_test.go b/ckks/selector_packed_hierarchy_test.go
+new file mode 100644
+index 0000000..eb79bda
+--- /dev/null
++++ b/ckks/selector_packed_hierarchy_test.go
+@@ -0,0 +1,205 @@
++package main
++
++import (
++	"math"
++	"math/big"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestPackedHierarchicalMerge(t *testing.T) {
++	const arity, childWidth = 16, 16
++	const parentWidth = arity * childWidth
++	const logSlots = 9
++	const slots = 1 << logSlots
++	const babyCount = 6
++	const stride = childWidth - 1
++	logQ := []int{50, 50}
++	for len(logQ) < 14 {
++		logQ = append(logQ, 42)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: logQ, LogP: []int{51, 51}, LogDefaultScale: 42, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	type diagonal struct{ difference, baby, giant int }
++	var diagonals []diagonal
++	elements := []uint64{params.GaloisElementForComplexConjugation()}
++	for difference := 1 - arity; difference < arity; difference++ {
++		baby := (difference%babyCount + babyCount) % babyCount
++		giant := (difference - baby) * stride
++		diagonals = append(diagonals, diagonal{difference, baby, giant})
++		if baby != 0 {
++			elements = append(elements, params.GaloisElement(baby*stride))
++		}
++		if giant != 0 {
++			elements = append(elements, params.GaloisElement(giant))
++		}
++	}
++	for offset := 1; offset < arity; offset *= 2 {
++		elements = append(elements, params.GaloisElement(offset), params.GaloisElement(-offset),
++			params.GaloisElement(offset*childWidth))
++	}
++	slices.Sort(elements)
++	kgen := rlwe.NewKeyGenerator(params)
++	secret := kgen.GenSecretKeyNew()
++	keys := rlwe.NewMemEvaluationKeySet(kgen.GenRelinearizationKeyNew(secret), kgen.GenGaloisKeysNew(slices.Compact(elements), secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	boot, _, err := newBootstrapper(params, logSlots, secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewEncryptor(params, secret)
++	verifier := rlwe.NewDecryptor(params, secret)
++	var candidates [2][arity]float64
++	for j := range arity {
++		candidates[0][j] = 0.25 + float64(j)/100
++		candidates[1][j] = 0.25
++	}
++	candidates[0][2], candidates[0][13] = 0.49-0.00001, 0.49
++	candidates[1][9], candidates[1][15] = 0.27, 0.26
++	original := make([]float64, slots)
++	for i := range original {
++		original[i] = candidates[i/parentWidth][i/childWidth%arity]
++	}
++	input := must(encryptBlockInput(params, encoder, client, original))
++
++	var babies [babyCount]*rlwe.Ciphertext
++	babies[0] = input
++	for i := 1; i < babyCount; i++ {
++		babies[i] = must(eval.RotateNew(input, i*stride))
++	}
++	groups := make(map[int]*rlwe.Ciphertext)
++	for _, d := range diagonals {
++		mask := make([]float64, slots)
++		for i := range mask {
++			row := (i - d.giant + slots) % slots
++			child := row / childWidth % arity
++			peer := row % arity
++			if peer-child == d.difference {
++				mask[i] = 1
++			}
++		}
++		part := must(multiplyRescale(eval, babies[d.baby], mask))
++		if sum := groups[d.giant]; sum != nil {
++			groups[d.giant] = must(eval.AddNew(sum, part))
++		} else {
++			groups[d.giant] = part
++		}
++	}
++	var peers *rlwe.Ciphertext
++	for giant, sum := range groups {
++		if giant != 0 {
++			sum = must(eval.RotateNew(sum, giant))
++		}
++		if peers == nil {
++			peers = sum
++		} else {
++			peers = must(eval.AddNew(peers, sum))
++		}
++	}
++	differences := must(eval.SubNew(input, peers))
++	self := make([]float64, slots)
++	for i := range self {
++		if i%arity == i/childWidth%arity {
++			self[i] = 0.25
++		}
++	}
++	differences = must(eval.AddNew(differences, self))
++
++	composition := pairedSignCompositions()["tight"]
++	last := composition[len(composition)-1].Clone()
++	half := big.NewFloat(0.5)
++	for _, coefficient := range last.Coeffs {
++		coefficient[0].Mul(coefficient[0], half)
++	}
++	last.Coeffs[0][0].SetFloat64(0.5)
++	composition[len(composition)-1] = last
++	poly := polynomial.NewEvaluator(params, eval)
++	halfScale := params.DefaultScale().Div(rlwe.NewScale(2))
++	refreshes := 0
++	for i, sign := range composition {
++		needed := sign.Depth()
++		if i == len(composition)-1 {
++			needed += 6 // Products over 16 peers, an anchor mask, and the score product.
++		}
++		if differences.Level() < needed {
++			differences = must(refreshCiphertext(eval, boot, differences))
++			refreshes++
++		}
++		differences = must(poly.Evaluate(differences, sign, halfScale))
++		differences.Scale = params.DefaultScale()
++		differences = must(eval.AddNew(differences, must(eval.ConjugateNew(differences))))
++	}
++	for offset := 1; offset < arity; offset *= 2 {
++		differences = must(multiplyRescale(eval, differences, must(eval.RotateNew(differences, offset))))
++	}
++	anchors := make([]float64, slots)
++	for i := 0; i < slots; i += arity {
++		anchors[i] = 1
++	}
++	weights := must(multiplyRescale(eval, differences, anchors))
++	for offset := 1; offset < arity; offset *= 2 {
++		weights = must(eval.AddNew(weights, must(eval.RotateNew(weights, -offset))))
++	}
++	maximum := must(multiplyRescale(eval, weights, input))
++	for offset := childWidth; offset < parentWidth; offset *= 2 {
++		maximum = must(eval.AddNew(maximum, must(eval.RotateNew(maximum, offset))))
++	}
++
++	decodedPeers, decodedWeights, decodedMaxima := make([]float64, slots), make([]float64, slots), make([]float64, slots)
++	for _, item := range []struct {
++		actual  *rlwe.Ciphertext
++		decoded []float64
++	}{{peers, decodedPeers}, {weights, decodedWeights}, {maximum, decodedMaxima}} {
++		if err := encoder.Decode(verifier.DecryptNew(item.actual), item.decoded); err != nil {
++			t.Fatal(err)
++		}
++	}
++	var peerError, maskError, maximumError float64
++	winners := [2]int{13, 9}
++	for i, peer := range decodedPeers {
++		row, child := i/parentWidth, i/childWidth%arity
++		peerError = math.Max(peerError, math.Abs(peer-candidates[row][i%arity]))
++		want := 0.0
++		if child == winners[row] {
++			want = 1
++		}
++		maskError = math.Max(maskError, math.Abs(decodedWeights[i]-want))
++	}
++	for row, winner := range winners {
++		maximumError = math.Max(maximumError, math.Abs(decodedMaxima[row*parentWidth]-candidates[row][winner]))
++	}
++	passed := peerError < 2e-6 && maskError < 2e-6 && maximumError < 2e-6
++	if path := os.Getenv("RADEON_PACKED_MERGE_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":       "A CPU CKKS merge of two independent groups of sixteen synthetic scores.",
++			"ring_degree": params.N(), "slots": slots, "child_width": childWidth, "arity": arity,
++			"peer_rotations": len(babies) + len(groups) - 2, "refreshes": refreshes,
++			"max_peer_error": peerError, "max_mask_error": maskError, "max_score_error": maximumError, "passed": passed,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	t.Logf("peer error %.9g, mask error %.9g, maximum error %.9g, refreshes %d",
++		peerError, maskError, maximumError, refreshes)
++	if !passed {
++		t.Fatal("encrypted comparison merge missed the precision gate")
++	}
++}

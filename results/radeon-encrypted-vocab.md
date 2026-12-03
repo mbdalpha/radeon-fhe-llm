@@ -99,6 +99,14 @@ The 128-way layout returned the exact one-hot mask on all five synthetic 50,277-
 
 Run `python3 results/screen-radeon-hierarchical-selector.py` with NumPy installed to repeat the screen.
 
+#### Verify a packed merge in CKKS
+
+The CPU test packed two independent groups of sixteen scores into 512 slots. Ten peer transpose rotations placed the comparison inputs. The corrected circuit reproduced the winner masks with a maximum absolute error of 7.67 × 10⁻¹⁰ and the group maxima with an error of 3.63 × 10⁻¹⁰. The test used ring degree 1,024 and three refreshes. [Encrypted merge measurements](radeon-packed-hierarchical-merge.json)
+
+The failing control marked the final comparison polynomial as even-only. The evaluator kept the constant 0.5 and skipped the odd terms, so each product over sixteen peers gave a weight near 2⁻¹⁶. Preserving both parities recovered the expected winner masks. [Pinned polynomial evaluator](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/common/polynomial/polynomial_evaluator.go)
+
+Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [packed merge test patch](radeon-packed-hierarchical-merge-test.patch). Run `go -C ckks test -p 1 -v -count=1 -run '^TestPackedHierarchicalMerge$' .`.
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
