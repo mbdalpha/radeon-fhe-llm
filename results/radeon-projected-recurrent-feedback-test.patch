@@ -1,0 +1,289 @@
+diff --git a/ckks/selector_recurrent_handoff_test.go b/ckks/selector_recurrent_handoff_test.go
+new file mode 100644
+index 0000000..1d39d0a
+--- /dev/null
++++ b/ckks/selector_recurrent_handoff_test.go
+@@ -0,0 +1,49 @@
++package main
++
++import (
++	"fmt"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func runEncryptedFirstBlock(device string, params ckks.Parameters, weights blockWeights, eval *ckks.Evaluator,
++	boot *bootstrapping.Evaluator, prefix []*rlwe.Ciphertext, feedback *rlwe.Ciphertext,
++) (blockRun, error) {
++	if feedback.Level() != 0 || !feedback.Scale.Equal(params.DefaultScale()) || feedback.Slots() != blockWidth {
++		return blockRun{}, fmt.Errorf("feedback must use the level-zero model embedding layout")
++	}
++	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
++	if err != nil {
++		return blockRun{}, err
++	}
++	defer closeGPUs()
++	block, err := prepareBlock(params, weights, gpus, nil, nil)
++	if err != nil {
++		return blockRun{}, err
++	}
++	block.eval, block.timeMix.eval, block.boot = eval, eval, boot
++
++	started := time.Now()
++	// Raise the residual as well as the normalization input so the block
++	// output can retain the level needed by the next vocabulary projection.
++	lifted, err := block.refreshTo(feedback, params.MaxLevel())
++	if err != nil {
++		return blockRun{}, err
++	}
++	feedbackSeconds := time.Since(started).Seconds()
++	feedbackRefreshes, feedbackRefreshTime := block.refreshCount, block.refreshTime.Seconds()
++	inputs := make([]*rlwe.Ciphertext, len(prefix)+1)
++	copy(inputs, prefix)
++	inputs[len(prefix)] = lifted
++	run, err := block.run(inputs, len(inputs), 0)
++	if err != nil {
++		return run, err
++	}
++	run.seconds[len(prefix)] += feedbackSeconds
++	run.refreshes[len(prefix)] += feedbackRefreshes
++	run.refreshSeconds[len(prefix)] += feedbackRefreshTime
++	return run, nil
++}
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+index e84c193..6516b32 100644
+--- a/ckks/selector_wide_refresh_test.go
++++ b/ckks/selector_wide_refresh_test.go
+@@ -18,14 +18,36 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
+ )
+ 
+ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
++	runRadeonVocabularyTournament(t, false)
++}
++
++func TestRadeonProjectedFullVocabulary(t *testing.T) {
++	runRadeonVocabularyTournament(t, true)
++}
++
++func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
++	t.Helper()
+ 	report := os.Getenv("RADEON_SELECTOR_WIDE_MIXED_REPORT")
+ 	if report == "" {
+ 		t.Skip("set RADEON_SELECTOR_WIDE_MIXED_REPORT for the full-slot GPU refresh")
+ 	}
+ 	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	feedbackPath := os.Getenv("RADEON_SELECTOR_RECURRENT_REFERENCE")
++	var recurrentReference blockFixture
++	if projectHidden && feedbackPath != "" {
++		fixture, err := readBlockFixture(feedbackPath)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if fixture.sequences != 1 || fixture.steps < 2 {
++			t.Fatal("feedback needs one recurrent reference sequence with a prefix")
++		}
++		recurrentReference = fixture
++	}
+ 	const device = "RX 5700 XT"
+ 	params, err := blockParametersAtLogN(16)
+ 	if err != nil {
+@@ -85,14 +107,59 @@ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+ 	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), rotations...))
+ 	encrypter := rlwe.NewEncryptor(params, secret)
+ 	client := rlwe.NewDecryptor(params, secret)
+-	plain := ckks.NewPlaintext(params, 0)
+-	plain.LogDimensions.Cols = logSlots
+-	if err := encoder.Encode(lanes, plain); err != nil {
+-		t.Fatal(err)
+-	}
+-	input, err := encrypter.EncryptNew(plain)
+-	if err != nil {
+-		t.Fatal(err)
++	fixtureDigest := fmt.Sprintf("%x", sha256.Sum256(raw))
++	inputKind := "encrypted_score_fixture"
++	var projectionSeconds float64
++	var projectionGroups int
++	var input *rlwe.Ciphertext
++	if projectHidden {
++		fixture := readSelectorHandoffFixture(t)
++		if fixture.digest != fixtureDigest || fixture.token != winner {
++			t.Fatal("projection and tournament use different score fixtures")
++		}
++		p := fixture.projection
++		plain := ckks.NewPlaintext(params, p.level)
++		plain.LogDimensions.Cols = blockLogSlots
++		if err := encoder.Encode(fixture.hidden, plain); err != nil {
++			t.Fatal(err)
++		}
++		hidden, err := encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		projectionKeys := keygen.GenGaloisKeysNew(p.galoisElements(), secret, rlwe.EvaluationKeyParameters{
++			LevelQ: utils.Pointy(p.level),
++		})
++		projectionEval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, projectionKeys...))
++		gpu, err := openGPU(device, params.N(), p.level+1, p.baby, 2*p.slots)
++		if err != nil {
++			t.Fatal(err)
++		}
++		started := time.Now()
++		packed, stats, err := p.pairedLogits(projectionEval, hidden, params.DefaultScale(), gpu, false)
++		projectionSeconds = time.Since(started).Seconds()
++		gpu.close()
++		if err != nil {
++			t.Fatal(err)
++		}
++		projectionGroups = len(stats.GroupSeconds)
++		if packed.Level() != 0 || !packed.Scale.Equal(params.DefaultScale()) ||
++			packed.Slots() != len(lanes) || projectionGroups != p.inputs/p.baby {
++			t.Fatal("projected score vector does not match the selector input shape")
++		}
++		inputKind = "projected_encrypted_hidden_state"
++		input = packed
++		t.Logf("%d GPU projection groups produced the encrypted selector input", projectionGroups)
++	} else {
++		plain := ckks.NewPlaintext(params, 0)
++		plain.LogDimensions.Cols = logSlots
++		if err := encoder.Encode(lanes, plain); err != nil {
++			t.Fatal(err)
++		}
++		input, err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
+ 	}
+ 	const sparseLogSlots = 10
+ 	sparseSettings, err := bootstrapParameters(params, sparseLogSlots)
+@@ -135,6 +202,7 @@ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+ 		moddown   *gpuModDown
+ 		refreshes int
+ 		seconds   float64
++		release   func()
+ 	}
+ 	makeContext := func(literal bootstrapping.Parameters, width int) *context {
+ 		t.Helper()
+@@ -144,12 +212,19 @@ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+ 		}
+ 		gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
+ 			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
+-		t.Cleanup(gadget.close)
+ 		resident, err := openModDown(device, literal.BootstrappingParameters, false)
+ 		if err != nil {
+ 			t.Fatal(err)
+ 		}
+-		t.Cleanup(resident.close)
++		released := false
++		release := func() {
++			if !released {
++				gadget.close()
++				resident.close()
++				released = true
++			}
++		}
++		t.Cleanup(release)
+ 		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
+ 			gadgetGPUEvaluator: gadget, moddown: resident,
+ 		})
+@@ -157,7 +232,7 @@ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+ 		if err := boot.CombineSparseSwitchKey(); err != nil {
+ 			t.Fatal(err)
+ 		}
+-		return &context{logSlots: width, boot: boot, gadget: gadget, moddown: resident}
++		return &context{logSlots: width, boot: boot, gadget: gadget, moddown: resident, release: release}
+ 	}
+ 	full := makeContext(settings, logSlots)
+ 	sparse := makeContext(sparseSettings, sparseLogSlots)
+@@ -366,6 +441,35 @@ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+ 		}
+ 	}
+ 
++	selectionKeySwitches := full.gadget.calls + sparse.gadget.calls
++	selectionModDowns := full.moddown.calls + sparse.moddown.calls
++	var recurrentRun blockRun
++	var recurrentErr error
++	var recurrentReport map[string]any
++	if recurrentReference.steps > 0 {
++		full.release()
++		if outputErr != nil {
++			recurrentErr = fmt.Errorf("feedback embedding unavailable: %w", outputErr)
++		} else if !slices.Equal(recurrentReference.samples[recurrentReference.steps-1].input, head.embed(winner)) {
++			recurrentErr = fmt.Errorf("recurrent reference ends with a different token embedding")
++		} else {
++			prefix := make([]*rlwe.Ciphertext, recurrentReference.steps-1)
++			for i := range prefix {
++				prefix[i], err = encryptBlockInput(params, encoder, encrypter, recurrentReference.samples[i].input)
++				if err != nil {
++					t.Fatal(err)
++				}
++			}
++			blockRotations := keygen.GenGaloisKeysNew(blockGaloisElements(params), secret)
++			blockEval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), blockRotations...))
++			recurrentRun, recurrentErr = runEncryptedFirstBlock(device, params, recurrentReference.blockWeights, blockEval,
++				sparse.boot, prefix, outputsWithHead.embedding)
++			if sparse.moddown.failure != nil || sparse.moddown.fallbacks != 0 {
++				recurrentErr = fmt.Errorf("recurrent block fell back during Radeon modulus-down")
++			}
++		}
++	}
++
+ 	oracle := make([]float64, len(lanes))
+ 	for i, score := range lanes {
+ 		oracle[i] = real(score)
+@@ -485,24 +589,45 @@ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+ 		t.Logf("compact reply token %d, feedback error %.9g, output check %v",
+ 			wireToken, feedbackGap.MaxAbsolute, outputsPassed)
+ 	}
+-	passed := found == winner && maskError < 2e-4 && worstScoreError < 2e-5 && outputLevel >= 1 && outputsPassed
++	recurrentPassed := true
++	if recurrentReference.steps > 0 {
++		if recurrentErr == nil {
++			recurrentReport, recurrentErr = recurrentRun.verify(recurrentReference, encoder, client)
++		}
++		if recurrentErr != nil {
++			recurrentReport = map[string]any{"error": recurrentErr.Error()}
++		} else {
++			last := recurrentRun.results[len(recurrentRun.results)-1].output
++			recurrentReport["checked_values"] = len(recurrentRun.results) * blockWidth * 5
++			recurrentReport["feedback_output_level"] = last.Level()
++			recurrentPassed = last.Level() >= vocabularyProjectionLevel
++		}
++		recurrentPassed = recurrentPassed && recurrentErr == nil
++		recurrentReport["passed"] = recurrentPassed
++		recurrentReport["gpu_mod_down"] = sparse.moddown.calls + full.moddown.calls - selectionModDowns
++		recurrentReport["gpu_key_switches"] = sparse.gadget.calls + full.gadget.calls - selectionKeySwitches
++		t.Logf("encrypted first-block feedback check %v, error %v", recurrentPassed, recurrentErr)
++	}
++	passed := found == winner && maskError < 2e-4 && worstScoreError < 2e-5 && outputLevel >= 1 && outputsPassed && recurrentPassed
+ 	t.Logf("full tournament selected %d of %d, score error %.9g, mask error %.9g, output level %d",
+ 		found, winner, worstScoreError, maskError, outputLevel)
+ 	if err := writeJSONReport(report, map[string]any{
+ 		"scope":          "Full-width GPU-assisted CKKS tournament through all groups of one trained public score vector. One shared key mapping serves full-width and sparse refresh contexts.",
+-		"fixture_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)),
++		"fixture_sha256": fixtureDigest, "input_kind": inputKind,
++		"projection_seconds": projectionSeconds, "projection_gpu_groups": projectionGroups,
+ 		"expected_token": winner, "selected_token": found, "nearest_score_gap": margin,
+ 		"ring_degree": params.N(), "active_slots": shapes, "valid_tokens": headVocabulary,
+ 		"max_score_error": worstScoreError, "score_errors_by_stage": scoreErrors,
+ 		"mask_l1_error": maskError, "maximum_padding_weight": liftedMask.MaxPaddingWeight, "mask_level": outputLevel,
+ 		"refreshes": refreshes, "fold_refreshes_by_stage": refreshesByStage,
+-		"gpu_key_switches": full.gadget.calls + sparse.gadget.calls, "gpu_mod_down": full.moddown.calls + sparse.moddown.calls,
++		"gpu_key_switches": selectionKeySwitches, "gpu_mod_down": selectionModDowns,
+ 		"context_key_bytes": len(mapping), "elapsed_seconds": elapsed.Seconds(), "passed": passed,
+ 		"full_context_refreshes": full.refreshes, "sparse_context_refreshes": sparse.refreshes,
+ 		"full_context_refresh_seconds": full.seconds, "sparse_context_refresh_seconds": sparse.seconds,
+ 		"baseline_mask": baselineMask, "lifted_mask": liftedMask,
+ 		"baseline_mask_seconds": baselineMaskSeconds, "lifted_mask_seconds": liftedMaskSeconds,
+-		"encrypted_outputs": encryptedOutputs,
++		"encrypted_outputs":    encryptedOutputs,
++		"first_block_feedback": recurrentReport,
+ 	}); err != nil {
+ 		t.Fatal(err)
+ 	}

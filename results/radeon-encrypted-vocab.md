@@ -341,6 +341,25 @@ The eight-candidate CPU projection and selection took 58.35 seconds. The Radeon 
 
 Apply the three patches from the [trained activation test](#carry-an-encrypted-trained-activation-through-radeon-feedback) followed by the [recurrent test patch](radeon-recurrent-feedback-test.patch). Set `RADEON_FEEDBACK_BLOCK_REFERENCE` to the exported two-position fixture and keep the same head and final-block fixture. Run `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonFeedbackIntoRecurrentBlock$' .` with Radeon OpenCL enabled.
 
+#### Connect the encrypted vocabulary to the recurrent block
+
+The RX 5700 XT projected a freshly encrypted trained final-block activation into 50,277 scores and selected token 247. The evaluator produced a 131,390-byte reply and used the selected token's encrypted embedding after a three-token prefix in block 0. The output retained one level for the next vocabulary projection. The client verified all 20,480 recorded values across the four positions. The largest absolute errors over those positions were 2.59 × 10⁻⁶ at the block output and 3.78 × 10⁻⁶ in the recurrent scan. [Combined device measurements](radeon-projected-recurrent-feedback.json)
+
+The 33-refresh selection took 770.57 seconds, including both mask products. The forward vocabulary projection and embedding took 14.31 and 74.74 seconds separately. The test starts from a supplied final-block activation. It evaluates the three-token prefix and feedback in block 0, with client and evaluator roles in one process.
+
+Prepare the [mixed-context evaluator](#produce-feedback-and-a-compact-reply-from-all-encrypted-scores). Apply the [paired score patch](radeon-paired-score-handoff.patch) and the [projected recurrent test patch](radeon-projected-recurrent-feedback-test.patch). Export the [four-position recurrent reference](#prepare-the-recurrent-reference) and the same trained score fixture used for the mixed-context test. Set the trained head and final-block fixture paths before running the integrated check.
+
+```bash
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
+	RADEON_VOCABULARY_HEAD="$reference/client-head.bin" \
+	RADEON_VOCABULARY_FIXTURE="$reference/pbd430a-block-23.bin" \
+	RADEON_SELECTOR_GAIN_FIXTURE="$run/tightest-score-fixture.bin" \
+	RADEON_SELECTOR_RECURRENT_REFERENCE="$run/feedback-first-block.bin" \
+	RADEON_SELECTOR_WIDE_MIXED_REPORT="$PWD/radeon-projected-recurrent-feedback.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -v -count=1 -timeout 44m \
+	-modfile "$build/trained.mod" -run '^TestRadeonProjectedFullVocabulary$' .
+```
+
 ### Send a compact encrypted token reply
 
 The evaluator reduces the two selection masks to two fractional base-256 digits in one complex slot. It switches the reply from ring degree 65,536 to 4,096 using a client-provided evaluation key. The client decrypts the reply under its separate reply key and rounds the digits back to a token ID. [Lattigo ring switching](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rlwe/evaluator_evaluationkey.go)

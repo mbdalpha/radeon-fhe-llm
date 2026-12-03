@@ -1,0 +1,158 @@
+{
+  "active_slots": [
+    32768,
+    16384,
+    8192,
+    4096,
+    2048,
+    1024,
+    512,
+    256,
+    128,
+    64,
+    32,
+    16,
+    8,
+    4,
+    2,
+    1
+  ],
+  "baseline_mask": {
+    "token": 247,
+    "level": 1,
+    "log_scale": 35.00025321596505,
+    "mask_l1_error": 0.0009852517770438639,
+    "comparison_factor_l1_error": 6.13460010497745e-7,
+    "ciphertext_product_l1_error": 0.000984937667563886,
+    "maximum_padding_weight": 1.4289746749705927e-7
+  },
+  "baseline_mask_seconds": 1.9761580840000001,
+  "context_key_bytes": 9073328128,
+  "elapsed_seconds": 770.571681125,
+  "encrypted_outputs": {
+    "feedback_channels": 1024,
+    "feedback_seconds": 74.743065033,
+    "max_feedback_error": 0.0000011451032709414166,
+    "passed": true,
+    "relative_feedback_rms": 0.000020540678201433144,
+    "reply_bytes": 131390,
+    "reply_seconds": 0.458720099,
+    "token": 247
+  },
+  "expected_token": 247,
+  "first_block_feedback": {
+    "checked_values": 20480,
+    "ckks_output_level": 1,
+    "errors": {
+      "channel_norm": {
+        "max_absolute": 0.00010119552374970864,
+        "relative_rms": 0.00014738723712532831
+      },
+      "output": {
+        "max_absolute": 0.000002588028448644031,
+        "relative_rms": 0.0001749154335093419
+      },
+      "scan": {
+        "max_absolute": 0.0000037845345073820973,
+        "relative_rms": 0.00005384127628437137
+      },
+      "time_norm": {
+        "max_absolute": 0.00006168538059683759,
+        "relative_rms": 0.00006543604979771988
+      },
+      "time_residual": {
+        "max_absolute": 0.000003499531887577942,
+        "relative_rms": 0.00010788253559384805
+      }
+    },
+    "feedback_output_level": 1,
+    "fixture_sha256": "9ef41c18d7f5559c300d2d35774dc6e8549ad12e153af8c4b211a6e22740389c",
+    "gpu_key_switches": 308,
+    "gpu_mod_down": 476,
+    "passed": true,
+    "refresh_count_per_step": [
+      3,
+      3,
+      3,
+      5
+    ],
+    "refresh_seconds_per_step": [
+      48.477575515,
+      48.46569127,
+      48.355372649,
+      81.001144098
+    ],
+    "step_seconds": [
+      94.732634212,
+      94.528003907,
+      95.196248395,
+      127.612556549
+    ]
+  },
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "fold_refreshes_by_stage": [
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2,
+    2
+  ],
+  "full_context_refresh_seconds": 313.584166415,
+  "full_context_refreshes": 13,
+  "gpu_key_switches": 986,
+  "gpu_mod_down": 1382,
+  "input_kind": "projected_encrypted_hidden_state",
+  "lifted_mask": {
+    "token": 247,
+    "level": 1,
+    "log_scale": 51.00025321596505,
+    "mask_l1_error": 0.000001237701355036115,
+    "comparison_factor_l1_error": 6.13460010497745e-7,
+    "ciphertext_product_l1_error": 8.172563667688218e-7,
+    "maximum_padding_weight": 1.2635748697859755e-9
+  },
+  "lifted_mask_seconds": 2.116373878,
+  "mask_l1_error": 0.000001237701355036115,
+  "mask_level": 1,
+  "max_score_error": 0.000005424344630415318,
+  "maximum_padding_weight": 1.2635748697859755e-9,
+  "nearest_score_gap": 0.000022971780615756165,
+  "passed": true,
+  "projection_gpu_groups": 32,
+  "projection_seconds": 14.313843408,
+  "refreshes": 33,
+  "ring_degree": 65536,
+  "scope": "Full-width GPU-assisted CKKS tournament through all groups of one trained public score vector. One shared key mapping serves full-width and sparse refresh contexts.",
+  "score_errors_by_stage": [
+    0.00000518815684569132,
+    0.000005424344630415318,
+    0.000005205175464642912,
+    0.000004995289670690147,
+    0.000005058632145108887,
+    0.000005024683807475553,
+    0.000005076568197857271,
+    0.000003921863274244561,
+    0.000003070117329606733,
+    0.0000030280461950984994,
+    0.000002910225722828298,
+    0.0000029015238306923964,
+    0.000002763485209031401,
+    0.0000012239136185812453,
+    0.0000014009640017451086,
+    0.0000014014270270090723
+  ],
+  "selected_token": 247,
+  "sparse_context_refresh_seconds": 316.11210145499996,
+  "sparse_context_refreshes": 20,
+  "valid_tokens": 50277
+}
