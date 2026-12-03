@@ -1,0 +1,10 @@
+{
+  "scope": "Exact plaintext rotation layout for two packed vocabulary moments.",
+  "vocabulary": 50277,
+  "slots": 32768,
+  "sparse_slots": 1024,
+  "rotations_for_paired_moments": 15,
+  "replicated_score_sum": -146718,
+  "replicated_squared_score_sum": 4619434318,
+  "nonperiodic_score_control_rejected": true
+}

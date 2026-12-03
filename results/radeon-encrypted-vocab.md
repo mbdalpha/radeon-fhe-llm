@@ -43,6 +43,12 @@ The universal bound for standardized scores kept the input to the power small. A
 
 Run `python3 results/screen-radeon-cutmax-range.py` to repeat the range screen.
 
+### Pack the selector moments
+
+The score sum and squared-score sum can share a complex rotation chain when their ciphertexts have matching scales and levels. After the reduction, the sum is in the real component and the squared sum is in the imaginary component. Both are repeated in every slot. The selector can derive the mean and variance from this pair.
+
+The [layout check](check-radeon-selector-moments.py) uses 50,277 synthetic integer scores and zero padding. Fifteen cyclic rotations reproduce both exact sums in every slot. The result repeats with a period that fits the existing 1,024-slot refresh layout. The unreduced scores fail that periodicity check. Refreshing encrypted moments still requires a ciphertext test. [Layout results](radeon-selector-moment-layout.json)
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
