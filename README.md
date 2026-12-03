@@ -24,6 +24,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Measure paired Radeon refresh in the original slot layout and identify a failure in the downstream wider layout. [Paired refresh measurements and trained-block trace](results/radeon-paired-prefill-refresh.md)
 - [x] Correct the out-of-range normalization in the isolated block-6 Radeon test. The wider range matches all four full-model plaintext replies and all 4,096 checked hidden values in the single-block encrypted test. [Normalization results](results/radeon-wider-normalization.json)
 - [x] Match all four plaintext replies on one public prompt through the first full-model state renewal with the wider normalization ranges. [Full Radeon run](results/radeon-5700xt.md#verify-full-model-state-renewal-with-wider-normalization)
+- [x] Feed an encrypted selection from eight public candidates into a trained Radeon recurrent block and verify both positions. [Encrypted feedback test](results/radeon-encrypted-vocab.md#feed-the-encrypted-embedding-into-the-trained-recurrent-block)
 - [x] Reproduce the pinned modulus checks from the evaluator's parameter report. [Parameter check](results/radeon-5700xt.md#reproduce-the-modulus-check)
 - [ ] Complete the security estimates and independently review the private-prompt protocol.
 

@@ -1,0 +1,312 @@
+diff --git a/ckks/selector_league_test.go b/ckks/selector_league_test.go
+--- a/ckks/selector_league_test.go
++++ b/ckks/selector_league_test.go
+@@ -19,7 +19,7 @@
+ 
+ // A row holds the result of comparing each candidate with a differently
+ // rotated score vector. The product down each column is the winner mask.
+-func encryptedLeague(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, scores *rlwe.Ciphertext, maskLevel int) (*rlwe.Ciphertext, int, error) {
++func encryptedLeague(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, scores *rlwe.Ciphertext, composition []bignum.Polynomial, maskLevel int) (*rlwe.Ciphertext, int, error) {
+ 	var peers *rlwe.Ciphertext
+ 	for offset := 0; offset < leagueWidth; offset++ {
+ 		row := make([]float64, scores.Slots())
+@@ -56,6 +56,54 @@
+ 		return nil, 0, err
+ 	}
+ 
++	params := eval.GetParameters()
++	poly := polynomial.NewEvaluator(*params, eval)
++	halfScale := params.DefaultScale().Div(rlwe.NewScale(2))
++	refreshes := 0
++	for step, sign := range composition {
++		levelNeeded := sign.Depth()
++		if step == len(composition)-1 {
++			levelNeeded += 3 + maskLevel
++		}
++		if differences.Level() < levelNeeded {
++			differences, err = refreshCiphertext(eval, boot, differences)
++			if err != nil {
++				return nil, refreshes, err
++			}
++			refreshes++
++		}
++		differences, err = poly.Evaluate(differences, sign, halfScale)
++		if err != nil {
++			return nil, refreshes, err
++		}
++		differences.Scale = params.DefaultScale()
++		conjugate, err := eval.ConjugateNew(differences)
++		if err != nil {
++			return nil, refreshes, err
++		}
++		if err := eval.Add(differences, conjugate, differences); err != nil {
++			return nil, refreshes, err
++		}
++	}
++	// The ciphertext represents step(x) after the change from sign(x).
++	differences.Scale = differences.Scale.Mul(rlwe.NewScale(2))
++	if err := eval.Add(differences, 0.5, differences); err != nil {
++		return nil, refreshes, err
++	}
++	for offset := leagueWidth; offset < scores.Slots(); offset *= 2 {
++		rotated, err := eval.RotateNew(differences, offset)
++		if err != nil {
++			return nil, refreshes, err
++		}
++		differences, err = multiplyRescale(eval, differences, rotated)
++		if err != nil {
++			return nil, refreshes, err
++		}
++	}
++	return differences, refreshes, nil
++}
++
++func pairedSignCompositions() map[string][]bignum.Polynomial {
+ 	// Odd degree-15 map with derivative proportional to (1-x²)^7.
+ 	// It preserves the sign, is monotone on [-1,1], and fixes ±1.
+ 	const unit = 1 << 25
+@@ -65,51 +113,22 @@
+ 		0, 325325.0 / unit, 0, -61425.0 / unit,
+ 		0, 7425.0 / unit, 0, -429.0 / unit,
+ 	}, [2]float64{-1, 1})
+-	params := eval.GetParameters()
+-	poly := polynomial.NewEvaluator(*params, eval)
+-	halfScale := params.DefaultScale().Div(rlwe.NewScale(2))
+-	refreshes := 0
+-	for step := range 8 {
+-		levelNeeded := 4
+-		if step == 7 {
+-			levelNeeded += 3 + maskLevel
+-		}
+-		if differences.Level() < levelNeeded {
+-			differences, err = refreshCiphertext(eval, boot, differences)
+-			if err != nil {
+-				return nil, refreshes, err
+-			}
+-			refreshes++
+-		}
+-		differences, err = poly.Evaluate(differences, sign, halfScale)
+-		if err != nil {
+-			return nil, refreshes, err
+-		}
+-		differences.Scale = params.DefaultScale()
+-		conjugate, err := eval.ConjugateNew(differences)
+-		if err != nil {
+-			return nil, refreshes, err
+-		}
+-		if err := eval.Add(differences, conjugate, differences); err != nil {
+-			return nil, refreshes, err
+-		}
+-	}
+-	// The ciphertext represents step(x) after the change from sign(x).
+-	differences.Scale = differences.Scale.Mul(rlwe.NewScale(2))
+-	if err := eval.Add(differences, 0.5, differences); err != nil {
+-		return nil, refreshes, err
+-	}
+-	for offset := leagueWidth; offset < scores.Slots(); offset *= 2 {
+-		rotated, err := eval.RotateNew(differences, offset)
+-		if err != nil {
+-			return nil, refreshes, err
+-		}
+-		differences, err = multiplyRescale(eval, differences, rotated)
+-		if err != nil {
+-			return nil, refreshes, err
+-		}
+-	}
+-	return differences, refreshes, nil
++
++	const boostDegree = 63
++	coefficients := make([]float64, boostDegree+1)
++	for k := 1; k <= boostDegree; k += 2 {
++		signedIndex := float64(k)
++		if k%4 == 3 {
++			signedIndex = -signedIndex
++		}
++		coefficients[k] = (4 / math.Pi) * (1 - float64(k)/(boostDegree+1)) / signedIndex
++	}
++	boost := bignum.NewPolynomial(bignum.Chebyshev, coefficients, [2]float64{-1, 1})
++	return map[string][]bignum.Polynomial{
++		"baseline": {sign, sign, sign, sign, sign, sign, sign, sign},
++		"medium":   {boost, boost, sign, sign},
++		"tight":    {boost, boost, boost, boost, sign, sign},
++	}
+ }
+ 
+ func TestEncryptedLeagueFeedback(t *testing.T) {
+@@ -157,6 +176,8 @@
+ 	}
+ 	type measurement struct {
+ 		Name              string  `json:"name"`
++		Composition       string  `json:"composition"`
++		SignDepth         int     `json:"sign_depth"`
+ 		Margin            float64 `json:"margin"`
+ 		ReferenceWinner   int     `json:"reference_winner"`
+ 		DecodedWinner     int     `json:"decoded_winner"`
+@@ -167,72 +188,84 @@
+ 		Passed            bool    `json:"passed"`
+ 	}
+ 	var cases []measurement
++	compositions := pairedSignCompositions()
+ 	for _, row := range rows {
+-		t.Run(row.Name, func(t *testing.T) {
+-			want := slices.Index(row.Scores[:], slices.Max(row.Scores[:]))
+-			ordered := row.Scores
+-			slices.Sort(ordered[:])
+-			margin := ordered[leagueWidth-1] - ordered[leagueWidth-2]
+-			tiled := make([]float64, 1<<leagueLogSlots)
+-			for i := range tiled {
+-				tiled[i] = row.Scores[i%leagueWidth]
+-			}
+-			input, err := encryptBlockInput(params, encoder, client, tiled)
+-			if err != nil {
+-				t.Fatal(err)
+-			}
+-			mask, refreshes, err := encryptedLeague(eval, boot, input, 1)
+-			if err != nil {
+-				t.Fatal(err)
+-			}
+-			weighted, err := multiplyRescale(eval, mask, embeddings)
+-			if err != nil {
+-				t.Fatal(err)
+-			}
+-			for shift := 1; shift < leagueWidth; shift *= 2 {
+-				rotated, err := eval.RotateNew(weighted, shift)
++		arms := []string{"baseline", "medium", "tight"}
++		if row.Name == "medium" || row.Name == "below-margin" {
++			slices.Reverse(arms)
++		}
++		for _, arm := range arms {
++			t.Run(row.Name+"/"+arm, func(t *testing.T) {
++				composition := compositions[arm]
++				depth := 0
++				for _, sign := range composition {
++					depth += sign.Depth()
++				}
++				want := slices.Index(row.Scores[:], slices.Max(row.Scores[:]))
++				ordered := row.Scores
++				slices.Sort(ordered[:])
++				margin := ordered[leagueWidth-1] - ordered[leagueWidth-2]
++				tiled := make([]float64, 1<<leagueLogSlots)
++				for i := range tiled {
++					tiled[i] = row.Scores[i%leagueWidth]
++				}
++				input, err := encryptBlockInput(params, encoder, client, tiled)
+ 				if err != nil {
+ 					t.Fatal(err)
+ 				}
+-				if err := eval.Add(weighted, rotated, weighted); err != nil {
+-					t.Fatal(err)
+-				}
+-			}
+-
+-			maskValues, embeddingValues := make([]float64, len(tiled)), make([]float64, len(tiled))
+-			if err := encoder.Decode(decryptor.DecryptNew(mask), maskValues); err != nil {
+-				t.Fatal(err)
+-			}
+-			if err := encoder.Decode(decryptor.DecryptNew(weighted), embeddingValues); err != nil {
+-				t.Fatal(err)
+-			}
+-			got := slices.Index(maskValues[:leagueWidth], slices.Max(maskValues[:leagueWidth]))
+-			var maskError, embeddingError float64
+-			for i := 0; i < len(tiled); i += leagueWidth {
+-				var rowError float64
+-				for j, weight := range maskValues[i : i+leagueWidth] {
+-					if j == want {
+-						weight -= 1
+-					}
+-					rowError += math.Abs(weight)
+-				}
+-				maskError = math.Max(maskError, rowError)
+-				embeddingError = math.Max(embeddingError, math.Abs(embeddingValues[i]-embeddings[i+want]))
+-			}
+-			passed := got == want && maskError < 1e-6 && embeddingError < 2e-6
+-			cases = append(cases, measurement{
+-				row.Name, margin, want, got, refreshes, math.Log2(mask.Scale.Float64()), maskError, embeddingError, passed,
++				mask, refreshes, err := encryptedLeague(eval, boot, input, composition, 1)
++				if err != nil {
++					t.Fatal(err)
++				}
++				weighted, err := multiplyRescale(eval, mask, embeddings)
++				if err != nil {
++					t.Fatal(err)
++				}
++				for shift := 1; shift < leagueWidth; shift *= 2 {
++					rotated, err := eval.RotateNew(weighted, shift)
++					if err != nil {
++						t.Fatal(err)
++					}
++					if err := eval.Add(weighted, rotated, weighted); err != nil {
++						t.Fatal(err)
++					}
++				}
++
++				maskValues, embeddingValues := make([]float64, len(tiled)), make([]float64, len(tiled))
++				if err := encoder.Decode(decryptor.DecryptNew(mask), maskValues); err != nil {
++					t.Fatal(err)
++				}
++				if err := encoder.Decode(decryptor.DecryptNew(weighted), embeddingValues); err != nil {
++					t.Fatal(err)
++				}
++				got := slices.Index(maskValues[:leagueWidth], slices.Max(maskValues[:leagueWidth]))
++				var maskError, embeddingError float64
++				for i := 0; i < len(tiled); i += leagueWidth {
++					var rowError float64
++					for j, weight := range maskValues[i : i+leagueWidth] {
++						if j == want {
++							weight -= 1
++						}
++						rowError += math.Abs(weight)
++					}
++					maskError = math.Max(maskError, rowError)
++					embeddingError = math.Max(embeddingError, math.Abs(embeddingValues[i]-embeddings[i+want]))
++				}
++				passed := got == want && maskError < 1e-6 && embeddingError < 2e-6
++				cases = append(cases, measurement{
++					row.Name, arm, depth, margin, want, got, refreshes, math.Log2(mask.Scale.Float64()), maskError, embeddingError, passed,
++				})
++				t.Logf("%s winner %d/%d mask L1 %.9g embedding max %.9g refreshes %d",
++					row.Name, got, want, maskError, embeddingError, refreshes)
++				if row.Name == "below-margin" && arm != "tight" {
++					if maskError < 0.1 {
++						t.Fatal("negative control unexpectedly produced a concentrated mask")
++					}
++				} else if !passed {
++					t.Fatal("encrypted weights or embeddings missed the precision gate")
++				}
+ 			})
+-			t.Logf("%s winner %d/%d mask L1 %.9g embedding max %.9g refreshes %d",
+-				row.Name, got, want, maskError, embeddingError, refreshes)
+-			if row.Name == "below-margin" {
+-				if maskError < 0.1 {
+-					t.Fatal("negative control unexpectedly produced a concentrated mask")
+-				}
+-			} else if !passed {
+-				t.Fatal("encrypted weights or embeddings missed the precision gate")
+-			}
+-		})
++		}
+ 	}
+ 	if path := os.Getenv("RADEON_LEAGUE_REPORT"); path != "" {
+ 		if err := writeJSONReport(path, map[string]any{
+diff --git a/ckks/selector_radeon_feedback_test.go b/ckks/selector_radeon_feedback_test.go
+--- a/ckks/selector_radeon_feedback_test.go
++++ b/ckks/selector_radeon_feedback_test.go
+@@ -116,7 +116,8 @@
+ 		}
+ 	}
+ 	scores.LogDimensions.Cols = leagueLogSlots
+-	selection, refreshes, err := encryptedLeague(eval, boot, scores, p.level+1)
++	composition := pairedSignCompositions()["medium"]
++	selection, refreshes, err := encryptedLeague(eval, boot, scores, composition, p.level+1)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -208,7 +209,7 @@
+ 			"max_candidate_projection_error": maxScoreError, "selection_mask_l1": maskL1,
+ 			"selection_mask_scale_log2": math.Log2(masks[0].Scale.Float64()),
+ 			"max_embedding_error":       gap.MaxAbsolute, "relative_rms_embedding_error": gap.RelativeRMS,
+-			"feedback_channels_checked": blockWidth, "selection_refreshes": refreshes,
++			"feedback_channels_checked": blockWidth, "selection_refreshes": refreshes, "sign_composition": "medium",
+ 			"opencl_groups": len(stats.GroupSeconds), "exact_opencl_residues": stats.Coefficients,
+ 			"cpu_projection_and_selection_seconds": selectorSeconds, "radeon_feedback_diagnostic_seconds": feedbackSeconds,
+ 			"bootstrap_key_bytes": keyBytes, "passed": passed,

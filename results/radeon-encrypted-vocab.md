@@ -131,6 +131,12 @@ In the single diagnostic, projection and selection on the CPU took 62.15 seconds
 
 Starting from the base checkout, apply the [vocabulary patch](radeon-vocabulary-device.patch), the [feedback patch](radeon-embedding-feedback-device.patch), and the [trained-activation test patch](radeon-candidate-feedback-test.patch). The last patch already includes its comparison routine. Set `RADEON_VOCABULARY_HEAD` and `RADEON_VOCABULARY_FIXTURE` to the same public checkpoint head and final-block fixture. Set `RADEON_CANDIDATE_REPORT` for JSON output and run `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonFeedbackFromEncryptedScores$' .` with Radeon OpenCL enabled.
 
+#### Reduce refreshes for a wider score margin
+
+The medium sign composition used two CPU refreshes and returned the same token 806 from the same eight candidates. The normalized top-two margin was 0.00213. CPU projection and selection took 30.42 seconds with the medium composition and 62.15 seconds with the original four-refresh composition. The medium run's maximum embedding error was 7.21 × 10⁻⁸ across the 1,024 channels. Each arm ran once with fresh keys. The CPU timing excludes key setup, GPU feedback, and decryption. Keep the tighter profile for margins near 10⁻⁵, where the medium profile spread the encrypted weight across candidates in the matched CPU test above. [Medium composition measurements](radeon-candidate-feedback-medium.json)
+
+Apply the [medium composition test patch](radeon-candidate-feedback-medium-test.patch) after the three patches above and rerun `TestRadeonFeedbackFromEncryptedScores` with the same fixtures.
+
 ### Prepare the recurrent reference
 
 The plaintext reference runs trained block 0 on prefix token 510 and then on feedback token 806. The first position matches all 6,144 archived values. Clearing the state before token 806 changes the scan by up to 0.06834 and the output by up to 0.01323. Both changes exceed the tolerances of the encrypted block check. [Reference digest and normalization ranges](radeon-feedback-block-reference.json)
