@@ -1,0 +1,297 @@
+diff --git a/ckks/selector_trained_reply_test.go b/ckks/selector_trained_reply_test.go
+new file mode 100644
+index 0000000..b00f135
+--- /dev/null
++++ b/ckks/selector_trained_reply_test.go
+@@ -0,0 +1,291 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"io"
++	"math"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func projectSelectionAtDefaultScale(eval *ckks.Evaluator, encoder *ckks.Encoder,
++	selection *rlwe.Ciphertext, weights []complex128) (*rlwe.Ciphertext, error) {
++	params := eval.GetParameters()
++	plain := ckks.NewPlaintext(*params, selection.Level())
++	plain.LogDimensions = selection.LogDimensions
++	modulus := rlwe.NewScale(params.Q()[plain.Level()])
++	plain.Scale = params.DefaultScale().Mul(modulus).Div(selection.Scale)
++	if err := encoder.Encode(weights, plain); err != nil {
++		return nil, err
++	}
++	return multiplyRescale(eval, selection, plain)
++}
++
++func switchTrainedReply(eval *ckks.Evaluator, reply *rlwe.Ciphertext,
++	replyParams ckks.Parameters, key *rlwe.EvaluationKey,
++) (*rlwe.Ciphertext, error) {
++	for offset := 1; offset < reply.Slots(); offset *= 2 {
++		rotated, err := eval.RotateNew(reply, offset)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Add(reply, rotated, reply); err != nil {
++			return nil, err
++		}
++	}
++	reply.LogDimensions.Cols = 0
++	compact := ckks.NewCiphertext(replyParams, 1, 0)
++	return compact, eval.ApplyEvaluationKey(reply, key, compact)
++}
++
++func TestTrainedSelectorReply(t *testing.T) {
++	probePath, headPath := os.Getenv("RADEON_TRAINED_REPLY_PROBE"), os.Getenv("RADEON_TRAINED_REPLY_HEAD")
++	if probePath == "" || headPath == "" {
++		t.Skip("set RADEON_TRAINED_REPLY_PROBE and RADEON_TRAINED_REPLY_HEAD")
++	}
++	raw, err := os.ReadFile(probePath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != 8+replyVocabulary*8 || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:8]) != replyVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	scores := make([]float64, replyVocabulary)
++	ids := make([]int, replyVocabulary)
++	for i := range scores {
++		offset := 8 + 8*i
++		scores[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:]))
++		if math.IsNaN(scores[i]) || math.IsInf(scores[i], 0) {
++			t.Fatal("nonfinite reference logit")
++		}
++		ids[i] = i
++	}
++	slices.SortFunc(ids, func(left, right int) int {
++		if scores[left] < scores[right] {
++			return 1
++		}
++		if scores[left] > scores[right] {
++			return -1
++		}
++		return left - right
++	})
++	winner := ids[0]
++	const referenceWinner = 247
++	if winner != referenceWinner {
++		t.Fatalf("the archived trained fixture selects %d, got %d", referenceWinner, winner)
++	}
++	margin := scores[winner] - scores[ids[1]]
++	ids = ids[:leagueWidth]
++	slices.Sort(ids)
++	winnerColumn := slices.Index(ids, winner)
++
++	// Read only the eight selected public embedding rows from the trained head.
++	const width = 1024
++	head, err := os.Open(headPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer head.Close()
++	var header [12]byte
++	if _, err := io.ReadFull(head, header[:]); err != nil {
++		t.Fatal(err)
++	}
++	if string(header[:4]) != "RCH1" || binary.LittleEndian.Uint32(header[4:8]) != width ||
++		binary.LittleEndian.Uint32(header[8:]) != replyVocabulary {
++		t.Fatal("invalid trained head dimensions")
++	}
++	embeddings := make([][]float64, leagueWidth)
++	for column, token := range ids {
++		var row [width * 4]byte
++		if _, err := head.ReadAt(row[:], int64(12+width*4+token*width*4)); err != nil {
++			t.Fatal(err)
++		}
++		embeddings[column] = make([]float64, width)
++		for j := range embeddings[column] {
++			embeddings[column][j] = float64(math.Float32frombits(binary.LittleEndian.Uint32(row[4*j:])))
++		}
++	}
++
++	logQ := []int{50, 50}
++	for len(logQ) < 14 {
++		logQ = append(logQ, 42)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: logQ, LogP: []int{51, 51}, LogDefaultScale: 42, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	replyParams, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, Q: params.Q()[:1], LogDefaultScale: params.LogDefaultScale(), Xs: ring.Ternary{H: 128},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen, replyKeygen := rlwe.NewKeyGenerator(params), rlwe.NewKeyGenerator(replyParams)
++	inputSecret, replySecret := keygen.GenSecretKeyNew(), replyKeygen.GenSecretKeyNew()
++	var elements []uint64
++	elements = append(elements, params.GaloisElementForComplexConjugation())
++	for shift := 1; shift < leagueWidth; shift++ {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	const slots = 1 << leagueLogSlots
++	for shift := leagueWidth; shift < slots; shift *= 2 {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(
++		keygen.GenRelinearizationKeyNew(inputSecret), keygen.GenGaloisKeysNew(elements, inputSecret)...))
++	replySwitch := keygen.GenEvaluationKeyNew(inputSecret, replySecret, rlwe.EvaluationKeyParameters{
++		LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0),
++	})
++	boot, _, err := newBootstrapper(params, leagueLogSlots, inputSecret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	inputValues := make([]float64, slots)
++	for i := range inputValues {
++		inputValues[i] = scores[ids[i%leagueWidth]]
++	}
++	encryptedScores, err := encryptBlockInput(params, encoder, rlwe.NewEncryptor(params, inputSecret), inputValues)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mask, refreshes, err := encryptedLeague(eval, boot, encryptedScores, pairedSignCompositions()["tight"])
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	// The same ciphertext drives both the output token and the embedding.
++	tokenWeights := make([]complex128, slots)
++	for i, token := range ids {
++		tokenWeights[i] = replyDigits(token)
++	}
++	reply, err := projectSelectionAtDefaultScale(eval, encoder, mask, tokenWeights)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if reply.Level() != mask.Level()-1 || !reply.Scale.InDelta(params.DefaultScale(), 30) {
++		t.Fatal("the public token weights should reach the default scale in one rescale")
++	}
++	compact, err := switchTrainedReply(eval, reply, replyParams, replySwitch)
++	if err != nil {
++		t.Fatal(err)
++	}
++	unscaled, err := multiplyRescale(eval, mask, tokenWeights)
++	if err != nil {
++		t.Fatal(err)
++	}
++	unscaledReply, err := switchTrainedReply(eval, unscaled, replyParams, replySwitch)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var wire bytes.Buffer
++	transferred, err := compact.WriteTo(&wire)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	const channelsPerTile = slots / leagueWidth
++	feedback := make([]*rlwe.Ciphertext, width/channelsPerTile)
++	for tile := range feedback {
++		weights := make([]complex128, slots)
++		for i := range weights {
++			channel := tile*channelsPerTile + i/leagueWidth
++			weights[i] = complex(embeddings[i%leagueWidth][channel], 0)
++		}
++		out, err := projectSelectionAtDefaultScale(eval, encoder, mask, weights)
++		if err != nil {
++			t.Fatal(err)
++		}
++		for offset := 1; offset < leagueWidth; offset *= 2 {
++			rotated, err := eval.RotateNew(out, offset)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := eval.Add(out, rotated, out); err != nil {
++				t.Fatal(err)
++			}
++		}
++		feedback[tile] = out
++	}
++
++	// Client-side verification begins after both evaluator outputs are ready.
++	reader := bufio.NewReader(&wire)
++	frame, err := readBoundedCiphertext(reader, replyParams, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		t.Fatal("unexpected data after the encrypted token reply")
++	}
++	digits := make([]complex128, 1)
++	if err := ckks.NewEncoder(replyParams).Decode(rlwe.NewDecryptor(replyParams, replySecret).DecryptNew(frame), digits); err != nil {
++		t.Fatal(err)
++	}
++	token, err := parseReplyDigits(digits[0])
++	if err != nil {
++		t.Fatal(err)
++	}
++	unscaledDigits := make([]complex128, 1)
++	if err := ckks.NewEncoder(replyParams).Decode(rlwe.NewDecryptor(replyParams, replySecret).DecryptNew(unscaledReply), unscaledDigits); err != nil {
++		t.Fatal(err)
++	}
++	unscaledToken, unscaledErr := parseReplyDigits(unscaledDigits[0])
++	if unscaledErr == nil && unscaledToken == winner {
++		t.Fatal("ordinary weight multiplication unexpectedly kept the expected token at this scale")
++	}
++	clientVerifier := rlwe.NewDecryptor(params, inputSecret)
++	var maskError, maximumError float64
++	maskValues := make([]float64, slots)
++	if err := encoder.Decode(clientVerifier.DecryptNew(mask), maskValues); err != nil {
++		t.Fatal(err)
++	}
++	for i, value := range maskValues[:leagueWidth] {
++		if i == winnerColumn {
++			value--
++		}
++		maskError += math.Abs(value)
++	}
++	values := make([]float64, slots)
++	for tile, out := range feedback {
++		if err := encoder.Decode(clientVerifier.DecryptNew(out), values); err != nil {
++			t.Fatal(err)
++		}
++		for j := 0; j < channelsPerTile; j++ {
++			channel := tile*channelsPerTile + j
++			maximumError = math.Max(maximumError, math.Abs(values[j*leagueWidth]-embeddings[winnerColumn][channel]))
++		}
++	}
++	passed := token == winner && maskError < 2e-6 && maximumError < 2e-6 && frame.Level() == 0
++	if path := os.Getenv("RADEON_TRAINED_REPLY_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":        "A CPU CKKS selector on eight public trained scores with encrypted compact reply and trained embedding feedback.",
++			"input_degree": params.N(), "reply_degree": replyParams.N(), "candidate_count": len(ids),
++			"fixture_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "input_margin": margin,
++			"reference_token": winner, "selected_token": token, "selection_refreshes": refreshes,
++			"selected_mask_l1_error": maskError, "feedback_channels_checked": width,
++			"max_embedding_error": maximumError, "compact_reply_bytes": transferred, "passed": passed,
++			"selector_log2_scale":                     math.Log2(mask.Scale.Float64()),
++			"reply_log2_scale":                        math.Log2(frame.Scale.Float64()),
++			"ordinary_weight_multiplication_rejected": unscaledErr != nil,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	t.Logf("token %d reference %d, mask L1 %.9g, embedding max %.9g, %d reply bytes", token, winner, maskError, maximumError, transferred)
++	if !passed {
++		t.Fatal("trained selector did not produce both a correct token and its encrypted embedding")
++	}
++}

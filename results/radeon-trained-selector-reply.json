@@ -1,0 +1,28 @@
+{
+  "candidate_count": 8,
+  "compact_reply_bytes": 4414,
+  "feedback_channels_checked": 1024,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "input_degree": 1024,
+  "input_margin": 2.2971780615756165e-05,
+  "ordinary_weight_multiplication_rejected": true,
+  "passed": true,
+  "reference_token": 247,
+  "reply_degree": 256,
+  "reply_log2_scale": 42,
+  "scope": "A CPU CKKS selector on eight public trained scores with encrypted compact reply and trained embedding feedback.",
+  "selected_token": 247,
+  "selection_refreshes": 2,
+  "selector_log2_scale": 49.9999999623765,
+  "fresh_key_trials": 2,
+  "errors_by_trial": [
+    {
+      "max_embedding_error": 5.636449449536451e-10,
+      "selected_mask_l1_error": 9.96895946637882e-12
+    },
+    {
+      "max_embedding_error": 7.07494876052428e-10,
+      "selected_mask_l1_error": 6.783406454603656e-11
+    }
+  ]
+}

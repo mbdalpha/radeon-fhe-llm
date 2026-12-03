@@ -147,6 +147,19 @@ go -C ckks test -p 1 -v -count=1 -run '^TestCompactEncryptedTokenReply$' \
 	selector_token_reply_test.go block_ciphertext.go
 ```
 
+### Use one encrypted selection for the reply and the embedding
+
+The CPU test encrypted the eight highest logits from the trained fixture with the smallest margin. Its CKKS selector chose token 247. The evaluator used the same encrypted selection to produce the compact token reply and the 1,024-channel trained embedding. Both fresh-key runs returned the expected reply. The worst embedding error was 7.07 × 10⁻¹⁰. The test starts from eight public candidate scores at ring degree 1,024. [Measured results](radeon-trained-selector-reply.json)
+
+The selector mask used scale 2⁵⁰. Ordinary weight multiplication and rescaling kept the reply near that scale and gave an unreadable token at the last modulus. The test encodes the public digit and embedding weights at a scale chosen to return both outputs to 2⁴² in one rescale. The ordinary-scale control was rejected in both runs. [Scale and error measurements](radeon-trained-selector-reply.json)
+
+Generate the probe row with `--probe-out` from the [paired refresh screen](#size-an-integer-gain-for-the-paired-refresh). Apply the [league test patch](radeon-encrypted-selector-league-test.patch), [compact reply test patch](radeon-token-reply-test.patch), and [trained selector test patch](radeon-trained-selector-reply-test.patch) to the base checkout. Use the same public checkpoint head as the probe and the project’s Go build environment.
+
+```bash
+RADEON_TRAINED_REPLY_PROBE="$probe" RADEON_TRAINED_REPLY_HEAD="$head" \
+	go -C ckks test -p 1 -v -count=1 -run '^TestTrainedSelectorReply$' .
+```
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
