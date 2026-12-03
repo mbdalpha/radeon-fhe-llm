@@ -199,6 +199,21 @@ The sparse context finished sooner in all five timed pairs. The median paired re
 
 Use the combined refresh and key mapping setup and apply the [Radeon sparse refresh test patch](radeon-shared-sparse-refresh-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_MATCHED_SPARSE_GPU_REPORT` to a report path. Run `TestRadeonSharedSparseRefresh`.
 
+#### Use a narrower context for the final selector rounds
+
+The recorded tournament has ten refreshes whose inputs use 32 slots or fewer. A 32-slot context can serve those rounds. At ring degree 65,536, the DFT planner reproduced the measured 1,024-slot GPU counts. It yields the following counts for the two layouts. [Operation counts and key mapping](radeon-tail-refresh-plan.json)
+
+| Context slots | GPU giant-step key switches | CPU baby-step key switches | GPU modulus-down conversions |
+|---|---:|---:|---:|
+| 1,024 | 22 | 18 | 34 |
+| 32 | 10 | 8 | 22 |
+
+Adding the third context increases the shared coefficient mapping by 289 MB. In the recorded schedule, sending the last ten of 33 refreshes through it would remove 120 GPU key switches and 120 GPU modulus-down conversions.
+
+A matched CPU test refreshed the same encrypted trained group scores in 128-slot and 32-slot contexts at ring degree 1,024. Each context recovered all 32 scores within 8.6 × 10⁻⁹ of the reference. The full-degree Radeon comparison is pending. [CPU precision measurements](radeon-tail-refresh-cpu.json)
+
+Apply the [shared key plan patch](radeon-sparse-refresh-plan-test.patch), the shared Radeon test patch above, and the [tail context test patch](radeon-tail-refresh-test.patch) to the combined evaluator. Set `RADEON_SELECTOR_GAIN_FIXTURE` and run `TestTailRefreshPlan` and `TestTailRefreshPreservesTrainedScores`. Set `RADEON_TAIL_REFRESH_GPU_REPORT` to run `TestRadeonTailSparseRefresh` on the Radeon.
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.

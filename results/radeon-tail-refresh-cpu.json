@@ -1,0 +1,19 @@
+{
+  "active_slots": 32,
+  "contexts": [
+    {
+      "context_slots": 128,
+      "max_absolute_score_error": 8.558360494034453e-9,
+      "output_level": 2
+    },
+    {
+      "context_slots": 32,
+      "max_absolute_score_error": 8.445523274214911e-9,
+      "output_level": 2
+    }
+  ],
+  "maximum_error_between_contexts": 4.499830824795936e-10,
+  "passed": true,
+  "ring_degree": 1024,
+  "scope": "Two small-ring CPU refresh contexts evaluate the same encrypted periodic vector of trained late-stage group maxima."
+}

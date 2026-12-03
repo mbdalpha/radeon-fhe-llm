@@ -1,0 +1,21 @@
+{
+  "context_plans": [
+    {
+      "context_slots": 1024,
+      "planned_cpu_baby_switches": 18,
+      "planned_gpu_giant_switches": 22,
+      "planned_gpu_modulus_down": 34
+    },
+    {
+      "context_slots": 32,
+      "planned_cpu_baby_switches": 8,
+      "planned_gpu_giant_switches": 10,
+      "planned_gpu_modulus_down": 22
+    }
+  ],
+  "incremental_mapping_bytes": 289406976,
+  "mapping_three_contexts_bytes": 9362735104,
+  "mapping_two_contexts_bytes": 9073328128,
+  "ring_degree": 65536,
+  "scope": "Full-degree DFT operation counts and shared key mapping size. GPU timings require a paired device run."
+}

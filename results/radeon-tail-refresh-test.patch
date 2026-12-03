@@ -1,0 +1,312 @@
+diff --git a/ckks/selector_sparse_gpu_test.go b/ckks/selector_sparse_gpu_test.go
+index 3fe1151..85cfc4b 100644
+--- a/ckks/selector_sparse_gpu_test.go
++++ b/ckks/selector_sparse_gpu_test.go
+@@ -19,19 +19,26 @@ import (
+ )
+ 
+ func TestRadeonSharedSparseRefresh(t *testing.T) {
+-	report := os.Getenv("RADEON_MATCHED_SPARSE_GPU_REPORT")
++	runRadeonMatchedRefresh(t, "RADEON_MATCHED_SPARSE_GPU_REPORT", 15, 10)
++}
++
++func TestRadeonTailSparseRefresh(t *testing.T) {
++	runRadeonMatchedRefresh(t, "RADEON_TAIL_REFRESH_GPU_REPORT", 10, tailRefreshLogSlots)
++}
++
++func runRadeonMatchedRefresh(t *testing.T, reportEnv string, fullLogSlots, sparseLogSlots int) {
++	t.Helper()
++	report := os.Getenv(reportEnv)
+ 	if report == "" {
+-		t.Skip("set RADEON_MATCHED_SPARSE_GPU_REPORT for the matched refresh test")
++		t.Skipf("set %s for the matched refresh test", reportEnv)
+ 	}
+ 	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
+-	const sparseLogSlots = 10
+ 	const device = "RX 5700 XT"
+ 	const gain = 128
+ 	params, err := blockParametersAtLogN(16)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	fullLogSlots := params.LogN() - 1
+ 	full, err := bootstrapParameters(params, fullLogSlots)
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -53,8 +60,23 @@ func TestRadeonSharedSparseRefresh(t *testing.T) {
+ 		}
+ 		plan.rotations[rotation] = level
+ 	}
++	keySettings := full
++	if fullLogSlots < params.LogN()-1 {
++		keySettings, err = bootstrapParameters(params, params.LogN()-1)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !sameBootstrapModuli(full, keySettings) || full.EphemeralSecretWeight != keySettings.EphemeralSecretWeight {
++			t.Fatal("full-width refresh cannot share keys with the matched contexts")
++		}
++		widePlan := bootstrapSeededKeyPlan(keySettings, true)
++		plan.relinearization = max(plan.relinearization, widePlan.relinearization)
++		for rotation, level := range widePlan.rotations {
++			plan.rotations[rotation] = max(plan.rotations[rotation], level)
++		}
++	}
+ 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
+-	keys, err := seededBootstrapKeys(full, secret, plan)
++	keys, err := seededBootstrapKeys(keySettings, secret, plan)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -190,6 +212,11 @@ func TestRadeonSharedSparseRefresh(t *testing.T) {
+ 			t.Logf("round %d with %d context slots: %.2f s, max error %.9g",
+ 				round, 1<<arm.logSlots, elapsed.Seconds(), maxError)
+ 		}
++		if sparseLogSlots == tailRefreshLogSlots {
++			passed = passed && results[0].GPUKeySwitches == 22 && results[0].GPUModDowns == 34 &&
++				results[1].GPUKeySwitches == 10 && results[1].GPUModDowns == 22 &&
++				results[0].MaxError < 2e-6 && results[1].MaxError < 2e-6
++		}
+ 		pairs = append(pairs, measuredPair{results[0], results[1]})
+ 	}
+ 	if err := writeJSONReport(report, map[string]any{
+@@ -201,6 +228,6 @@ func TestRadeonSharedSparseRefresh(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	if !passed {
+-		t.Fatal("a refresh exceeded the score error gate")
++		t.Fatal("a refresh missed the score precision or operation count gate")
+ 	}
+ }
+diff --git a/ckks/selector_tail_refresh_test.go b/ckks/selector_tail_refresh_test.go
+new file mode 100644
+index 0000000..4e6d650
+--- /dev/null
++++ b/ckks/selector_tail_refresh_test.go
+@@ -0,0 +1,226 @@
++package main
++
++import (
++	"encoding/binary"
++	"fmt"
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
++	"github.com/tuneinsight/lattigo/v6/circuits/common/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const tailRefreshLogSlots = 5
++
++func countTransformSwitches(literal dft.MatrixLiteral, params ckks.Parameters) (giant, baby, matrices int) {
++	slots := 1 << literal.LogSlots
++	if literal.LogSlots < params.LogN()-1 && literal.Format == dft.RepackImagAsReal {
++		slots *= 2
++	}
++	for _, matrix := range literal.GenMatrices(params.LogN(), params.EncodingPrecision()) {
++		diagonals := matrix.DiagonalsIndexList()
++		n1 := lintrans.FindBestBSGSRatio(diagonals, slots, literal.LogBSGSRatio)
++		_, giants, babies := lintrans.BSGSIndex(diagonals, slots, n1)
++		for _, rotation := range giants {
++			if rotation != 0 {
++				giant++
++			}
++		}
++		for _, rotation := range babies {
++			if rotation != 0 {
++				baby++
++			}
++		}
++		matrices++
++	}
++	return
++}
++
++func TestTailRefreshPlan(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	full, err := bootstrapParameters(params, params.LogN()-1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plan := bootstrapSeededKeyPlan(full, true)
++	var plans []map[string]any
++	var dualMapping, tripleMapping int64
++	for _, logSlots := range []int{10, tailRefreshLogSlots} {
++		context, err := bootstrapParameters(params, logSlots)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !sameBootstrapModuli(full, context) || full.EphemeralSecretWeight != context.EphemeralSecretWeight {
++			t.Fatal("refresh contexts differ in modulus or encapsulation parameters")
++		}
++		current := bootstrapSeededKeyPlan(context, true)
++		plan.relinearization = max(plan.relinearization, current.relinearization)
++		for rotation, level := range current.rotations {
++			plan.rotations[rotation] = max(plan.rotations[rotation], level)
++		}
++		bytes := mappedRefreshPlanBytes(full.BootstrappingParameters, plan)
++		firstGiant, firstBaby, firstMatrices := countTransformSwitches(context.SlotsToCoeffsParameters, context.BootstrappingParameters)
++		lastGiant, lastBaby, lastMatrices := countTransformSwitches(context.CoeffsToSlotsParameters, context.BootstrappingParameters)
++		giants := firstGiant + lastGiant
++		babies := firstBaby + lastBaby
++		downs := giants + 2*(firstMatrices+lastMatrices)
++		if logSlots == 10 {
++			dualMapping = bytes
++			if dualMapping != 9073328128 || giants != 22 || downs != 34 {
++				t.Fatalf("planner did not reproduce the measured 1024-slot context: %d bytes, %d switches, %d modulus conversions", bytes, giants, downs)
++			}
++		} else {
++			tripleMapping = bytes
++		}
++		t.Logf("%d context slots: %d GPU giant switches, %d CPU baby switches, %d GPU modulus conversions",
++			1<<logSlots, giants, babies, downs)
++		plans = append(plans, map[string]any{
++			"context_slots": 1 << logSlots, "planned_gpu_giant_switches": giants,
++			"planned_cpu_baby_switches": babies, "planned_gpu_modulus_down": downs,
++		})
++	}
++	if report := os.Getenv("RADEON_TAIL_REFRESH_PLAN"); report != "" {
++		if err := writeJSONReport(report, map[string]any{
++			"scope":       "Full-degree DFT operation counts and shared key mapping size. GPU timings require a paired device run.",
++			"ring_degree": params.N(), "context_plans": plans, "mapping_two_contexts_bytes": dualMapping,
++			"mapping_three_contexts_bytes": tripleMapping, "incremental_mapping_bytes": tripleMapping - dualMapping,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
++
++// Fold the trained scores as the tournament would before using the tail context.
++func lateScoreFixture(path string, slots int) ([]float64, error) {
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		return nil, err
++	}
++	if len(raw) != 8+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:8]) != headVocabulary {
++		return nil, fmt.Errorf("invalid full vocabulary score fixture")
++	}
++	ref := make([]float64, slots)
++	for i := range ref {
++		ref[i] = math.Inf(-1)
++	}
++	for token := range headVocabulary {
++		score := math.Float64frombits(binary.LittleEndian.Uint64(raw[8+8*token:]))
++		if !isFinite(score) {
++			return nil, fmt.Errorf("nonfinite reference in vocabulary slot %d", token)
++		}
++		ref[token%slots] = max(ref[token%slots], score)
++	}
++	return ref, nil
++}
++
++func TestTailRefreshPreservesTrainedScores(t *testing.T) {
++	path := os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE")
++	if path == "" {
++		t.Skip("set the public trained score fixture")
++	}
++	const logWide = 7
++	const logTail = tailRefreshLogSlots
++	const gain = 128
++	ref, err := lateScoreFixture(path, 1<<logTail)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{50, 50, 42, 42}, LogP: []int{51, 51}, LogDefaultScale: 42, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	main, err := bootstrapParameters(params, logWide)
++	if err != nil {
++		t.Fatal(err)
++	}
++	tail, err := bootstrapParameters(params, logTail)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !sameBootstrapModuli(main, tail) || main.EphemeralSecretWeight != tail.EphemeralSecretWeight {
++		t.Fatal("small-ring control cannot reuse refresh keys")
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keys, expanded, err := main.GenEvaluationKeys(secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gen := rlwe.NewKeyGenerator(main.BootstrappingParameters)
++	for _, rotation := range tail.GaloisElements(tail.BootstrappingParameters) {
++		if keys.GaloisKeys[rotation] == nil {
++			keys.GaloisKeys[rotation] = gen.GenGaloisKeyNew(rotation, expanded)
++		}
++	}
++	modelEncoder := ckks.NewEncoder(params)
++	pt := ckks.NewPlaintext(params, 0)
++	pt.LogDimensions.Cols = logTail
++	if err := modelEncoder.Encode(ref, pt); err != nil {
++		t.Fatal(err)
++	}
++	input, err := rlwe.NewEncryptor(params, secret).EncryptNew(pt)
++	if err != nil {
++		t.Fatal(err)
++	}
++	eval, client := ckks.NewEvaluator(params, nil), rlwe.NewDecryptor(params, secret)
++	var results []map[string]any
++	var decodedByContext [][]float64
++	for _, settings := range []bootstrapping.Parameters{main, tail} {
++		boot, err := bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		lifted, err := eval.MulNew(input, gain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		lifted.LogDimensions.Cols = settings.LogMaxSlots()
++		out, err := refreshCiphertext(eval, boot, lifted)
++		if err != nil {
++			t.Fatal(err)
++		}
++		out.LogDimensions.Cols = logTail
++		out.Scale = out.Scale.Mul(rlwe.NewScale(gain))
++		if err := eval.SetScale(out, params.DefaultScale()); err != nil {
++			t.Fatal(err)
++		}
++		values := make([]float64, len(ref))
++		if err := modelEncoder.Decode(client.DecryptNew(out), values); err != nil {
++			t.Fatal(err)
++		}
++		gap, err := checkValues(values, ref, 2e-6, 0.02)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Logf("%d context slots retain all %d scores with max error %.9g", 1<<settings.LogMaxSlots(), len(values), gap.MaxAbsolute)
++		decodedByContext = append(decodedByContext, values)
++		results = append(results, map[string]any{
++			"context_slots": 1 << settings.LogMaxSlots(), "max_absolute_score_error": gap.MaxAbsolute,
++			"output_level": out.Level(),
++		})
++	}
++	agreement, err := checkValues(decodedByContext[0], decodedByContext[1], 2e-6, 0.02)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if report := os.Getenv("RADEON_TAIL_REFRESH_CPU_REPORT"); report != "" {
++		if err := writeJSONReport(report, map[string]any{
++			"scope":       "Two small-ring CPU refresh contexts evaluate the same encrypted periodic vector of trained late-stage group maxima.",
++			"ring_degree": params.N(), "active_slots": len(ref), "contexts": results,
++			"maximum_error_between_contexts": agreement.MaxAbsolute, "passed": true,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
