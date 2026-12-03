@@ -320,6 +320,19 @@ The two round trips took 54.05 and 48.36 seconds. The earlier unseeded run used 
 
 Apply the [seeded split test patch](radeon-split-selector-seeded-test.patch) after the split test patch. Run `TestSplitSelectorSeededFeedback` with the same trained fixtures. Set `RADEON_SPLIT_SELECTOR_SEEDED_REPORT` for JSON output.
 
+### Stream compact replies from one encrypted request
+
+The client sends a fixed reply count, evaluation key material, and encrypted prefix frames. It closes the request pipe before evaluation. The evaluator writes each compact reply before advancing with the selected token’s encrypted embedding. The client delivers the last reply after the evaluator closes the stream and exits successfully.
+
+The CPU transport test uses real CKKS ciphertexts and a separate evaluator process with a public ring-switching key. The client retains both secret keys. A synthetic arithmetic circuit accepts two encrypted inputs and produces three replies that decrypt to 9, 20, and 42. The test rejects a missing reply, extra reply data, and an unsuccessful evaluator exit. A separate pipe test checks that the first reply arrives before the evaluator advances with feedback.
+
+Apply the [encrypted generation transport patch](radeon-encrypted-generation-transport.patch) to the base checkout. It includes an adapter for the trained recurrent model. The adapter needs a full-vocabulary selection callback. The CPU test supplies the synthetic circuit.
+
+```bash
+go -C ckks test -p 1 -v -count=1 \
+	-run '^TestEncryptedGeneration(RequestBounds|AcrossProcesses|FlushesBeforeFeedback)$' .
+```
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.

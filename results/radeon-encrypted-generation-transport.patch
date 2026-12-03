@@ -1,0 +1,453 @@
+diff --git a/ckks/encrypted_generation.go b/ckks/encrypted_generation.go
+new file mode 100644
+index 0000000..ad66ae7
+--- /dev/null
++++ b/ckks/encrypted_generation.go
+@@ -0,0 +1,109 @@
++package main
++
++import (
++	"bufio"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const maxEncryptedReplies = 32
++
++var encryptedGenerationTag = [4]byte{'R', 'C', 'G', '1'}
++
++type encryptedGenerationRequest struct {
++	Tag          [4]byte
++	PrefixTokens uint32
++	ReplyTokens  uint32
++}
++
++func (r encryptedGenerationRequest) validate() error {
++	if r.Tag != encryptedGenerationTag ||
++		r.PrefixTokens < 1 || r.PrefixTokens > maxPromptTokens ||
++		r.ReplyTokens < 1 || r.ReplyTokens > maxEncryptedReplies {
++		return fmt.Errorf("invalid encrypted generation request")
++	}
++	return nil
++}
++
++func readEncryptedGenerationRequest(r io.Reader) (encryptedGenerationRequest, error) {
++	var request encryptedGenerationRequest
++	if err := binary.Read(r, binary.LittleEndian, &request); err != nil {
++		return request, err
++	}
++	return request, request.validate()
++}
++
++func writeEncryptedGenerationRequest(w io.Writer, request encryptedGenerationRequest) error {
++	if err := request.validate(); err != nil {
++		return err
++	}
++	return binary.Write(w, binary.LittleEndian, request)
++}
++
++type encryptedTokenSelection struct {
++	reply     *rlwe.Ciphertext
++	embedding *rlwe.Ciphertext
++}
++
++// writeEncryptedReplies holds the hidden state on the evaluator side.
++// The selection emits a compact reply and, for another step, its embedding.
++func writeEncryptedReplies(w *bufio.Writer, count int, hidden *rlwe.Ciphertext,
++	selectToken func(*rlwe.Ciphertext, bool) (encryptedTokenSelection, error),
++	advance func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error),
++) error {
++	for step := 1; step <= count; step++ {
++		more := step < count
++		selection, err := selectToken(hidden, more)
++		if err != nil {
++			return fmt.Errorf("select encrypted token %d: %w", step, err)
++		}
++		if selection.reply == nil || more && selection.embedding == nil {
++			return fmt.Errorf("token selection omitted a ciphertext at step %d", step)
++		}
++		// The Lattigo wire writer flushes the complete ciphertext.
++		if _, err := selection.reply.WriteTo(w); err != nil {
++			return fmt.Errorf("send encrypted token %d: %w", step, err)
++		}
++		if more {
++			hidden, err = advance(selection.embedding)
++			if err != nil {
++				return fmt.Errorf("evaluate encrypted feedback at step %d: %w", step, err)
++			}
++		}
++	}
++	return nil
++}
++
++func readEncryptedReplies(r *bufio.Reader, params ckks.Parameters, count int,
++	reap func() error, receive func(*rlwe.Ciphertext) error,
++) error {
++	for step := 1; step <= count; step++ {
++		reply, err := readBoundedCiphertext(r, params, 0)
++		if err != nil {
++			return fmt.Errorf("read encrypted reply %d: %w", step, err)
++		}
++		if reply.Level() != 0 || !reply.Scale.Equal(params.DefaultScale()) {
++			return fmt.Errorf("encrypted reply %d has the wrong level or scale", step)
++		}
++		if step == count {
++			if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
++				if err != nil {
++					return fmt.Errorf("read encrypted reply stream end: %w", err)
++				}
++				return fmt.Errorf("unexpected trailing data after encrypted replies")
++			}
++			if err := reap(); err != nil {
++				return fmt.Errorf("encrypted evaluator process: %w", err)
++			}
++		}
++		if err := receive(reply); err != nil {
++			return fmt.Errorf("deliver encrypted reply %d: %w", step, err)
++		}
++	}
++	return nil
++}
+diff --git a/ckks/encrypted_generation_test.go b/ckks/encrypted_generation_test.go
+new file mode 100644
+index 0000000..37bcae2
+--- /dev/null
++++ b/ckks/encrypted_generation_test.go
+@@ -0,0 +1,289 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++	"math"
++	"os"
++	"os/exec"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const streamTestWorker = "RADEON_TEST_ENCRYPTED_STREAM_WORKER"
++
++func streamTestParameters() (ckks.Parameters, ckks.Parameters, error) {
++	model, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 11, LogQ: []int{45}, LogP: []int{45}, LogDefaultScale: 30,
++	})
++	if err != nil {
++		return model, ckks.Parameters{}, err
++	}
++	reply, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, Q: model.Q(), LogDefaultScale: 30,
++	})
++	return model, reply, err
++}
++
++func TestEncryptedGenerationRequestBounds(t *testing.T) {
++	valid := encryptedGenerationRequest{encryptedGenerationTag, 2, 3}
++	var encoded bytes.Buffer
++	if err := writeEncryptedGenerationRequest(&encoded, valid); err != nil {
++		t.Fatal(err)
++	}
++	if decoded, err := readEncryptedGenerationRequest(bytes.NewReader(encoded.Bytes())); err != nil || decoded != valid {
++		t.Fatalf("request changed across the wire: %+v, %v", decoded, err)
++	}
++	for name, request := range map[string]encryptedGenerationRequest{
++		"wrong protocol":     {sessionTag, 1, 1},
++		"empty prefix":       {encryptedGenerationTag, 0, 1},
++		"too many inputs":    {encryptedGenerationTag, maxPromptTokens + 1, 1},
++		"empty continuation": {encryptedGenerationTag, 1, 0},
++		"too many replies":   {encryptedGenerationTag, 1, maxEncryptedReplies + 1},
++	} {
++		t.Run(name, func(t *testing.T) {
++			var wire bytes.Buffer
++			if err := binary.Write(&wire, binary.LittleEndian, request); err != nil {
++				t.Fatal(err)
++			}
++			if _, err := readEncryptedGenerationRequest(&wire); err == nil {
++				t.Fatal("accepted out-of-contract request")
++			}
++		})
++	}
++}
++
++func TestEncryptedGenerationAcrossProcesses(t *testing.T) {
++	model, reply, err := streamTestParameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	modelKeygen := rlwe.NewKeyGenerator(model)
++	modelSecret := modelKeygen.GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(reply).GenSecretKeyNew()
++	switchKey := modelKeygen.GenEvaluationKeyNew(modelSecret, replySecret)
++	encoder := ckks.NewEncoder(model)
++	encryptor := rlwe.NewEncryptor(model, modelSecret)
++	var prefix []*rlwe.Ciphertext
++	for _, value := range []float64{3, 4} {
++		pt := ckks.NewPlaintext(model, 0)
++		pt.LogDimensions.Cols = 0
++		if err := encoder.Encode([]float64{value}, pt); err != nil {
++			t.Fatal(err)
++		}
++		ct, err := encryptor.EncryptNew(pt)
++		if err != nil {
++			t.Fatal(err)
++		}
++		prefix = append(prefix, ct)
++	}
++	replyEncoder := ckks.NewEncoder(reply)
++	client := rlwe.NewDecryptor(reply, replySecret)
++
++	for _, mode := range []string{"complete", "failed-exit", "extra-reply", "short-stream"} {
++		t.Run(mode, func(t *testing.T) {
++			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
++			defer cancel()
++			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestEncryptedGenerationEvaluatorProcess$")
++			cmd.Env = append(os.Environ(), streamTestWorker+"="+mode)
++			cmd.Stderr = os.Stderr
++			input, err := cmd.StdinPipe()
++			if err != nil {
++				t.Fatal(err)
++			}
++			output, err := cmd.StdoutPipe()
++			if err != nil {
++				input.Close()
++				t.Fatal(err)
++			}
++			if err := cmd.Start(); err != nil {
++				input.Close()
++				output.Close()
++				t.Fatal(err)
++			}
++			process := &splitProcess{cmd: cmd, input: input, output: output}
++			defer process.close()
++
++			r := encryptedGenerationRequest{encryptedGenerationTag, uint32(len(prefix)), 3}
++			w := bufio.NewWriter(input)
++			if err := writeEncryptedGenerationRequest(w, r); err != nil {
++				t.Fatal(err)
++			}
++			if _, err := switchKey.WriteTo(w); err != nil {
++				t.Fatal(err)
++			}
++			for _, ct := range prefix {
++				if _, err := ct.WriteTo(w); err != nil {
++					t.Fatal(err)
++				}
++			}
++			if err := w.Flush(); err != nil {
++				t.Fatal(err)
++			}
++			if err := input.Close(); err != nil {
++				t.Fatal(err)
++			}
++			var received []int
++			err = readEncryptedReplies(bufio.NewReader(output), reply, int(r.ReplyTokens), cmd.Wait, func(ct *rlwe.Ciphertext) error {
++				value := make([]float64, 1)
++				if err := replyEncoder.Decode(client.DecryptNew(ct), value); err != nil {
++					return err
++				}
++				rounded := math.Round(value[0])
++				if math.IsNaN(rounded) || math.IsInf(rounded, 0) || math.Abs(value[0]-rounded) > 1e-4 {
++					return fmt.Errorf("reply is not within the token rounding interval: %g", value[0])
++				}
++				received = append(received, int(rounded))
++				return nil
++			})
++			switch mode {
++			case "complete":
++				if err != nil || !slices.Equal(received, []int{9, 20, 42}) {
++					t.Fatalf("autonomous replies %v, error %v", received, err)
++				}
++			case "failed-exit":
++				var exit *exec.ExitError
++				if !errors.As(err, &exit) || exit.ExitCode() != 8 || !slices.Equal(received, []int{9, 20}) {
++					t.Fatalf("failed evaluator released a final reply: %v, error %v", received, err)
++				}
++			default:
++				if err == nil || !slices.Equal(received, []int{9, 20}) {
++					t.Fatalf("accepted a partial or overlong token stream: %v, error %v", received, err)
++				}
++			}
++			if ctx.Err() != nil {
++				t.Fatalf("evaluator did not complete as a one-way stream: %v", ctx.Err())
++			}
++		})
++	}
++}
++
++func TestEncryptedGenerationEvaluatorProcess(t *testing.T) {
++	mode := os.Getenv(streamTestWorker)
++	if mode == "" {
++		t.Skip("evaluator subprocess")
++	}
++	if err := serveSyntheticEncryptedGeneration(os.Stdin, os.Stdout, mode); err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(5)
++	}
++	if mode == "failed-exit" {
++		os.Exit(8)
++	}
++	os.Exit(0)
++}
++
++func serveSyntheticEncryptedGeneration(input io.Reader, output io.Writer, mode string) error {
++	model, reply, err := streamTestParameters()
++	if err != nil {
++		return err
++	}
++	r := bufio.NewReader(input)
++	request, err := readEncryptedGenerationRequest(r)
++	if err != nil {
++		return err
++	}
++	var switchKey rlwe.EvaluationKey
++	if _, err := switchKey.ReadFrom(r); err != nil {
++		return err
++	}
++	eval := ckks.NewEvaluator(model, nil)
++	hidden, err := readBoundedCiphertext(r, model, 0)
++	if err != nil {
++		return err
++	}
++	for range request.PrefixTokens - 1 {
++		ct, err := readBoundedCiphertext(r, model, 0)
++		if err != nil {
++			return err
++		}
++		if err := eval.Add(hidden, ct, hidden); err != nil {
++			return err
++		}
++	}
++	if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
++		return fmt.Errorf("expected client to close the request before generation: %v", err)
++	}
++	count := int(request.ReplyTokens)
++	switch mode {
++	case "extra-reply":
++		count++
++	case "short-stream":
++		count--
++	}
++	return writeEncryptedReplies(bufio.NewWriter(output), count, hidden,
++		func(hidden *rlwe.Ciphertext, more bool) (encryptedTokenSelection, error) {
++			token, err := eval.AddNew(hidden, 2)
++			if err != nil {
++				return encryptedTokenSelection{}, err
++			}
++			compact := ckks.NewCiphertext(reply, 1, 0)
++			if err := eval.ApplyEvaluationKey(token, &switchKey, compact); err != nil {
++				return encryptedTokenSelection{}, err
++			}
++			selection := encryptedTokenSelection{reply: compact}
++			if more {
++				selection.embedding = token
++			}
++			return selection, nil
++		},
++		func(embedding *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++			return eval.MulNew(embedding, 2)
++		})
++}
++
++func TestEncryptedGenerationFlushesBeforeFeedback(t *testing.T) {
++	_, params, err := streamTestParameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
++	defer cancel()
++	reader, writer := io.Pipe()
++	defer reader.Close()
++	firstReceived := make(chan struct{})
++	done := make(chan error, 1)
++	ciphertext := ckks.NewCiphertext(params, 1, 0)
++	ciphertext.LogDimensions.Cols = 0
++
++	go func() {
++		err := writeEncryptedReplies(bufio.NewWriterSize(writer, 128<<10), 2, ciphertext,
++			func(hidden *rlwe.Ciphertext, more bool) (encryptedTokenSelection, error) {
++				return encryptedTokenSelection{reply: hidden, embedding: hidden}, nil
++			},
++			func(embedding *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++				select {
++				case <-firstReceived:
++					return embedding, nil
++				case <-ctx.Done():
++					return nil, ctx.Err()
++				}
++			})
++		writer.CloseWithError(err)
++		done <- err
++	}()
++
++	var count int
++	if err := readEncryptedReplies(bufio.NewReader(reader), params, 2, func() error { return <-done },
++		func(*rlwe.Ciphertext) error {
++			count++
++			if count == 1 {
++				close(firstReceived)
++			}
++			return nil
++		}); err != nil {
++		t.Fatal(err)
++	}
++	if count != 2 {
++		t.Fatalf("received %d replies, want 2", count)
++	}
++}
+diff --git a/ckks/encrypted_model_generation.go b/ckks/encrypted_model_generation.go
+new file mode 100644
+index 0000000..ebcffb3
+--- /dev/null
++++ b/ckks/encrypted_model_generation.go
+@@ -0,0 +1,37 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++)
++
++func (m *splitModel) writeAutonomousModelReplies(w *bufio.Writer, request encryptedGenerationRequest,
++	prefix []*rlwe.Ciphertext, firstWeights *blockWeights,
++	selectToken func(*rlwe.Ciphertext, bool) (encryptedTokenSelection, error),
++) error {
++	if len(prefix) == 0 || len(prefix) != int(request.PrefixTokens) {
++		return fmt.Errorf("encrypted prefill count differs from the request")
++	}
++	if err := m.apply(prefix, len(prefix), firstWeights); err != nil {
++		return fmt.Errorf("evaluate encrypted prefill: %w", err)
++	}
++	return writeEncryptedReplies(w, int(request.ReplyTokens), prefix[len(prefix)-1], selectToken,
++		func(embedding *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++			if embedding.Level() != 0 || !embedding.Scale.Equal(m.params.DefaultScale()) || embedding.Slots() != blockWidth {
++				return nil, fmt.Errorf("encrypted feedback has the wrong model embedding layout")
++			}
++			// The input also feeds the residual. Raise it before block zero
++			// so the final block retains a level for the vocabulary projection.
++			lifted, err := refreshCiphertext(m.eval, m.boot, embedding)
++			if err != nil {
++				return nil, fmt.Errorf("refresh encrypted embedding: %w", err)
++			}
++			input := []*rlwe.Ciphertext{lifted}
++			if err := m.apply(input, 1, firstWeights); err != nil {
++				return nil, err
++			}
++			return input[0], nil
++		})
++}
