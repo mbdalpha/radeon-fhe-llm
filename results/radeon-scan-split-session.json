@@ -1,0 +1,38 @@
+{
+  "scope": "Two separately requested encrypted replies through trained blocks 4 and 5. The aligned 32-position scan carried state between requests.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "checkpoint_blocks": [
+    4,
+    5
+  ],
+  "scan_window": 32,
+  "staggered": false,
+  "position_projection_encodes": 4,
+  "recurrent_checkpoints_saved": 0,
+  "frames": [
+    {
+      "reply": 1,
+      "hidden_values_checked": 1024,
+      "max_absolute_error": 1.94e-06
+    },
+    {
+      "reply": 2,
+      "hidden_values_checked": 1024,
+      "max_absolute_error": 1.75e-06
+    }
+  ],
+  "completed_block_evaluations": 4,
+  "refreshes": 4,
+  "combined_key_switches": 4,
+  "modulus_up_seconds": 9.779,
+  "mapped_refresh_key_bytes": 2624061440,
+  "radeon_key_switch_products": 88,
+  "gpu_mod_down_layout": "fused",
+  "gpu_mod_down_conversions": 136,
+  "gpu_mod_down_fallbacks": 0,
+  "gpu_mod_down_transfer_bytes": 3246391296,
+  "gpu_mod_down_elapsed_seconds": 1.693,
+  "mapped_residual_key_bytes": 1720713216,
+  "evaluator_heap_after_setup_bytes": 6520102760
+}

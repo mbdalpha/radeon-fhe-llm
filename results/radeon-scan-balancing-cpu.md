@@ -40,6 +40,12 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=8GiB \
 rmdir "$key_dir"
 ```
 
+### Carry the aligned scan across requests
+
+The RX 5700 XT ran two encrypted requests through trained blocks 4 and 5. The client checked all 2,048 output values, with a maximum absolute error of 1.94 × 10⁻⁶. The evaluator encoded four position-specific projections, one per block per request. Both positions precede the first checkpoint save at position 32. The evaluator completed 136 GPU modulus-down conversions with zero fallbacks. [Split-session measurements](radeon-scan-split-session.json)
+
+Apply the [split evaluator changes](radeon-staggered-scan.patch) after the balanced scan patch. In the [combined-key split test](radeon-modup.md#use-the-combined-key-in-a-split-session), use the block 4 and 5 fixtures from the 12-block export. Set `RADEON_COMPACT_TIME_BRANCH=1` and `RADEON_SCAN_WINDOW=32`. The aligned run leaves `RADEON_SCAN_STAGGER` unset.
+
 ## Schedule different renewal positions by block
 
 The 24 blocks can start at different positions within the same 32-position window. The first interval is shorter for blocks with a nonzero offset. Each block starts with zero state and saves the checkpoint in its original units. The schedule assigns offset `floor(32 × block / 24)` to each zero-based block. [Schedule and replay results](radeon-scan-stagger.json)
