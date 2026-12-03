@@ -40,6 +40,18 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=8GiB \
 rmdir "$key_dir"
 ```
 
+## Schedule different renewal positions by block
+
+The 24 blocks can start at different positions within the same 32-position window. The first interval is shorter for blocks with a nonzero offset. Each block starts with zero state and saves the checkpoint in its original units. The schedule assigns offset `floor(32 × block / 24)` to each zero-based block. [Schedule and replay results](radeon-scan-stagger.json)
+
+A float64 replay used the trained scan coefficients for all 24,576 channels and deterministic bounded projection values over 97 positions. Across two complete cycles after startup, both schedules renewed 24 checkpoints per cycle. The aligned schedule put all 24 renewals at one position. The staggered schedule had at most one renewal per position. Its maximum readout error relative to the original recurrence was 1.11 × 10⁻¹⁶. The replay measures arithmetic and scheduling on CPU. Encrypted timing remains open.
+
+Set `adapted` to the same weights-only export to repeat the replay.
+
+```bash
+python3 results/screen_radeon_scan_stagger.py "$adapted/model"
+```
+
 ## Reproduce the coefficient screen
 
 Use the weights-only files from the complete 24-block adaptation. Set `adapted` to the export directory. The screen reads the trained decay, gain, and direct readout coefficients. [Export the adapted model](radeon-5700xt.md#measure-the-full-12-block-adaptation)
