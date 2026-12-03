@@ -1,0 +1,143 @@
+{
+  "scope": "One session per layout on the same public prompt and evaluator workload. The absolute timing differences include run-to-run variation.",
+  "adapter_sha256": "d65bdad168246cdf3c79398961b74b993afc4a1b74505846ca838596d5da7717",
+  "binary_sha256": "b9606cc372aad177576357dc4641963bbfce11f60d6fe84efab803508d94d38e",
+  "bootstrap_layout": "factored",
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "client_head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "device": "RX 5700 XT",
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "fits_sha256": "10e5d0d2fed6870338e2e534146abd0fc0f8b091e702653ed26b4a0f9390b3ce",
+  "packed_channel_opencl_groups": 7680,
+  "parallel_blocks": [
+    5,
+    8,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "plaintext_logit_margins": [
+    0.42883275714937774,
+    1.3992585274320684,
+    4.144262146655484,
+    0.1293036300932151
+  ],
+  "prompt_token_ids": [
+    510,
+    7773
+  ],
+  "radeon_key_switch_products": 4378,
+  "residual_modulus_primes": 14,
+  "ring_degree": 65536,
+  "seeded_request_bytes": 4577647939,
+  "matched_reply_ids": [
+    273,
+    611,
+    999,
+    556
+  ],
+  "expected_replies": 4,
+  "completed_block_evaluations": 120,
+  "expected_block_evaluations": 120,
+  "recurrent_checkpoints_saved": 24,
+  "renewal_block_evaluations": 24,
+  "gpu_mod_down_layout": "fused",
+  "gpu_mod_down_conversions": 6766,
+  "gpu_mod_down_fallbacks": 0,
+  "gpu_mod_down_transfer_bytes": 161507966976,
+  "gpu_mod_down_elapsed_seconds": 84.9,
+  "ciphertext_refreshes": 199,
+  "cpu_control_report": "tuned-radeon-factored-wider-prefill.json",
+  "cpu_control_binary_sha256": "04f1b2492acc6b3eb16448ce86d5281a85508167cfc74c10fd5fa90aafbc33be",
+  "source_base": "8318ba673b998f28f3d8e154ea878e42e0358f07",
+  "followup_without_renewal_median_seconds": 993.217,
+  "frames": [
+    {
+      "token_id": 273,
+      "encrypted_positions": 2,
+      "refreshes": 70,
+      "logit_margin": 0.4281087489496169,
+      "cpu_modulus_down": {
+        "wall_seconds": 2058.144,
+        "block_preparation_seconds": 92.458,
+        "block_refresh_seconds": 1102.279,
+        "block_evaluation_seconds": 1898.388,
+        "sampled_radeon_compute_seconds": 30.707
+      },
+      "gpu_modulus_down": {
+        "wall_seconds": 1920.469,
+        "block_preparation_seconds": 87.719,
+        "block_refresh_seconds": 998.208,
+        "block_evaluation_seconds": 1766.756,
+        "sampled_radeon_compute_seconds": 44.822
+      }
+    },
+    {
+      "token_id": 611,
+      "encrypted_positions": 1,
+      "refreshes": 35,
+      "logit_margin": 1.408323141143702,
+      "cpu_modulus_down": {
+        "wall_seconds": 1008.261,
+        "block_preparation_seconds": 87.063,
+        "block_refresh_seconds": 530.12,
+        "block_evaluation_seconds": 921.046,
+        "sampled_radeon_compute_seconds": 15.3
+      },
+      "gpu_modulus_down": {
+        "wall_seconds": 991.972,
+        "block_preparation_seconds": 88.169,
+        "block_refresh_seconds": 510.905,
+        "block_evaluation_seconds": 903.612,
+        "sampled_radeon_compute_seconds": 22.482
+      }
+    },
+    {
+      "token_id": 999,
+      "encrypted_positions": 1,
+      "refreshes": 35,
+      "logit_margin": 4.157860958408714,
+      "cpu_modulus_down": {
+        "wall_seconds": 1343.293,
+        "block_preparation_seconds": 113.695,
+        "block_refresh_seconds": 680.809,
+        "block_evaluation_seconds": 1229.465,
+        "sampled_radeon_compute_seconds": 15.366
+      },
+      "gpu_modulus_down": {
+        "wall_seconds": 994.462,
+        "block_preparation_seconds": 87.674,
+        "block_refresh_seconds": 512.148,
+        "block_evaluation_seconds": 906.559,
+        "sampled_radeon_compute_seconds": 22.494
+      }
+    },
+    {
+      "token_id": 556,
+      "encrypted_positions": 1,
+      "refreshes": 59,
+      "logit_margin": 0.12761846337703275,
+      "cpu_modulus_down": {
+        "wall_seconds": 1371.672,
+        "block_preparation_seconds": 86.764,
+        "block_refresh_seconds": 893.846,
+        "block_evaluation_seconds": 1284.743,
+        "sampled_radeon_compute_seconds": 18.068
+      },
+      "gpu_modulus_down": {
+        "wall_seconds": 1519.969,
+        "block_preparation_seconds": 103.532,
+        "block_refresh_seconds": 973.201,
+        "block_evaluation_seconds": 1416.291,
+        "sampled_radeon_compute_seconds": 30.223
+      }
+    }
+  ]
+}

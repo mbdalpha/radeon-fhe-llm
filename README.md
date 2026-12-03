@@ -16,6 +16,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Run the 12-block normalization adaptation through the full checkpoint with 35 ciphertext refreshes per reply. [Measured comparison](results/radeon-5700xt.md#measure-the-full-12-block-adaptation)
 - [x] Generate both reference tokens through all 24 blocks with factored refresh on the RX 5700 XT. [Full factored measurements](results/radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint)
 - [x] Measure Radeon modulus conversion inside a complete CKKS refresh on trained activations. [Matched refresh measurements](results/radeon-resident-moddown-refresh.md)
+- [x] Match four full-model replies through encrypted state renewal with Radeon modulus conversion. [Full-model measurements](results/radeon-resident-moddown-refresh.md#full-model-generation)
 - [x] Verify longer scan windows on selected trained channels in reduced-ring CKKS on CPU. [Coefficient bounds and ciphertext checks](results/radeon-scan-balancing-cpu.md)
 - [x] Measure paired Radeon refresh in the original slot layout and identify a failure in the downstream wider layout. [Paired refresh measurements and trained-block trace](results/radeon-paired-prefill-refresh.md)
 - [x] Correct the out-of-range normalization in the isolated block-6 Radeon test. The wider range matches all four full-model plaintext replies and all 4,096 checked hidden values in the single-block encrypted test. [Normalization results](results/radeon-wider-normalization.json)

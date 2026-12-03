@@ -45,3 +45,16 @@ python3 "$patches/verify-full-radeon.py" --exact-time --packed-channel \
 ```
 
 The verifier checks four tokens against the plaintext oracle, the block and checkpoint schedules, and 34 GPU modulus conversions per refresh. With 199 refreshes, the expected total is 6,766 conversions and zero CPU fallbacks.
+
+## Full-model generation
+
+The RX 5700 XT matched all four plaintext token IDs on the two-token public prompt. The evaluator completed 120 block evaluations, saved all 24 recurrent checkpoints at input position four, and renewed all 24 at position five. It recorded 6,766 GPU modulus conversions and zero CPU fallbacks across 199 refreshes. The conversion calls, including their transfers, took 84.9 seconds in total. [Full-model measurements](tuned-radeon-fused-moddown.json)
+
+| Reply | Refreshes | CPU conversion wall time | GPU conversion wall time |
+|---|---:|---:|---:|
+| 273 | 70 | 2,058.144 s | 1,920.469 s |
+| 611 | 35 | 1,008.261 s | 991.972 s |
+| 999 | 35 | 1,343.293 s | 994.462 s |
+| 556 | 59 | 1,371.672 s | 1,519.969 s |
+
+Both sessions used the Radeon for projections and refresh key-switch products. The first interval includes setup and the two prompt positions. Later intervals start at the preceding reply. Each conversion layout ran once. The control's two 35-refresh replies differed by 335 seconds, and the renewal reply took longer in the GPU conversion session. The full-model timing comparison is inconclusive. The paired complete-refresh comparison above measures the isolated change. [CPU conversion control](tuned-radeon-factored-wider-prefill.json)
