@@ -1,0 +1,829 @@
+diff --git a/ckks/projection.go b/ckks/projection.go
+index d29c97b..5ff33d3 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -120,6 +120,13 @@ func projectionDiagonalEncoder(p *projection, weight func(row, shift int) comple
+ 	}, nil
+ }
+ 
++func (p *projection) streamedDiagonalEncoder() (func(int, []uint64) error, error) {
++	return projectionDiagonalEncoder(p, func(row, shift int) complex128 {
++		source := (row + shift) & (p.slots - 1)
++		return p.streamedWeights(p.outputIndex(row), source)
++	})
++}
++
+ func (p *projection) outputIndex(slot int) int {
+ 	return slot/p.stride + (slot%p.stride)*p.inputs
+ }
+@@ -271,10 +278,7 @@ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionS
+ 	var streamed []uint64
+ 	if p.streamedWeights != nil {
+ 		var err error
+-		encode, err = projectionDiagonalEncoder(p, func(row, shift int) complex128 {
+-			source := (row + shift) & (p.slots - 1)
+-			return p.streamedWeights(p.outputIndex(row), source)
+-		})
++		encode, err = p.streamedDiagonalEncoder()
+ 		if err != nil {
+ 			return err
+ 		}
+diff --git a/ckks/selector_full_outputs_test.go b/ckks/selector_full_outputs_test.go
+new file mode 100644
+index 0000000..3eb73d1
+--- /dev/null
++++ b/ckks/selector_full_outputs_test.go
+@@ -0,0 +1,157 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"fmt"
++	"io"
++	"math"
++	"slices"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++type vocabularyOutputKeys struct {
++	embedding   *rlwe.MemEvaluationKeySet
++	reply       *rlwe.MemEvaluationKeySet
++	switchReply *rlwe.EvaluationKey
++}
++
++type vocabularyOutputs struct {
++	embedding        *rlwe.Ciphertext
++	reply            bytes.Buffer
++	embeddingSeconds float64
++	replySeconds     float64
++}
++
++func makeVocabularyOutputKeys(projection *projection, secret, replySecret *rlwe.SecretKey) vocabularyOutputKeys {
++	params := projection.params
++	generator := rlwe.NewKeyGenerator(params)
++	elements := append(projection.galoisElements(), params.GaloisElementForComplexConjugation())
++	for shift := blockWidth; shift < projection.slots; shift *= 2 {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	slices.Sort(elements)
++	embedding := generator.GenGaloisKeysNew(slices.Compact(elements), secret, rlwe.EvaluationKeyParameters{
++		LevelQ: utils.Pointy(projection.level),
++	})
++	replyShape := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	rotations := make([]uint64, 0, params.LogN()-1)
++	for offset := 1; offset < projection.slots; offset *= 2 {
++		rotations = append(rotations, params.GaloisElement(offset))
++	}
++	reply := generator.GenGaloisKeysNew(rotations, secret, replyShape)
++	return vocabularyOutputKeys{
++		embedding:   rlwe.NewMemEvaluationKeySet(nil, embedding...),
++		reply:       rlwe.NewMemEvaluationKeySet(nil, reply...),
++		switchReply: generator.GenEvaluationKeyNew(secret, replySecret, replyShape),
++	}
++}
++
++func vocabularyReplyParameters(params ckks.Parameters) (ckks.Parameters, error) {
++	return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 13, Q: params.Q()[:1], LogDefaultScale: params.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++	})
++}
++
++func makeVocabularyOutputs(projection *projection, masks [2]*rlwe.Ciphertext, replyParams ckks.Parameters,
++	keys vocabularyOutputKeys,
++) (vocabularyOutputs, error) {
++	var result vocabularyOutputs
++	params := projection.params
++	encoder := ckks.NewEncoder(params)
++	for lane, mask := range masks {
++		if mask.Level() < projection.level {
++			return result, fmt.Errorf("mask lane %d has level %d", lane, mask.Level())
++		}
++	}
++	projection.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[projection.level])).Div(masks[0].Scale)
++	gpu, err := openGPU("RX 5700 XT", params.N(), projection.level+1, projection.baby, 2*projection.slots)
++	if err != nil {
++		return result, err
++	}
++	defer gpu.close()
++	embedEval := ckks.NewEvaluator(params, keys.embedding)
++	start := time.Now()
++	result.embedding, _, err = projection.embeddingFeedback(embedEval, masks, gpu, false)
++	result.embeddingSeconds = time.Since(start).Seconds()
++	if err != nil {
++		return result, err
++	}
++
++	replyEval := ckks.NewEvaluator(params, keys.reply)
++	start = time.Now()
++	var components [2]*rlwe.Ciphertext
++	for lane, mask := range masks {
++		mask = replyEval.DropLevelNew(mask, mask.Level()-1)
++		pt := ckks.NewPlaintext(params, 1)
++		pt.LogDimensions = mask.LogDimensions
++		pt.Scale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[1])).Div(mask.Scale)
++		digits := make([]complex128, projection.slots)
++		for i := range digits {
++			if token := lane*projection.slots + i; token < headVocabulary {
++				digits[i] = replyDigits(token)
++			}
++		}
++		if err := encoder.Encode(digits, pt); err != nil {
++			return result, err
++		}
++		components[lane], err = multiplyRescale(replyEval, mask, pt)
++		if err != nil {
++			return result, err
++		}
++	}
++	reply, err := replyEval.AddNew(components[0], components[1])
++	if err != nil {
++		return result, err
++	}
++	for offset := 1; offset < reply.Slots(); offset *= 2 {
++		rotated, err := replyEval.RotateNew(reply, offset)
++		if err != nil {
++			return result, err
++		}
++		if err := replyEval.Add(reply, rotated, reply); err != nil {
++			return result, err
++		}
++	}
++	reply.LogDimensions.Cols = 0
++	compact := ckks.NewCiphertext(replyParams, 1, 0)
++	if err := replyEval.ApplyEvaluationKey(reply, keys.switchReply, compact); err != nil {
++		return result, err
++	}
++	if _, err := compact.WriteTo(&result.reply); err != nil {
++		return result, err
++	}
++	result.replySeconds = time.Since(start).Seconds()
++	return result, nil
++}
++
++func (outputs *vocabularyOutputs) verify(params, replyParams ckks.Parameters, client, replyVerifier *rlwe.Decryptor, reference []float64) (
++	token int, gap valueError, err error,
++) {
++	if outputs.embedding.Level() != 0 || !outputs.embedding.Scale.Equal(params.DefaultScale()) {
++		return -1, gap, fmt.Errorf("feedback did not reach the trained block scale")
++	}
++	gap, err = checkBlockValues(ckks.NewEncoder(params), client, outputs.embedding, reference, math.Inf(1), math.Inf(1))
++	if err != nil {
++		return -1, gap, err
++	}
++	reader := bufio.NewReader(bytes.NewReader(outputs.reply.Bytes()))
++	frame, err := readBoundedCiphertext(reader, replyParams, 0)
++	if err != nil {
++		return -1, gap, err
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		return -1, gap, fmt.Errorf("expected a single serialized token reply")
++	}
++	decoded := make([]complex128, 1)
++	if err := ckks.NewEncoder(replyParams).Decode(replyVerifier.DecryptNew(frame), decoded); err != nil {
++		return -1, gap, err
++	}
++	token, err = parseReplyDigits(decoded[0])
++	return
++}
+diff --git a/ckks/selector_projection_port_test.go b/ckks/selector_projection_port_test.go
+new file mode 100644
+index 0000000..e504050
+--- /dev/null
++++ b/ckks/selector_projection_port_test.go
+@@ -0,0 +1,50 @@
++package main
++
++import (
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestFactoredStreamedProjectionDiagonals(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{43, 50, 35}, LogP: []int{51}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, slots := range []int{32, 512} {
++		const inputs = 8
++		realWeights, imaginaryWeights := make([]float64, slots*inputs), make([]float64, slots*inputs)
++		for index := range realWeights {
++			realWeights[index] = float64(index%53-26) / 64
++			imaginaryWeights[index] = float64(index%29-14) / 128
++		}
++		cached, err := preparePairedProjection(params, realWeights, imaginaryWeights, slots, 2, 1)
++		if err != nil {
++			t.Fatal(err)
++		}
++		streaming := *cached
++		streaming.diagonals = nil
++		streaming.streamedWeights = func(row, source int) complex128 {
++			column := (source / streaming.stride) & (inputs - 1)
++			i := row*inputs + column
++			return complex(realWeights[i], imaginaryWeights[i])
++		}
++		encode, err := streaming.streamedDiagonalEncoder()
++		if err != nil {
++			t.Fatal(err)
++		}
++		diagonal := make([]uint64, streaming.diagonalGroupWords())
++		for i, expected := range cached.diagonals {
++			if err := encode(i, diagonal); err != nil {
++				t.Fatal(err)
++			}
++			if !slices.Equal(diagonal, expected) {
++				t.Fatalf("%d slots: streamed diagonal group %d differed from the cached group", slots, i)
++			}
++		}
++		t.Logf("%d slots: all %d streamed groups match cached residues", slots, len(cached.diagonals))
++	}
++}
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+new file mode 100644
+index 0000000..e84c193
+--- /dev/null
++++ b/ckks/selector_wide_refresh_test.go
+@@ -0,0 +1,512 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"math"
++	"math/big"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonMixedContextFullVocabulary(t *testing.T) {
++	report := os.Getenv("RADEON_SELECTOR_WIDE_MIXED_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_SELECTOR_WIDE_MIXED_REPORT for the full-slot GPU refresh")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	const device = "RX 5700 XT"
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	logSlots := params.LogN() - 1
++	settings, err := bootstrapParameters(params, logSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const scoreHeader = 8
++	raw, err := os.ReadFile(os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != scoreHeader+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:scoreHeader]) != headVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	scores := make([]float64, headVocabulary)
++	winner := 0
++	for i := range scores {
++		offset := scoreHeader + 8*i
++		scores[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:]))
++		if math.IsNaN(scores[i]) || math.IsInf(scores[i], 0) {
++			t.Fatalf("nonfinite reference in vocabulary slot %d", i)
++		}
++		if scores[i] > scores[winner] {
++			winner = i
++		}
++	}
++	runnerUp := math.Inf(-1)
++	lanes := make([]complex128, params.MaxSlots())
++	for i, score := range scores {
++		if i != winner {
++			runnerUp = math.Max(runnerUp, score)
++		}
++		if i < len(lanes) {
++			lanes[i] = complex(score, 0)
++		} else {
++			lanes[i-len(lanes)] += complex(0, score)
++		}
++	}
++	margin := scores[winner] - runnerUp
++	const comparisonMargin = 1e-5
++	if margin <= comparisonMargin {
++		t.Fatalf("fixture margin %.9g does not meet the comparison threshold", margin)
++	}
++	encoder := ckks.NewEncoder(params)
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	elements := []uint64{params.GaloisElementForComplexConjugation()}
++	for shift := 1; shift < params.MaxSlots(); shift *= 2 {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	rotations := keygen.GenGaloisKeysNew(elements, secret)
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), rotations...))
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	plain := ckks.NewPlaintext(params, 0)
++	plain.LogDimensions.Cols = logSlots
++	if err := encoder.Encode(lanes, plain); err != nil {
++		t.Fatal(err)
++	}
++	input, err := encrypter.EncryptNew(plain)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const sparseLogSlots = 10
++	sparseSettings, err := bootstrapParameters(params, sparseLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fullParams, sparseParams := settings.BootstrappingParameters, sparseSettings.BootstrappingParameters
++	if fullParams.N() != sparseParams.N() || !slices.Equal(fullParams.Q(), sparseParams.Q()) ||
++		!slices.Equal(fullParams.P(), sparseParams.P()) ||
++		settings.EphemeralSecretWeight != sparseSettings.EphemeralSecretWeight {
++		t.Fatal("the full and sparse contexts have incompatible evaluation key shapes")
++	}
++	plan, sparsePlan := bootstrapSeededKeyPlan(settings, true), bootstrapSeededKeyPlan(sparseSettings, true)
++	plan.relinearization = max(plan.relinearization, sparsePlan.relinearization)
++	for rotation, level := range sparsePlan.rotations {
++		if existing, exists := plan.rotations[rotation]; exists {
++			level = max(level, existing)
++		}
++		plan.rotations[rotation] = level
++	}
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	})
++	t.Logf("wide selector refresh mapped %d key bytes", len(mapping))
++	debug.FreeOSMemory()
++	type context struct {
++		logSlots  int
++		boot      *bootstrapping.Evaluator
++		gadget    *gadgetGPUEvaluator
++		moddown   *gpuModDown
++		refreshes int
++		seconds   float64
++	}
++	makeContext := func(literal bootstrapping.Parameters, width int) *context {
++		t.Helper()
++		boot, err := bootstrapping.NewEvaluator(literal, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++		t.Cleanup(gadget.close)
++		resident, err := openModDown(device, literal.BootstrappingParameters, false)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(resident.close)
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
++			gadgetGPUEvaluator: gadget, moddown: resident,
++		})
++		boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++		if err := boot.CombineSparseSwitchKey(); err != nil {
++			t.Fatal(err)
++		}
++		return &context{logSlots: width, boot: boot, gadget: gadget, moddown: resident}
++	}
++	full := makeContext(settings, logSlots)
++	sparse := makeContext(sparseSettings, sparseLogSlots)
++	t.Log("both GPU refresh contexts ready")
++
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	refreshes := 0
++	refresh := func(input *rlwe.Ciphertext) *rlwe.Ciphertext {
++		context := full
++		if input.LogDimensions.Cols <= sparse.logSlots {
++			context = sparse
++		}
++		periodic := input.CopyNew()
++		periodic.LogDimensions.Cols = context.logSlots
++		started := time.Now()
++		out := must(refreshCiphertext(eval, context.boot, periodic))
++		context.seconds += time.Since(started).Seconds()
++		context.refreshes++
++		out.LogDimensions = input.LogDimensions
++		refreshes++
++		t.Logf("refresh %d complete: %d active input slots through %d context slots",
++			refreshes, input.Slots(), 1<<context.logSlots)
++		return out
++	}
++	const gain = 32
++	start := time.Now()
++	amplified := refresh(must(eval.MulNew(input, gain)))
++	conjugate := must(eval.ConjugateNew(amplified))
++	left := must(eval.AddNew(amplified, conjugate))
++	right := must(eval.MulNew(must(eval.SubNew(amplified, conjugate)), complex(0, -1)))
++	for _, lane := range []*rlwe.Ciphertext{left, right} {
++		lane.Scale = lane.Scale.Mul(rlwe.NewScale(2 * gain))
++		if err := eval.SetScale(lane, params.DefaultScale()); err != nil {
++			t.Fatal(err)
++		}
++	}
++	// The right lane is absent in the final columns. Zero their comparison
++	// inputs and give those columns a fixed left weight after the polynomial.
++	const comparisonGain = 128
++	validPairs := headVocabulary - len(lanes)
++	comparisonWeights := make([]float64, len(lanes))
++	for i := 0; i < validPairs; i++ {
++		score := lanes[i]
++		if math.Abs(real(score)-imag(score))*comparisonGain > 1 {
++			t.Fatal("paired score difference lies outside the gained comparison interval")
++		}
++		comparisonWeights[i] = comparisonGain
++	}
++	project := func(ct *rlwe.Ciphertext, weights []float64) *rlwe.Ciphertext {
++		pt := ckks.NewPlaintext(params, ct.Level())
++		pt.LogDimensions = ct.LogDimensions
++		pt.Scale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[pt.Level()])).Div(ct.Scale)
++		if err := encoder.Encode(weights, pt); err != nil {
++			t.Fatal(err)
++		}
++		out := must(multiplyRescale(eval, ct, pt))
++		if !out.Scale.InDelta(params.DefaultScale(), 30) {
++			t.Fatal("public mask failed to reach the comparison scale")
++		}
++		out.Scale = params.DefaultScale()
++		return out
++	}
++	delta := must(eval.SubNew(left, right))
++	stepInput := project(delta, comparisonWeights)
++	composition := pairedSignCompositions()["medium"]
++	half := big.NewFloat(0.5)
++	last := composition[len(composition)-1].Clone()
++	for _, coefficient := range last.Coeffs {
++		coefficient[0].Mul(coefficient[0], half)
++	}
++	last.Coeffs[0][0].SetFloat64(0.5)
++	composition[len(composition)-1] = last
++	poly := polynomial.NewEvaluator(params, eval)
++	target := params.DefaultScale().Div(rlwe.NewScale(2))
++	compare := func(input *rlwe.Ciphertext, reserve int) *rlwe.Ciphertext {
++		for i, polynomial := range composition {
++			needed := polynomial.Depth()
++			if i == len(composition)-1 {
++				needed += reserve
++			}
++			if input.Level() < needed {
++				input = refresh(input)
++			}
++			input = must(poly.Evaluate(input, polynomial, target))
++			input.Scale = params.DefaultScale()
++			input = must(eval.AddNew(input, must(eval.ConjugateNew(input))))
++		}
++		return input
++	}
++	stepInput = compare(stepInput, 6)
++	validMask, paddingMask := make([]float64, len(lanes)), make([]float64, len(lanes))
++	for i := range validMask {
++		if i < validPairs {
++			validMask[i] = 1
++		} else {
++			paddingMask[i] = 1
++		}
++	}
++	gate := must(eval.AddNew(project(stepInput, validMask), paddingMask))
++	best := must(eval.AddNew(right, must(multiplyRescale(eval, gate, delta))))
++	var local, stages []*rlwe.Ciphertext
++	var refreshesByStage []int
++	value := best
++	for value.Slots() > 1 {
++		before := refreshes
++		if value.Level() < 3 {
++			const scoreGain = 128
++			value = refresh(must(eval.MulNew(value, scoreGain)))
++			value.Scale = value.Scale.Mul(rlwe.NewScale(scoreGain))
++			if err := eval.SetScale(value, params.DefaultScale()); err != nil {
++				t.Fatal(err)
++			}
++		}
++		half := value.Slots() / 2
++		peer := must(eval.RotateNew(value, half))
++		difference := must(eval.SubNew(value, peer))
++		weight := compare(must(eval.MulNew(difference, comparisonGain)), 5)
++		local = append(local, weight)
++		mixed := must(eval.AddNew(peer, must(multiplyRescale(eval, weight, difference))))
++		mirror := must(eval.RotateNew(mixed, half))
++		value = must(eval.AddNew(mixed, mirror))
++		value.Scale = value.Scale.Mul(rlwe.NewScale(2))
++		value.LogDimensions.Cols--
++		if err := eval.SetScale(value, params.DefaultScale()); err != nil {
++			t.Fatal(err)
++		}
++		stages = append(stages, value)
++		refreshesByStage = append(refreshesByStage, refreshes-before)
++		t.Logf("folded to %d active slots at level %d", value.Slots(), value.Level())
++	}
++	expandedMasks := make([]*rlwe.Ciphertext, len(local))
++	for i, weight := range local {
++		expandedMasks[i] = weight.CopyNew()
++		expandedMasks[i].LogDimensions.Cols = logSlots
++	}
++	balanced := func(factors []*rlwe.Ciphertext) *rlwe.Ciphertext {
++		for len(factors) > 1 {
++			var next []*rlwe.Ciphertext
++			for i := 0; i+1 < len(factors); i += 2 {
++				next = append(next, must(multiplyRescale(eval, factors[i], factors[i+1])))
++			}
++			if len(factors)%2 != 0 {
++				next = append(next, factors[len(factors)-1])
++			}
++			factors = next
++		}
++		return factors[0]
++	}
++	otherLane := must(eval.AddNew(must(eval.MulNew(gate, -1)), 1.0))
++	makeMasks := func(lift bool) []*rlwe.Ciphertext {
++		prepare := func(input *rlwe.Ciphertext) *rlwe.Ciphertext { return input }
++		if lift {
++			prepare = func(input *rlwe.Ciphertext) *rlwe.Ciphertext {
++				out := must(eval.MulNew(input, 2))
++				out.Scale = out.Scale.Mul(rlwe.NewScale(2))
++				return out
++			}
++		}
++		factors := make([]*rlwe.Ciphertext, len(expandedMasks))
++		for i, local := range expandedMasks {
++			factors[i] = prepare(local)
++		}
++		shared := balanced(factors[:8])
++		var masks []*rlwe.Ciphertext
++		for _, lane := range []*rlwe.Ciphertext{gate, otherLane} {
++			tail := append(append([]*rlwe.Ciphertext(nil), factors[8:]...), prepare(lane))
++			masks = append(masks, must(multiplyRescale(eval, shared, balanced(tail))))
++		}
++		return masks
++	}
++	baselineStarted := time.Now()
++	baselineMasks := makeMasks(false)
++	baselineMaskSeconds := time.Since(baselineStarted).Seconds()
++	liftedStarted := time.Now()
++	outputs := makeMasks(true)
++	liftedMaskSeconds := time.Since(liftedStarted).Seconds()
++	elapsed := time.Since(start)
++	head, err := readClientHead(os.Getenv("RADEON_VOCABULARY_HEAD"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	feedback, err := prepareEmbeddingFeedback(params, head)
++	if err != nil {
++		t.Fatal(err)
++	}
++	feedback.level = 1
++	replyParams, err := vocabularyReplyParameters(params)
++	if err != nil {
++		t.Fatal(err)
++	}
++	replySecret := rlwe.NewKeyGenerator(replyParams).GenSecretKeyNew()
++	replyVerifier := rlwe.NewDecryptor(replyParams, replySecret)
++	outputKeys := makeVocabularyOutputKeys(feedback, secret, replySecret)
++	outputsWithHead, outputErr := makeVocabularyOutputs(feedback, [2]*rlwe.Ciphertext{outputs[0], outputs[1]}, replyParams, outputKeys)
++	for _, context := range []*context{full, sparse} {
++		if context.moddown.failure != nil || context.moddown.fallbacks != 0 || context.moddown.calls == 0 ||
++			context.gadget.calls == 0 || context.refreshes == 0 ||
++			context.boot.ModUpMeasurement.Calls != context.refreshes {
++			t.Fatal("tournament did not execute both Radeon refresh contexts without fallback")
++		}
++	}
++
++	oracle := make([]float64, len(lanes))
++	for i, score := range lanes {
++		oracle[i] = real(score)
++		if i < validPairs {
++			oracle[i] = math.Max(oracle[i], imag(score))
++		}
++	}
++	shapes := []int{len(lanes)}
++	var scoreErrors []float64
++	for _, stage := range append([]*rlwe.Ciphertext{best}, stages...) {
++		if stage.Slots() != len(oracle) {
++			next := make([]float64, len(oracle)/2)
++			for i := range next {
++				next[i] = math.Max(oracle[i], oracle[i+len(next)])
++			}
++			oracle = next
++			shapes = append(shapes, stage.Slots())
++		}
++		if stage.Slots() != len(oracle) {
++			t.Fatal("the half-fold did not reduce the active slots")
++		}
++		decoded := make([]float64, len(oracle))
++		if err := encoder.Decode(client.DecryptNew(stage), decoded); err != nil {
++			t.Fatal(err)
++		}
++		var worst float64
++		for i, score := range decoded {
++			worst = math.Max(worst, math.Abs(score-oracle[i]))
++		}
++		scoreErrors = append(scoreErrors, worst)
++	}
++	groupWeights := make([]float64, len(lanes))
++	for i := range groupWeights {
++		groupWeights[i] = 1
++	}
++	for _, localGate := range local {
++		decoded := make([]float64, localGate.Slots())
++		if err := encoder.Decode(client.DecryptNew(localGate), decoded); err != nil {
++			t.Fatal(err)
++		}
++		for i := range groupWeights {
++			groupWeights[i] *= decoded[i%len(decoded)]
++		}
++	}
++	leftWeights := make([]float64, len(lanes))
++	if err := encoder.Decode(client.DecryptNew(gate), leftWeights); err != nil {
++		t.Fatal(err)
++	}
++	type maskReport struct {
++		Token            int     `json:"token"`
++		Level            int     `json:"level"`
++		LogScale         float64 `json:"log_scale"`
++		L1Error          float64 `json:"mask_l1_error"`
++		ComparisonL1     float64 `json:"comparison_factor_l1_error"`
++		ProductL1        float64 `json:"ciphertext_product_l1_error"`
++		MaxPaddingWeight float64 `json:"maximum_padding_weight"`
++	}
++	checkMasks := func(outputs []*rlwe.Ciphertext) maskReport {
++		result := maskReport{
++			Token: -1, Level: min(outputs[0].Level(), outputs[1].Level()),
++			LogScale: math.Log2(outputs[0].Scale.Float64()),
++		}
++		maxWeight := math.Inf(-1)
++		for lane, output := range outputs {
++			decoded := make([]float64, len(lanes))
++			if err := encoder.Decode(client.DecryptNew(output), decoded); err != nil {
++				t.Fatal(err)
++			}
++			for i, weight := range decoded {
++				token := lane*len(lanes) + i
++				want := 0.0
++				if token == winner {
++					want = 1
++				}
++				if weight > maxWeight {
++					maxWeight, result.Token = weight, token
++				}
++				if token >= headVocabulary {
++					result.MaxPaddingWeight = math.Max(result.MaxPaddingWeight, math.Abs(weight))
++				}
++				result.L1Error += math.Abs(weight - want)
++				laneWeight := leftWeights[i]
++				if lane == 1 {
++					laneWeight = 1 - laneWeight
++				}
++				product := laneWeight * groupWeights[i]
++				result.ComparisonL1 += math.Abs(product - want)
++				result.ProductL1 += math.Abs(product - weight)
++			}
++		}
++		return result
++	}
++	baselineMask := checkMasks(baselineMasks)
++	liftedMask := checkMasks(outputs)
++	found, maskError, outputLevel := liftedMask.Token, liftedMask.L1Error, liftedMask.Level
++	t.Logf("baseline mask error %.9g, lifted mask error %.9g", baselineMask.L1Error, liftedMask.L1Error)
++	worstScoreError := 0.0
++	for _, err := range scoreErrors {
++		worstScoreError = math.Max(worstScoreError, err)
++	}
++	wireToken := -1
++	var feedbackGap valueError
++	if outputErr == nil {
++		wireToken, feedbackGap, outputErr = outputsWithHead.verify(params, replyParams, client, replyVerifier, head.embed(winner))
++	}
++	outputsPassed := outputErr == nil && wireToken == winner && feedbackGap.MaxAbsolute < 2e-6
++	encryptedOutputs := map[string]any{
++		"token": wireToken, "reply_bytes": outputsWithHead.reply.Len(), "reply_seconds": outputsWithHead.replySeconds,
++		"feedback_channels": blockWidth, "feedback_seconds": outputsWithHead.embeddingSeconds, "passed": outputsPassed,
++	}
++	if outputErr != nil {
++		encryptedOutputs["output_error"] = outputErr.Error()
++		t.Logf("encrypted output failed: %v", outputErr)
++	} else {
++		encryptedOutputs["max_feedback_error"] = feedbackGap.MaxAbsolute
++		encryptedOutputs["relative_feedback_rms"] = feedbackGap.RelativeRMS
++		t.Logf("compact reply token %d, feedback error %.9g, output check %v",
++			wireToken, feedbackGap.MaxAbsolute, outputsPassed)
++	}
++	passed := found == winner && maskError < 2e-4 && worstScoreError < 2e-5 && outputLevel >= 1 && outputsPassed
++	t.Logf("full tournament selected %d of %d, score error %.9g, mask error %.9g, output level %d",
++		found, winner, worstScoreError, maskError, outputLevel)
++	if err := writeJSONReport(report, map[string]any{
++		"scope":          "Full-width GPU-assisted CKKS tournament through all groups of one trained public score vector. One shared key mapping serves full-width and sparse refresh contexts.",
++		"fixture_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)),
++		"expected_token": winner, "selected_token": found, "nearest_score_gap": margin,
++		"ring_degree": params.N(), "active_slots": shapes, "valid_tokens": headVocabulary,
++		"max_score_error": worstScoreError, "score_errors_by_stage": scoreErrors,
++		"mask_l1_error": maskError, "maximum_padding_weight": liftedMask.MaxPaddingWeight, "mask_level": outputLevel,
++		"refreshes": refreshes, "fold_refreshes_by_stage": refreshesByStage,
++		"gpu_key_switches": full.gadget.calls + sparse.gadget.calls, "gpu_mod_down": full.moddown.calls + sparse.moddown.calls,
++		"context_key_bytes": len(mapping), "elapsed_seconds": elapsed.Seconds(), "passed": passed,
++		"full_context_refreshes": full.refreshes, "sparse_context_refreshes": sparse.refreshes,
++		"full_context_refresh_seconds": full.seconds, "sparse_context_refresh_seconds": sparse.seconds,
++		"baseline_mask": baselineMask, "lifted_mask": liftedMask,
++		"baseline_mask_seconds": baselineMaskSeconds, "lifted_mask_seconds": liftedMaskSeconds,
++		"encrypted_outputs": encryptedOutputs,
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if !passed {
++		t.Fatal("full-width opposite-half tournament missed the final mask precision gate")
++	}
++}
+diff --git a/ckks/vocabulary_feedback_test.go b/ckks/vocabulary_feedback_test.go
+index cbc9d4e..f592044 100644
+--- a/ckks/vocabulary_feedback_test.go
++++ b/ckks/vocabulary_feedback_test.go
+@@ -12,7 +12,7 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/utils"
+ )
+ 
+-func TestRadeonFactoredOneRescaleEmbedding(t *testing.T) {
++func TestRadeonEmbeddingFeedback(t *testing.T) {
+ 	path := os.Getenv("RADEON_VOCABULARY_HEAD")
+ 	if path == "" {
+ 		t.Skip("set RADEON_VOCABULARY_HEAD")
+@@ -29,7 +29,6 @@ func TestRadeonFactoredOneRescaleEmbedding(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	p.level = 1
+ 	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -62,8 +61,7 @@ func TestRadeonFactoredOneRescaleEmbedding(t *testing.T) {
+ 		{"paired-and-padding", []entry{{1023, 0.875}, {p.slots + 1023, 0.125}, {headVocabulary, 1}}},
+ 	}
+ 	for sampleIndex, sample := range tests {
+-		// The lifted 16-factor product reaches approximately 2^51.
+-		scales := []float64{1, 1 << 16}
++		scales := []float64{1, 128}
+ 		if sampleIndex%2 != 0 {
+ 			slices.Reverse(scales)
+ 		}
+@@ -75,7 +73,6 @@ func TestRadeonFactoredOneRescaleEmbedding(t *testing.T) {
+ 			t.Run(sample.name+"/"+scaleName, func(t *testing.T) {
+ 				plain := ckks.NewPlaintext(params, p.level)
+ 				plain.Scale = params.DefaultScale().Mul(rlwe.NewScale(scaleFactor))
+-				p.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[p.level])).Div(plain.Scale)
+ 				plain.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
+ 				values := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
+ 				expected := make([]float64, blockWidth)
+@@ -129,20 +126,8 @@ func TestRadeonFactoredOneRescaleEmbedding(t *testing.T) {
+ 				}
+ 				t.Logf("%s degree %d: %d groups, %d exact residues, %d feedback channels, mask error %.9g, input effect %.9g, circuit effect %.9g, total effect %.9g",
+ 					gpu.name, params.N(), groups, stats.Coefficients, blockWidth, maskError, inputEffect.MaxAbsolute, circuitEffect.MaxAbsolute, totalEffect.MaxAbsolute)
+-				_, gateErr := checkValues(actual, expected, 2e-6, 2e-5)
+-				if path := os.Getenv("RADEON_FEEDBACK_PORT_REPORT"); path != "" {
+-					if err := writeJSONReport(path, map[string]any{
+-						"scope": "A known encrypted mask through the one-rescale embedding port to the factored evaluator.",
+-						"case":  sample.name, "input_log_scale": math.Log2(plain.Scale.Float64()),
+-						"input_level": p.level, "output_level": out.Level(), "ring_degree": params.N(),
+-						"exact_coefficient_checks": stats.Coefficients, "channels": blockWidth,
+-						"max_error": totalEffect.MaxAbsolute, "relative_rms": totalEffect.RelativeRMS, "passed": gateErr == nil,
+-					}); err != nil {
+-						t.Fatal(err)
+-					}
+-				}
+-				if gateErr != nil {
+-					t.Fatal(gateErr)
++				if _, err := checkValues(actual, expected, 2e-6, 2e-5); err != nil {
++					t.Fatal(err)
+ 				}
+ 			})
+ 		}

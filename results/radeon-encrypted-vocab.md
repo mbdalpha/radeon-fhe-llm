@@ -166,7 +166,7 @@ The mixed-context run used a 32-slot refresh context for the last ten refreshes.
 
 Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [opposite-half test patch](radeon-opposite-half-test.patch). Set `RADEON_OPPOSITE_HALF_REPORT` and run `TestOppositeHalfEncryptedTournament`. Set `RADEON_OPPOSITE_HALF_SPARSE=1` to exercise the mixed contexts.
 
-The full-width Radeon run carried all 50,277 trained logits through every fold and selected the expected token 247. The maximum absolute group score error was 4.93 × 10⁻⁶. The final level-one mask had L1 error 9.87 × 10⁻⁴ and exceeded its 2 × 10⁻⁴ gate. The diagnostic took 949.14 seconds after setup and used 33 refreshes with a single full-slot context. This establishes the score path and winner rank for one fixture. The full-width mask still needs correction before it meets the feedback gate. [Full tournament measurements](radeon-wide-opposite-half.json)
+The first full-width Radeon run carried all 50,277 trained logits through every fold and selected the expected token 247. The maximum absolute group score error was 4.93 × 10⁻⁶. The final level-one mask had L1 error 9.87 × 10⁻⁴ and exceeded its 2 × 10⁻⁴ gate. The diagnostic took 949.14 seconds after setup and used 33 refreshes with a single full-slot context. [First full tournament measurements](radeon-wide-opposite-half.json)
 
 Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys), the league patch, and the [full-width opposite-half test patch](radeon-wide-opposite-half-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_SELECTOR_WIDE_HALF_REPORT` to a report path. Run `TestRadeonOppositeHalfFullVocabulary` with Radeon OpenCL and the patched Lattigo module.
 
@@ -174,9 +174,28 @@ Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-compon
 
 A degree-65,536 CPU check used the same two encrypted Boolean factors with and without an integer scale lift. Multiplying the encrypted coefficients and their scale by 256 preserved their decoded values. The added L1 error from the last ciphertext multiplication fell from 4.89 × 10⁻⁴ to 7.47 × 10⁻⁹. The factor error was 4.45 × 10⁻⁴ in both arms. [Final product measurements](radeon-mask-root-scale.json)
 
-A second CPU check combined 16 exact encrypted Boolean factors using the full two-lane mask layout. The original product's L1 error was 9.89 × 10⁻⁴. Doubling each ciphertext and its scale before the balanced product reduced the error to 4.59 × 10⁻⁷. The output retained level one and had scale near 2⁵¹. This reproduces the size of the full tournament's mask error using exact gates. The Radeon tournament will test the same change with the actual comparison outputs and measure the resulting embedding and compact reply. [Matched full-degree mask measurements](radeon-matched-full-mask-scale.json)
+A second CPU check combined 16 exact encrypted Boolean factors using the full two-lane mask layout. The original product's L1 error was 9.89 × 10⁻⁴. Doubling each ciphertext and its scale before the balanced product reduced the error to 4.59 × 10⁻⁷. The output retained level one and had scale near 2⁵¹. This reproduces the size of the first full tournament's mask error using exact gates. [Matched full-degree mask measurements](radeon-matched-full-mask-scale.json)
 
 Use the combined refresh and key mapping setup. Apply the [last product test patch](radeon-mask-root-scale-test.patch) or the [matched full-mask test patch](radeon-matched-full-mask-scale-test.patch). Run `TestMaskRootScale` or `TestMatchedFullWidthMaskProduct` using the patched Lattigo module. Set `RADEON_MASK_ROOT_SCALE_REPORT` or `RADEON_MASK_PRECISION_REPORT` to save a report.
+
+#### Produce feedback and a compact reply from all encrypted scores
+
+The RX 5700 XT selected token 247 from one encrypted fixture of 50,277 trained scores. The same comparison ciphertexts fed both mask products. The original product's L1 error was 9.86 × 10⁻⁴. Lifting the scale reduced it to 1.08 × 10⁻⁶, below the 2 × 10⁻⁴ gate. The maximum group score error was 4.87 × 10⁻⁶. [Device measurements](radeon-wide-mixed-feedback.json)
+
+The evaluator used the lifted mask to compute the tied 1,024-channel embedding and a 131,390-byte reply under the separate reply key. Both outputs were complete before test decryption. The compact reply decoded to token 247. The feedback embedding had a maximum absolute error of 1.08 × 10⁻⁶ and a relative RMS error of 2.05 × 10⁻⁵. This check starts with encrypted scores, and the client and evaluator run in one test process.
+
+The tournament took 766.39 seconds, including both mask products and excluding key setup and output projections. It used 13 refreshes in the 32,768-slot context and 20 in the 1,024-slot context. Both shared one 9.07 GB key mapping. The subsequent embedding and reply computation took 68.87 and 0.39 seconds. The test ran once on public inputs.
+
+Prepare the [factored evaluator and the lifted-scale feedback patch](#check-the-one-rescale-projection-at-the-lifted-mask-scale). Apply the [league test patch](radeon-encrypted-selector-league-test.patch), [compact reply test patch](radeon-token-reply-test.patch), and [mixed-context test patch](radeon-wide-mixed-feedback-test.patch). Export the score fixture with the [coefficient screen](#size-an-integer-gain-for-the-paired-refresh). Set `RADEON_VOCABULARY_HEAD` to the same client head and run the test with the patched Lattigo module.
+
+```bash
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
+	RADEON_VOCABULARY_HEAD="$reference/client-head.bin" \
+	RADEON_SELECTOR_GAIN_FIXTURE="$run/tightest-score-fixture.bin" \
+	RADEON_SELECTOR_WIDE_MIXED_REPORT="$PWD/radeon-wide-mixed-feedback.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -v -count=1 -timeout 32m \
+	-modfile "$build/trained.mod" -run '^TestRadeonMixedContextFullVocabulary$' .
+```
 
 #### Switch a periodic mask subtree to a smaller ring
 
@@ -211,7 +230,7 @@ The two degree-65,536 evaluators shared one 9.07 GB coefficient mapping and refr
 | 32,768 slots | 24.43 s | 23.88–25.85 s | 42 | 54 |
 | 1,024 slots | 15.52 s | 15.38–16.19 s | 22 | 34 |
 
-The sparse context finished sooner in all five timed pairs. The median paired reduction was 36.6%. The maximum absolute score error was 1.68 × 10⁻⁷ in the full-width context and 3.16 × 10⁻⁸ in the sparse context. The timing covers one refresh of folded scores. Speed and precision inside the full tournament remain to be measured with the sparse context.
+The sparse context finished sooner in all five timed pairs. The median paired reduction was 36.6%. The maximum absolute score error was 1.68 × 10⁻⁷ in the full-width context and 3.16 × 10⁻⁸ in the sparse context. The timing covers one refresh of folded scores. The mixed-context tournament above verifies the full selector in a separate run.
 
 Use the combined refresh and key mapping setup and apply the [Radeon sparse refresh test patch](radeon-shared-sparse-refresh-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_MATCHED_SPARSE_GPU_REPORT` to a report path. Run `TestRadeonSharedSparseRefresh`.
 
