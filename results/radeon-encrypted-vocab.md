@@ -59,6 +59,14 @@ A repeat checked all 32,768 outputs. The winner matched again at a margin of 0.0
 
 To repeat the diagnostic, use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys). Apply the [wide test patch](radeon-selector-wide-refresh-test.patch), set `RADEON_SELECTOR_WIDE_REPORT` to a report path in a private writable directory, and run `TestRadeonWideSelectorRefresh` with the patched Lattigo module. The test writes its result before reporting a precision failure.
 
+#### Size an integer gain for the paired refresh
+
+The two vocabulary lanes can share the real and imaginary parts of one ciphertext. For the six trained fixtures, the screen divided the logits by 64 and computed the packed CKKS plaintext coefficients. A 32-fold gain used at most 11.9% of the profile’s nominal message range. The calculation uses the default message ratio of 256 and the evaluator’s scale and first modulus. [Pinned Lattigo parameters](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/parameters_literal.go) · [Coefficient measurements](radeon-wide-refresh-gain.json)
+
+The smallest resulting top-two margin was 2.30 × 10⁻⁵. Leaving a comparison margin of 10⁻⁵ gives an error budget of 6.49 × 10⁻⁶ per logit. In a plaintext stress test, the unscaled error from the earlier real-slot refresh changed the result. With the error divided by 32, the four-stage sign amplification recovered the exact one-hot mask. The two-stage sign amplification still put substantial weight on other tokens. The paired Radeon test will measure whether gain 32 leaves that margin in ciphertext. [Stress test](radeon-wide-refresh-gain.json)
+
+Run the [coefficient screen](screen-radeon-wide-refresh-gain.py) with the public trained head and final-block fixture. Pass `--probe-out` to export the weakest-margin score row for the paired refresh test.
+
 ### Group the vocabulary scores
 
 The [grouped screen](screen-radeon-grouped-cutmax.py) used eight synthetic 50,277-score arrays, a 35-fractional-bit grid, and exact square root and division. With groups of 128, the four-round local and four-round final configuration picked 6 of 8 winners. Supplying the exact maximum from each group to the final stage picked the correct group in all eight cases. Twelve local rounds still picked 6 of 8 winners because residual weight on other tokens shifted the weighted finalist scores.

@@ -1,0 +1,272 @@
+{
+  "scope": "Plaintext coefficient headroom for two score lanes packed in one complex ciphertext. The gain estimate assumes unchanged absolute refresh error and uses a separate synthetic real-slot measurement.",
+  "inputs": {
+    "head": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+    "fixture": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70"
+  },
+  "slots": 32768,
+  "q0": "8796090007553",
+  "log_default_scale": 35,
+  "log_message_ratio": 8,
+  "public_logit_divisor": 64,
+  "discrimination_margin": 1e-05,
+  "synthetic_real_refresh_max_error": 0.00017607838702001638,
+  "gain_sweep": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64,
+    128
+  ],
+  "cases": [
+    {
+      "winner": 806,
+      "comparison_margin": 0.0004825010713704561,
+      "comparison_error_budget_per_logit": 0.00023625053568522802,
+      "gain_needed_under_constant_error_assumption": 1,
+      "strategies": [
+        {
+          "strategy": "uncentred",
+          "max_clear_coefficient": 0.0037133755164370894,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "shared_mean_subtracted",
+          "max_clear_coefficient": 0.0016663061377060768,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "lane_means_subtracted",
+          "max_clear_coefficient": 2.834877866638333e-05,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        }
+      ]
+    },
+    {
+      "winner": 1774,
+      "comparison_margin": 0.00021996410742078408,
+      "comparison_error_budget_per_logit": 0.00010498205371039204,
+      "gain_needed_under_constant_error_assumption": 2,
+      "strategies": [
+        {
+          "strategy": "uncentred",
+          "max_clear_coefficient": 0.0013235718746320638,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "shared_mean_subtracted",
+          "max_clear_coefficient": 0.0005607899498489813,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "lane_means_subtracted",
+          "max_clear_coefficient": 1.5664875995288427e-05,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        }
+      ]
+    },
+    {
+      "winner": 273,
+      "comparison_margin": 5.6785054236990935e-05,
+      "comparison_error_budget_per_logit": 2.3392527118495468e-05,
+      "gain_needed_under_constant_error_assumption": 8,
+      "strategies": [
+        {
+          "strategy": "uncentred",
+          "max_clear_coefficient": 0.001962891348963097,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "shared_mean_subtracted",
+          "max_clear_coefficient": 0.0008516265017911043,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "lane_means_subtracted",
+          "max_clear_coefficient": 1.9022230029691718e-05,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        }
+      ]
+    },
+    {
+      "winner": 806,
+      "comparison_margin": 0.0004825010713704561,
+      "comparison_error_budget_per_logit": 0.00023625053568522802,
+      "gain_needed_under_constant_error_assumption": 1,
+      "strategies": [
+        {
+          "strategy": "uncentred",
+          "max_clear_coefficient": 0.0037133755164370894,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "shared_mean_subtracted",
+          "max_clear_coefficient": 0.0016663061377060768,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "lane_means_subtracted",
+          "max_clear_coefficient": 2.834877866638333e-05,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        }
+      ]
+    },
+    {
+      "winner": 273,
+      "comparison_margin": 0.00013015070266033778,
+      "comparison_error_budget_per_logit": 6.007535133016889e-05,
+      "gain_needed_under_constant_error_assumption": 4,
+      "strategies": [
+        {
+          "strategy": "uncentred",
+          "max_clear_coefficient": 0.001308362528433997,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "shared_mean_subtracted",
+          "max_clear_coefficient": 0.000541085473843168,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "lane_means_subtracted",
+          "max_clear_coefficient": 1.8403212449713905e-05,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        }
+      ]
+    },
+    {
+      "winner": 247,
+      "comparison_margin": 2.2971780615756165e-05,
+      "comparison_error_budget_per_logit": 6.485890307878082e-06,
+      "gain_needed_under_constant_error_assumption": 32,
+      "strategies": [
+        {
+          "strategy": "uncentred",
+          "max_clear_coefficient": 0.0016126887808742907,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "shared_mean_subtracted",
+          "max_clear_coefficient": 0.000698292203043151,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        },
+        {
+          "strategy": "lane_means_subtracted",
+          "max_clear_coefficient": 1.828574229166409e-05,
+          "max_nominal_gain_in_sweep": 128,
+          "coefficients_above_nominal_range_at_gain_32": 0,
+          "estimated_gain_fits_nominal_range": true
+        }
+      ]
+    }
+  ],
+  "tightest_fixture_row": 5,
+  "probe_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "tightest_fixture_stress": {
+    "scope": "A plaintext stress test on one trained score row. An imposed perturbation lowers the reference winner and raises every other logit. Post-gain noise is a conditional calculation from the synthetic real refresh measurement.",
+    "reference_winner": 247,
+    "cases": [
+      {
+        "assumed_gain": null,
+        "perturbation_per_logit": 0,
+        "boost_stages": 2,
+        "selected_token": 247,
+        "matches_original": true,
+        "mask_l1_error_when_matching_original": 0.5867778252577409
+      },
+      {
+        "assumed_gain": null,
+        "perturbation_per_logit": 0,
+        "boost_stages": 4,
+        "selected_token": 247,
+        "matches_original": true,
+        "mask_l1_error_when_matching_original": 0.0
+      },
+      {
+        "assumed_gain": 1,
+        "perturbation_per_logit": 0.00017607838702001638,
+        "boost_stages": 2,
+        "selected_token": 17860,
+        "matches_original": false,
+        "mask_l1_error_when_matching_original": null
+      },
+      {
+        "assumed_gain": 1,
+        "perturbation_per_logit": 0.00017607838702001638,
+        "boost_stages": 4,
+        "selected_token": 840,
+        "matches_original": false,
+        "mask_l1_error_when_matching_original": null
+      },
+      {
+        "assumed_gain": 16,
+        "perturbation_per_logit": 1.1004899188751024e-05,
+        "boost_stages": 2,
+        "selected_token": 247,
+        "matches_original": true,
+        "mask_l1_error_when_matching_original": 0.6754280341265257
+      },
+      {
+        "assumed_gain": 16,
+        "perturbation_per_logit": 1.1004899188751024e-05,
+        "boost_stages": 4,
+        "selected_token": 247,
+        "matches_original": true,
+        "mask_l1_error_when_matching_original": 0.04104348854161799
+      },
+      {
+        "assumed_gain": 32,
+        "perturbation_per_logit": 5.502449594375512e-06,
+        "boost_stages": 2,
+        "selected_token": 247,
+        "matches_original": true,
+        "mask_l1_error_when_matching_original": 0.6309762018499896
+      },
+      {
+        "assumed_gain": 32,
+        "perturbation_per_logit": 5.502449594375512e-06,
+        "boost_stages": 4,
+        "selected_token": 247,
+        "matches_original": true,
+        "mask_l1_error_when_matching_original": 0.0
+      }
+    ]
+  }
+}
