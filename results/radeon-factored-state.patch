@@ -1,0 +1,23 @@
+diff --git a/ckks/normalization.go b/ckks/normalization.go
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -4,6 +4,7 @@
+ 	"fmt"
+ 	"math"
+ 	"math/bits"
++	"os"
+ 	"strconv"
+ 	"time"
+ 
+@@ -118,6 +119,11 @@
+ 	if params.LogN() == 16 {
+ 		// More auxiliary primes reduce the number of key-switching digits.
+ 		literal.LogP = []int{56, 56, 56, 56, 56, 56}
++		if os.Getenv("RADEON_TEST_FACTORED_BOOTSTRAP") == "1" {
++			literal.LogP = []int{56, 56, 56, 56, 56}
++			literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++			literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++		}
+ 	}
+ 	return bootstrapping.NewParametersFromLiteral(params, literal)
+ }

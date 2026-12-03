@@ -1,0 +1,33 @@
+{
+  "layout": "factored",
+  "checkpoint_blocks": [
+    4,
+    5,
+    6
+  ],
+  "shared_normalization": [
+    5
+  ],
+  "encrypted_replies": 2,
+  "checked_output_values": 2048,
+  "max_absolute_output_error": 1.86e-06,
+  "refreshes_per_reply": [
+    4,
+    4
+  ],
+  "radeon_key_switch_products": 176,
+  "refresh_seconds_per_reply": [
+    64.286,
+    63.39
+  ],
+  "block_evaluation_seconds_per_reply": [
+    116.856,
+    116.633
+  ],
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "residual_modulus_primes": 14,
+  "packed_projection_groups": 384,
+  "seeded_request_bytes": 4562967349,
+  "elapsed_test_seconds": 323.09
+}

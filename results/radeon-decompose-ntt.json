@@ -1,0 +1,111 @@
+{
+  "device": "AMD Radeon RX 5700 XT",
+  "processor": "AMD Ryzen 9 3900X",
+  "ring_degree": 65536,
+  "go_max_procs": 2,
+  "lattigo_version": "v6.2.0",
+  "warmup_pairs_per_shape": 1,
+  "timed_pairs_per_shape": 6,
+  "alternating_arm_order": true,
+  "input": "Uniform synthetic RNS polynomial on the tuned bootstrap primes. Each pair uses the same input.",
+  "timer": "Complete digit decomposition. Both paths use two CPU workers for inverse transforms and basis extension. The GPU path includes forward transforms, staging, transfers, and readback.",
+  "parity": "Check every resulting word modulo its prime, including the warmup.",
+  "shapes": [
+    {
+      "level_q": 18,
+      "level_p": 5,
+      "gpu_transforms_per_input": 81,
+      "digits": 4,
+      "checked_words": 45875200,
+      "timed_pairs": [
+        {
+          "two_worker_cpu_ms": 61.903411,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 61.505642
+        },
+        {
+          "two_worker_cpu_ms": 59.390172,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 62.19446
+        },
+        {
+          "two_worker_cpu_ms": 60.574067,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 62.767888
+        },
+        {
+          "two_worker_cpu_ms": 60.686556,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 61.919641
+        },
+        {
+          "two_worker_cpu_ms": 60.590187,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 61.835122
+        },
+        {
+          "two_worker_cpu_ms": 60.026499,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 61.650663
+        }
+      ],
+      "device_bytes_written_and_read_per_offload": 84934656,
+      "summary": {
+        "two_worker_cpu_ms": [
+          59.390172,
+          60.582127,
+          61.903411
+        ],
+        "two_worker_cpu_basis_and_gpu_ntt_ms": [
+          61.505642,
+          61.8773815,
+          62.767888
+        ],
+        "paired_median_reduction_percent": -2.38,
+        "offload_wins": 1
+      }
+    },
+    {
+      "level_q": 24,
+      "level_p": 5,
+      "gpu_transforms_per_input": 130,
+      "digits": 5,
+      "checked_words": 71106560,
+      "timed_pairs": [
+        {
+          "two_worker_cpu_ms": 110.097482,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 94.922278
+        },
+        {
+          "two_worker_cpu_ms": 122.928376,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 131.32861
+        },
+        {
+          "two_worker_cpu_ms": 110.263332,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 95.589785
+        },
+        {
+          "two_worker_cpu_ms": 163.156912,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 131.036331
+        },
+        {
+          "two_worker_cpu_ms": 162.827333,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 100.381934
+        },
+        {
+          "two_worker_cpu_ms": 120.766896,
+          "two_worker_cpu_basis_and_gpu_ntt_ms": 95.635865
+        }
+      ],
+      "device_bytes_written_and_read_per_offload": 136314880,
+      "summary": {
+        "two_worker_cpu_ms": [
+          110.097482,
+          121.847636,
+          163.156912
+        ],
+        "two_worker_cpu_basis_and_gpu_ntt_ms": [
+          94.922278,
+          98.0088995,
+          131.32861
+        ],
+        "paired_median_reduction_percent": 16.735,
+        "offload_wins": 5
+      }
+    }
+  ]
+}

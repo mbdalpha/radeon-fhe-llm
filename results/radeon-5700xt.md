@@ -716,6 +716,17 @@ The two-worker session ran first. Its follow-up block evaluation was 9.1% shorte
 
 A separate RX 5700 XT test measured a synthetic projection group at degree 65,536 with seven 30-bit primes and 32 baby rotations. Both kernels used the same 64-bit buffers and transfer sizes. The warm median fell from 4.777 ms with 64-bit arithmetic to 2.492 ms with 32-bit arithmetic. The ranges were 4.383 to 4.834 ms and 2.320 to 2.660 ms across six alternating pairs. Every result agreed with an independent modular dot product. The screen covers a 30-bit projection group. The tuned decoder uses a different modulus chain. [OpenCL measurements](radeon-arithmetic-screen.json)
 
+#### Move forward transforms to the Radeon during decomposition
+
+Digit decomposition prepares the RNS polynomials for a key-switch product. Both benchmark arms used two CPU workers for inverse transforms and basis extension. The offload arm ran the forward transforms on the RX 5700 XT with host staging, transfer, and readback inside the timer. The benchmark used the tuned degree-65,536 bootstrap primes and the same synthetic polynomial in each pair. The two paths agreed on all 116,981,760 checked residues, including the warmups. [Raw decomposition measurements](radeon-decompose-ntt.json)
+
+| Bootstrap shape | CPU median and range | Radeon forward transforms median and range | Offload wins |
+|---|---:|---:|---:|
+| 19 ciphertext primes, six auxiliary primes | 60.58 ms, 59.39–61.90 ms | 61.88 ms, 61.51–62.77 ms | 1 of 6 |
+| 25 ciphertext primes, six auxiliary primes | 121.85 ms, 110.10–163.16 ms | 98.01 ms, 94.92–131.33 ms | 5 of 6 |
+
+The paired median reduction at the larger shape was 16.7%. The Radeon ran 130 forward transforms per input at that shape, with 130 MiB of coefficient rows written and read in total. These timings cover decomposition, before key-switch multiplication.
+
 #### Factor the tuned refresh transforms
 
 The factored layout reduced the two transforms from 253 to 107 total diagonals and from 36 to 22 measured Radeon key-switch products per refresh. The tuned residual parameters stayed fixed at degree 65,536 with 14 modulus primes. Five 56-bit auxiliary primes kept the candidate's bootstrap modulus below the stock layout's value. An earlier run with seven 40-bit auxiliary primes failed the first decrypted comparison. [Matched measurements and rejected trial](radeon-tuned-refresh-layout.json)
@@ -725,7 +736,11 @@ The factored layout reduced the two transforms from 253 to 107 total diagonals a
 | Stock | 19.346 s | 19.088–21.135 s | 36 |
 | Factored | 18.352 s | 18.018–18.672 s | 22 |
 
-The factored layout finished sooner in all five timed pairs. The median paired reduction was 5.6%. Each pair used the same encrypted checkpoint activation and alternated the leading layout. One earlier pair warmed both evaluators. Across all six pairs, the client verified 12,288 decrypted values, with a maximum absolute error of 2.68 × 10⁻⁶. The timing includes key switches, transfers, and computation inside the refresh. Setup and the client checks ran outside the timer. The full decoder continues to use the stock layout.
+The factored layout finished sooner in all five timed pairs. The median paired reduction was 5.6%. Each pair used the same encrypted checkpoint activation and alternated the leading layout. One earlier pair warmed both evaluators. Across all six pairs, the client verified 12,288 decrypted values, with a maximum absolute error of 2.68 × 10⁻⁶. The timing includes key switches, transfers, and computation inside the refresh. Setup and the client checks ran outside the timer.
+
+A split session evaluated trained blocks 4 through 6 with the factored layout and carried encrypted recurrent state across both replies. The client verified all 2,048 output values, with a maximum absolute error of 1.86 × 10⁻⁶. Each reply used four refreshes. The two replies ran 176 Radeon key-switch products and 384 OpenCL projection groups. The request sent 4.563 GB at startup. The measured session covers this three-block slice. [Encrypted state verification](radeon-factored-state.json)
+
+For `TestSplitSessionCarriesState`, apply the [factored layout patch](radeon-factored-state.patch) to the packed evaluator and set `RADEON_TEST_FACTORED_BOOTSTRAP=1`. Use the degree-65,536 profile, packed seeded sessions, and compact time mixing. Pass the adapted model and reference files for blocks 4, 5, and 6. Renumber their six normalization fit rows from block zero before setting `RADEON_VARIANCE_BIAS_FITS`.
 
 Apply the [benchmark patch](radeon-tuned-refresh-layout-benchmark.patch) after the full packed patch stack. Start the same Radeon heartbeat and use the trained block-4 reference fixture.
 
