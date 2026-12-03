@@ -504,6 +504,56 @@ A CPU check ran the final five folds of the shorter selector on two held-out sco
 
 A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed. The complete autonomous Radeon run awaits device measurement.
 
+Reconstruct the shorter-selector evaluator from the public patches. The reconstructed runtime files match the source queued for the device run. The split-session tests also retain the existing optional memory diagnostic.
+
+```bash
+patches="$PWD/results"
+git worktree add --detach ../radeon-autonomous 8318ba673b998f28f3d8e154ea878e42e0358f07
+evaluator=$(cd ../radeon-autonomous && pwd)
+for patch in scale-aligned-14-prime seeded-session radeon-refresh trimmed-seeded-session \
+	compact-time-branch combined-compact-session exact-time-normalization packed-channel-layout \
+	ssm-parallel-branches radeon-factored-state radeon-resident-moddown-refresh \
+	radeon-moddown-generation radeon-modup-refresh-test radeon-modup-session \
+	radeon-residual-key-mapping radeon-mapped-key-components radeon-factored-feedback-lifted-scale-test \
+	radeon-encrypted-selector-league-test radeon-token-reply-test radeon-wide-mixed-feedback-test \
+	radeon-paired-score-handoff radeon-projected-recurrent-feedback-test radeon-autonomous-short-profile; do
+	git -C "$evaluator" apply "$patches/$patch.patch" || exit 1
+done
+```
+
+Set `lattigo` to a writable copy of Lattigo v6.2.0. Generate its `modup_control.go` from the stock evaluator using the Python step in the [modulus-raise benchmark setup](radeon-modup.md#reproduce-the-modulus-raise-benchmark). Then apply the three Lattigo patches below in order. Use the same OpenCL environment as the full-generation check.
+
+```bash
+for patch in lattigo-modup-reuse lattigo-modup-timing lattigo-modup-session-counter; do
+	git -C "$lattigo" apply "$patches/$patch.patch" || exit 1
+done
+run=$(mktemp -d)
+mkdir "$run/key-mapping"
+cp "$evaluator/ckks/go.mod" "$run/evaluator.mod"
+cp "$evaluator/ckks/go.sum" "$run/evaluator.sum"
+go mod edit -replace "github.com/tuneinsight/lattigo/v6=$lattigo" "$run/evaluator.mod"
+go -C "$evaluator/ckks" build -p 2 -modfile "$run/evaluator.mod" -o "$run/radeon-ckks" .
+```
+
+Set `adapted` to the absolute path of the [wider normalization export](../README.md#export-the-wider-normalization-ranges). Start the [Radeon heartbeat](radeon-5700xt.md#reproduce-full-tuned-generation-with-radeon-key-switching). Run the two public replies through one encrypted request.
+
+```bash
+set -o pipefail
+oracle="$patches/tuned-radeon-factored-wider-prefill.json"
+fits="$adapted/fits.json"
+blocks=(-model "$adapted/model/pbd430a-block.bin")
+for i in $(seq -w 1 23); do blocks+=(-model "$adapted/model/pbd430a-block-$i.bin"); done
+jq -c '.prompt_token_ids' "$oracle" | \
+	env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=11GiB \
+	RADEON_GPU_REFRESH=1 RADEON_GPU_MODDOWN=fused RADEON_MODUP_MODE=combined \
+	RADEON_MAPPED_KEY_COMPONENTS=all RADEON_BOOTSTRAP_KEY_DIR="$run/key-mapping" \
+	RADEON_RESIDUAL_KEY_DIR="$run/key-mapping" RADEON_TEST_FACTORED_BOOTSTRAP=1 \
+	RADEON_COMPACT_TIME_BRANCH=1 RADEON_VARIANCE_BIAS_FITS="$fits" RADEON_TRACE_ENCRYPTED_FEEDBACK=1 \
+	"$run/radeon-ckks" -autonomous -block-log-n 16 -gpu 'RX 5700 XT' \
+	-head "$adapted/reference/client-head.bin" -generate 2 "${blocks[@]}" \
+	> "$run/client-replies.jsonl" 2> "$run/evaluator.log"
+```
+
 For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifier checks that the selected embedding reaches the refresh and that the refreshed ciphertext reaches block zero. The CPU control used real CKKS ciphertexts with a substitute model. The verifier rejected substituted inputs, missing records, and a skipped refresh.
 
 For the [shorter selector](#verify-the-shorter-comparisons-on-the-radeon), require its measured 11 wide and 17 sparse refreshes on every reply.
