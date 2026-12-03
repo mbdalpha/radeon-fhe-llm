@@ -22,6 +22,7 @@ PACKED_ROTATION_BYTES = 3_145_880
 PACKED_GROUPS_PER_BLOCK = 64
 FACTORED_PACKED_STARTUP_BYTES = 4_562_967_349
 FACTORED_PRODUCTS_PER_REFRESH = 22
+FACTORED_MOD_DOWN_PER_REFRESH = 34
 
 
 class Evaluation(NamedTuple):
@@ -197,6 +198,25 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     return result
 
 
+def verify_modulus_down(evaluator_log, layout, refreshes):
+    measurements = list(records(
+        evaluator_log, "Radeon modulus-down: ",
+        r"Radeon modulus-down: (fused|staged), (\d+) conversions, (\d+) fallbacks, "
+        r"(\d+) transfer bytes, (\S+) elapsed",
+    ))
+    require(len(measurements) == 1, "expected one GPU modulus-down measurement")
+    mode, conversions, fallbacks, transferred, elapsed = measurements[0]
+    require(mode == layout, "GPU modulus-down layout differs")
+    require(int(conversions) == FACTORED_MOD_DOWN_PER_REFRESH * refreshes and int(fallbacks) == 0,
+            "GPU modulus-down conversion or fallback count differs")
+    duration = seconds(elapsed)
+    require(int(transferred) > 0 and math.isfinite(duration) and duration > 0,
+            "invalid GPU modulus-down transfer or timing measurement")
+    return {"gpu_mod_down_layout": mode, "gpu_mod_down_conversions": int(conversions),
+            "gpu_mod_down_fallbacks": int(fallbacks), "gpu_mod_down_transfer_bytes": int(transferred),
+            "gpu_mod_down_elapsed_seconds": duration}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client_tokens", type=Path)
@@ -207,12 +227,19 @@ def main():
     parser.add_argument("--packed-channel", action="store_true", help="verify the packed channel groups and extra rotation key")
     parser.add_argument("--parallel-plan", type=Path, help="verify shared normalization and tokens from the adapted-model oracle")
     parser.add_argument("--factored-bootstrap", action="store_true", help="verify the experimental factored refresh layout")
+    parser.add_argument("--gpu-moddown", choices=("fused", "staged"), help="verify GPU modulus-down counts during factored refresh")
     args = parser.parse_args()
+    if args.gpu_moddown and not args.factored_bootstrap:
+        parser.error("--gpu-moddown requires --factored-bootstrap")
     try:
-        result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(),
+        evaluator_log = args.evaluator_log.read_text()
+        result = verify(args.client_tokens.read_text(), evaluator_log,
                         args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel,
                         parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None,
                         factored_bootstrap=args.factored_bootstrap)
+        if args.gpu_moddown:
+            refreshes = sum(frame["refreshes"] for frame in result["frames"])
+            result.update(verify_modulus_down(evaluator_log, args.gpu_moddown, refreshes))
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))

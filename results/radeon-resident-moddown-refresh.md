@@ -25,3 +25,23 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=17GiB \
 	go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 12m \
 	-run '^TestRadeonResidentModDownRefresh$' .
 ```
+
+## Verify GPU modulus conversion through state renewal
+
+Prepare the wider normalization export and the factored evaluator. Apply the modulus-down patch from the refresh test, then apply the generation patch. The generation patch selects the GPU conversion path inside the evaluator and logs conversion counts when the session closes. [Wider calibration and factored setup](radeon-5700xt.md#verify-full-model-state-renewal-with-wider-normalization) · [Generation patch](radeon-moddown-generation.patch)
+
+```bash
+git apply --check "$patches/radeon-moddown-generation.patch"
+git apply "$patches/radeon-moddown-generation.patch"
+go -C ckks build -p 2 -o radeon-ckks .
+```
+
+Set `RADEON_GPU_MODDOWN=fused` and `RADEON_TEST_FACTORED_BOOTSTRAP=1` in the full-generation command. Keep `RADEON_GPU_REFRESH=1`. Use `tuned-radeon-factored-wider-prefill.json` as the oracle for the two-token public prompt and its four reference replies. The client keeps the secret key and selects the next token locally. [Full-generation command](radeon-5700xt.md#run-the-full-adapted-checkpoint) · [Prompt and token oracle](tuned-radeon-factored-wider-prefill.json)
+
+```bash
+python3 "$patches/verify-full-radeon.py" --exact-time --packed-channel \
+	--parallel-plan "$patches/tuned-radeon-factored-wider-prefill.json" \
+	--factored-bootstrap --gpu-moddown fused adapted-tokens.jsonl adapted-evaluator.log
+```
+
+The verifier checks four tokens against the plaintext oracle, the block and checkpoint schedules, and 34 GPU modulus conversions per refresh. With 199 refreshes, the expected total is 6,766 conversions and zero CPU fallbacks.

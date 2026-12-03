@@ -1,0 +1,86 @@
+diff --git a/ckks/split.go b/ckks/split.go
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -15,6 +15,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+@@ -132,6 +133,17 @@
+ }
+ 
+ func evaluateSplit(models []string, profile blockProfile, device string, stream io.Reader, reply io.Writer) error {
++	gpuRefresh := os.Getenv("RADEON_GPU_REFRESH") == "1"
++	modDownMode := os.Getenv("RADEON_GPU_MODDOWN")
++	switch modDownMode {
++	case "":
++	case "fused", "staged":
++		if !gpuRefresh {
++			return fmt.Errorf("RADEON_GPU_MODDOWN requires RADEON_GPU_REFRESH=1")
++		}
++	default:
++		return fmt.Errorf("RADEON_GPU_MODDOWN must be fused, staged, or unset")
++	}
+ 	scanMode := os.Getenv("RADEON_SCAN_WINDOW")
+ 	if scanMode != "" && (scanMode != "4" || profile != 16) {
+ 		return fmt.Errorf("RADEON_SCAN_WINDOW requires 4 and the experimental degree-65,536 profile")
+@@ -230,12 +242,27 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	if os.Getenv("RADEON_GPU_REFRESH") == "1" {
++	var moddown *gpuModDown
++	if gpuRefresh {
+ 		refresh := &gadgetGPUEvaluator{
+ 			Evaluator: boot.Evaluator, device: device, shapes: make(map[[2]int]*gadgetGPUState),
+ 			parallelDecomposing: true,
+ 		}
+-		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(refresh)
++		var linear schemes.Evaluator = refresh
++		if modDownMode != "" {
++			moddown, err = openModDown(device, settings.BootstrappingParameters, modDownMode == "staged")
++			if err != nil {
++				refresh.close()
++				return fmt.Errorf("open Radeon modulus-down: %w", err)
++			}
++			linear = &modulusDownEvaluator{gadgetGPUEvaluator: refresh, moddown: moddown}
++			defer func() {
++				moddown.close()
++				fmt.Fprintf(os.Stderr, "Radeon modulus-down: %s, %d conversions, %d fallbacks, %d transfer bytes, %s elapsed\n",
++					modDownMode, moddown.calls, moddown.fallbacks, moddown.totalBytes, moddown.elapsed.Round(time.Millisecond))
++			}()
++		}
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(linear)
+ 		defer func() {
+ 			refresh.close()
+ 			fmt.Fprintf(os.Stderr, "Radeon refresh products: %d total, %d two-worker; decomposition %s, packing %s, key upload %s, input transfer, kernel and readback %s\n",
+@@ -260,7 +287,7 @@
+ 		}()
+ 	}
+ 	model := splitModel{
+-		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed,
++		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+@@ -289,6 +316,7 @@
+ 	biases       []varianceBiasFit
+ 	timeBiases   []varianceBiasFit
+ 	windowedScan bool
++	moddown      *gpuModDown
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
+@@ -350,6 +378,9 @@
+ 			previousRefreshTime := block.refreshTime
+ 			evaluationStarted := time.Now()
+ 			result, err := block.step(input, state)
++			if m.moddown != nil && m.moddown.failure != nil {
++				return fmt.Errorf("modulus-down in block %d sample %d: %w", i, j, m.moddown.failure)
++			}
+ 			if err != nil {
+ 				return fmt.Errorf("block %d sample %d: %w", i, j, err)
+ 			}
