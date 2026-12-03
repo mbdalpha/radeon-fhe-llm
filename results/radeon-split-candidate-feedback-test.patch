@@ -1,0 +1,394 @@
+diff --git a/ckks/selector_split_feedback_test.go b/ckks/selector_split_feedback_test.go
+new file mode 100644
+index 0000000..46d0522
+--- /dev/null
++++ b/ckks/selector_split_feedback_test.go
+@@ -0,0 +1,388 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"io"
++	"math"
++	"os"
++	"os/exec"
++	"runtime/debug"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++var splitFeedbackTokens = [leagueWidth]int{806, 1774, 273, 247, 32767, 32768, 50276, 2029}
++
++type selectorFeedbackKeySet struct {
++	compare, embed, reply rlwe.MemEvaluationKeySet
++	refresh               bootstrapping.EvaluationKeys
++	switchReply           rlwe.EvaluationKey
++}
++
++func (keys *selectorFeedbackKeySet) frames() []interface {
++	ReadFrom(io.Reader) (int64, error)
++	WriteTo(io.Writer) (int64, error)
++} {
++	return []interface {
++		ReadFrom(io.Reader) (int64, error)
++		WriteTo(io.Writer) (int64, error)
++	}{&keys.compare, &keys.embed, &keys.reply, &keys.refresh, &keys.switchReply}
++}
++
++func selectorFeedbackParameters() (params, reply ckks.Parameters, err error) {
++	params, err = blockParametersAtLogN(16)
++	if err != nil {
++		return
++	}
++	reply, err = ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 13, Q: params.Q()[:1], LogDefaultScale: params.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++	})
++	return
++}
++
++func writeSelectorFeedbackKeys(w io.Writer, params ckks.Parameters, model clientHead, secret, replySecret *rlwe.SecretKey) (int64, error) {
++	generator := rlwe.NewKeyGenerator(params)
++	conjugation := params.GaloisElementForComplexConjugation()
++	comparison := []uint64{conjugation}
++	for offset := 1; offset < leagueWidth; offset++ {
++		comparison = append(comparison, params.GaloisElement(offset))
++	}
++	for offset := leagueWidth; offset < 1<<leagueLogSlots; offset *= 2 {
++		comparison = append(comparison, params.GaloisElement(offset))
++	}
++	compare := rlwe.NewMemEvaluationKeySet(generator.GenRelinearizationKeyNew(secret),
++		generator.GenGaloisKeysNew(comparison, secret)...)
++	projection, err := prepareEmbeddingFeedback(params, model)
++	if err != nil {
++		return 0, err
++	}
++	feedback := append(projection.galoisElements(), conjugation)
++	for stride := blockWidth; stride < projection.slots; stride *= 2 {
++		feedback = append(feedback, params.GaloisElement(stride))
++	}
++	slices.Sort(feedback)
++	embed := rlwe.NewMemEvaluationKeySet(nil,
++		generator.GenGaloisKeysNew(slices.Compact(feedback), secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(1)})...)
++	var rotations []uint64
++	for shift := 1; shift < params.MaxSlots(); shift *= 2 {
++		rotations = append(rotations, params.GaloisElement(shift))
++	}
++	replyShape := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	reply := rlwe.NewMemEvaluationKeySet(nil, generator.GenGaloisKeysNew(rotations, secret, replyShape)...)
++	switchReply := generator.GenEvaluationKeyNew(secret, replySecret, replyShape)
++	settings, err := bootstrapParameters(params, leagueLogSlots)
++	if err != nil {
++		return 0, err
++	}
++	refresh, _, err := settings.GenEvaluationKeys(secret)
++	if err != nil {
++		return 0, err
++	}
++	keys := selectorFeedbackKeySet{*compare, *embed, *reply, *refresh, *switchReply}
++	var bytes int64
++	for _, frame := range keys.frames() {
++		count, err := frame.WriteTo(w)
++		if err != nil {
++			return bytes, err
++		}
++		bytes += count
++	}
++	return bytes, nil
++}
++
++func serveSelectorFeedback(in io.Reader, out io.Writer, headPath string) error {
++	params, replyParams, err := selectorFeedbackParameters()
++	if err != nil {
++		return err
++	}
++	model, err := readClientHead(headPath)
++	if err != nil {
++		return err
++	}
++	p, err := prepareEmbeddingFeedback(params, model)
++	if err != nil {
++		return err
++	}
++	p.level = 1
++	r := bufio.NewReaderSize(in, 1<<20)
++	w := bufio.NewWriterSize(out, 1<<20)
++	var keys selectorFeedbackKeySet
++	for _, frame := range keys.frames() {
++		if _, err := frame.ReadFrom(r); err != nil {
++			return fmt.Errorf("read public evaluation keys: %w", err)
++		}
++	}
++	settings, err := bootstrapParameters(params, leagueLogSlots)
++	if err != nil {
++		return err
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, &keys.refresh)
++	if err != nil {
++		return err
++	}
++	compare := ckks.NewEvaluator(params, &keys.compare)
++	embed := ckks.NewEvaluator(params, &keys.embed)
++	reply := ckks.NewEvaluator(params, &keys.reply)
++	encoder := ckks.NewEncoder(params)
++	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
++	if err != nil {
++		return err
++	}
++	defer gpu.close()
++	for round := 0; round < 2; round++ {
++		input, err := readBoundedCiphertext(r, params, leagueLogSlots)
++		if err != nil {
++			return err
++		}
++		selection, _, err := encryptedLeague(compare, boot, input, pairedSignCompositions()["tight"], p.level+1)
++		if err != nil {
++			return err
++		}
++		var masks [2]*rlwe.Ciphertext
++		for i, token := range splitFeedbackTokens {
++			lane, slot := token/p.slots, token%p.slots
++			shift := (i - slot%leagueWidth + leagueWidth) % leagueWidth
++			rotated := selection.CopyNew()
++			if shift != 0 {
++				rotated, err = compare.RotateNew(selection, shift)
++				if err != nil {
++					return err
++				}
++			}
++			rotated.LogDimensions.Cols = params.LogN() - 1
++			anchor := make([]float64, p.slots)
++			anchor[slot] = 1
++			part, err := multiplyRescale(compare, rotated, anchor)
++			if err != nil {
++				return err
++			}
++			if masks[lane] == nil {
++				masks[lane] = part
++			} else if err := compare.Add(masks[lane], part, masks[lane]); err != nil {
++				return err
++			}
++		}
++		p.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[p.level])).Div(masks[0].Scale)
++		embedding, _, err := p.embeddingFeedback(embed, masks, gpu, false)
++		if err != nil {
++			return err
++		}
++		var digits *rlwe.Ciphertext
++		for lane, mask := range masks {
++			mask = compare.DropLevelNew(mask, mask.Level()-p.level)
++			weights := make([]complex128, p.slots)
++			for i := range weights {
++				if token := lane*p.slots + i; token < headVocabulary {
++					weights[i] = replyDigits(token)
++				}
++			}
++			part, err := projectSelectionAtDefaultScale(reply, encoder, mask, weights)
++			if err != nil {
++				return err
++			}
++			if digits == nil {
++				digits = part
++			} else if err := reply.Add(digits, part, digits); err != nil {
++				return err
++			}
++		}
++		compact, err := switchTrainedReply(reply, digits, replyParams, &keys.switchReply)
++		if err != nil {
++			return err
++		}
++		for _, ciphertext := range []*rlwe.Ciphertext{compact, embedding} {
++			if _, err := ciphertext.WriteTo(w); err != nil {
++				return err
++			}
++		}
++		if err := w.Flush(); err != nil {
++			return err
++		}
++	}
++	if _, err := r.ReadByte(); err != io.EOF {
++		return fmt.Errorf("expected end of selector request: %v", err)
++	}
++	return nil
++}
++
++func TestSelectorFeedbackEvaluatorProcess(t *testing.T) {
++	headPath := os.Getenv("RADEON_SELECTOR_WORKER_MODEL")
++	if headPath == "" {
++		t.Skip("the evaluator runs as a child process")
++	}
++	if err := serveSelectorFeedback(os.Stdin, os.Stdout, headPath); err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	os.Exit(0)
++}
++
++func TestSplitSelectorFeedback(t *testing.T) {
++	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
++	fixturePath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
++	if headPath == "" || fixturePath == "" {
++		t.Skip("set the trained head and final-block fixtures")
++	}
++	model, err := readClientHead(headPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fixture, err := readBlockFixture(fixturePath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(fixture.samples) < 2 {
++		t.Fatal("two distinct public final-block activations are required")
++	}
++	params, replyParams, err := selectorFeedbackParameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(replyParams).GenSecretKeyNew()
++	cmd := exec.Command(os.Args[0], "-test.run=^TestSelectorFeedbackEvaluatorProcess$")
++	cmd.Stderr = os.Stderr
++	cmd.Env = []string{"RADEON_SELECTOR_WORKER_MODEL=" + headPath, "GOMAXPROCS=2", "GOMEMLIMIT=6GiB"}
++	for _, name := range []string{"OCL_ICD_VENDORS", "RUSTICL_ENABLE", "LIBGL_DRIVERS_PATH", "LD_LIBRARY_PATH"} {
++		if value, ok := os.LookupEnv(name); ok {
++			cmd.Env = append(cmd.Env, name+"="+value)
++		}
++	}
++	input, err := cmd.StdinPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	output, err := cmd.StdoutPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := cmd.Start(); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		input.Close()
++		if cmd.ProcessState == nil {
++			cmd.Process.Kill()
++			cmd.Wait()
++		}
++	})
++	start := time.Now()
++	w := bufio.NewWriterSize(input, 1<<20)
++	r := bufio.NewReaderSize(output, 1<<20)
++	keyBytes, err := writeSelectorFeedbackKeys(w, params, model, secret, replySecret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := w.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	keySeconds := time.Since(start)
++	debug.FreeOSMemory()
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	type sample struct {
++		Expected, Observed int
++		ScoreMargin        float64
++		ReplyBytes         int
++		EmbeddingError     float64
++		EvaluationSeconds  float64
++	}
++	results := make([]sample, 2)
++	compactFrames := make([]*rlwe.Ciphertext, 2)
++	feedbackFrames := make([]*rlwe.Ciphertext, 2)
++	for round := range results {
++		scores := make([]float64, leagueWidth)
++		for j, token := range splitFeedbackTokens {
++			for k, value := range fixture.samples[round].output {
++				scores[j] += value * float64(model.gain[k]) * float64(model.weights[token*blockWidth+k]) / 64
++			}
++		}
++		ranking := slices.Clone(scores)
++		slices.Sort(ranking)
++		results[round].Expected = splitFeedbackTokens[slices.Index(scores, ranking[len(ranking)-1])]
++		results[round].ScoreMargin = ranking[len(ranking)-1] - ranking[len(ranking)-2]
++		if results[round].ScoreMargin <= 1e-5 {
++			t.Fatal("public fixture does not establish a clear expected token")
++		}
++		tiled := make([]float64, 1<<leagueLogSlots)
++		for i := range tiled {
++			tiled[i] = scores[i%leagueWidth]
++		}
++		encrypted, err := encryptBlockInput(params, encoder, encryptor, tiled)
++		if err != nil {
++			t.Fatal(err)
++		}
++		began := time.Now()
++		if _, err := encrypted.WriteTo(w); err != nil {
++			t.Fatal(err)
++		}
++		if err := w.Flush(); err != nil {
++			t.Fatal(err)
++		}
++		compactFrames[round], err = readBoundedCiphertext(r, replyParams, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		feedbackFrames[round], err = readBoundedCiphertext(r, params, blockLogSlots)
++		if err != nil {
++			t.Fatal(err)
++		}
++		results[round].ReplyBytes = compactFrames[round].BinarySize()
++		results[round].EvaluationSeconds = time.Since(began).Seconds()
++	}
++	if err := input.Close(); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := r.ReadByte(); err != io.EOF {
++		t.Fatalf("unexpected trailing evaluator output: %v", err)
++	}
++	if err := cmd.Wait(); err != nil {
++		t.Fatal(err)
++	}
++
++	// All outputs were produced and the evaluator exited before client decryption.
++	replyVerifier := rlwe.NewDecryptor(replyParams, replySecret)
++	replyEncoder := ckks.NewEncoder(replyParams)
++	embeddingVerifier := rlwe.NewDecryptor(params, secret)
++	for round := range results {
++		digits := make([]complex128, 1)
++		if err := replyEncoder.Decode(replyVerifier.DecryptNew(compactFrames[round]), digits); err != nil {
++			t.Fatal(err)
++		}
++		results[round].Observed, err = parseReplyDigits(digits[0])
++		if err != nil {
++			t.Fatal(err)
++		}
++		gap, err := checkBlockValues(encoder, embeddingVerifier, feedbackFrames[round], model.embed(results[round].Expected), math.Inf(1), math.Inf(1))
++		if err != nil {
++			t.Fatal(err)
++		}
++		results[round].EmbeddingError = gap.MaxAbsolute
++		if results[round].Observed != results[round].Expected || gap.MaxAbsolute >= 2e-6 ||
++			feedbackFrames[round].Level() != 0 || !feedbackFrames[round].Scale.Equal(params.DefaultScale()) {
++			t.Fatalf("round %d failed the token or embedding gate: %+v", round+1, results[round])
++		}
++		t.Logf("round %d returned token %d and embedding error %.9g", round+1, results[round].Observed, gap.MaxAbsolute)
++	}
++	if results[0].Expected == results[1].Expected {
++		t.Fatal("fixture did not exercise a change between consecutive requests")
++	}
++	if report := os.Getenv("RADEON_SPLIT_SELECTOR_REPORT"); report != "" {
++		if err := writeJSONReport(report, map[string]any{
++			"scope":          "Two sequential eight-candidate encrypted score requests in one local evaluator process.",
++			"fixture_sha256": fixture.digest, "key_setup_bytes": keyBytes,
++			"key_setup_seconds": keySeconds.Seconds(), "ring_degree": params.N(),
++			"reply_ring_degree": replyParams.N(), "rounds": results, "passed": true,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

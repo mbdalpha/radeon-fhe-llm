@@ -1,0 +1,27 @@
+{
+  "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+  "key_setup_bytes": 4108398855,
+  "key_setup_seconds": 20.571211987,
+  "passed": true,
+  "reply_ring_degree": 8192,
+  "ring_degree": 65536,
+  "rounds": [
+    {
+      "Expected": 806,
+      "Observed": 806,
+      "ScoreMargin": 0.002133759931853654,
+      "ReplyBytes": 131390,
+      "EmbeddingError": 9.383069472269912e-7,
+      "EvaluationSeconds": 74.926291089
+    },
+    {
+      "Expected": 1774,
+      "Observed": 1774,
+      "ScoreMargin": 0.00174575450388584,
+      "ReplyBytes": 131390,
+      "EmbeddingError": 0.000001015383883392132,
+      "EvaluationSeconds": 66.663062944
+    }
+  ],
+  "scope": "Two sequential eight-candidate encrypted score requests in one local evaluator process."
+}

@@ -273,6 +273,14 @@ The degree-8,192 reply decoded all six CPU fixture tokens and rejected the empty
 
 Use the [reply modulus checker](check-radeon-reply-modulus.py) with the evaluator's parameter report and the pinned parameter checkout. Apply the [wider reply test patch](radeon-reply-8192-test.patch) after the compact reply patch and run `TestWiderCompactEncryptedTokenReply`.
 
+#### Send two encrypted score requests to a separate evaluator
+
+The client used two public final-block activations to prepare eight candidate scores per request. It encrypted the scores and sent them through a local process pipe. The evaluator received evaluation keys, including the switch key, and produced a compact encrypted token reply and a Radeon-computed encrypted embedding for each request. The client retained both decryption keys in its own process and decrypted after the evaluator exited. The requests returned tokens 806 and 1774. Each serialized reply occupied 131,390 bytes. The maximum absolute embedding error across both 1,024-channel outputs was 1.02 × 10⁻⁶. [Split-process measurements](radeon-split-candidate-feedback.json)
+
+The one-time key setup generated and transferred 4.11 GB of evaluation keys in 20.57 seconds. The two request round trips took 74.93 and 66.66 seconds. The test uses a trusted local launcher and a fixed public candidate set. The client prepares the shortlist scores, and the evaluator selects the token and builds the feedback without decryption.
+
+Apply the [split test patch](radeon-split-candidate-feedback-test.patch) after the joint output test patch. Run `TestSplitSelectorFeedback` with the same trained fixtures and Radeon OpenCL settings. Set `RADEON_SPLIT_SELECTOR_REPORT` for JSON output.
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
