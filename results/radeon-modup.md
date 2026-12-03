@@ -101,3 +101,14 @@ go -C "$evaluator/ckks" build -p 2 -modfile "$build/trained.mod" -o radeon-ckks 
 ```
 
 Set `RADEON_MODUP_MODE=combined` and `RADEON_BOOTSTRAP_KEY_DIR` to a private writable directory on a Linux filesystem. Use the existing packed seeded session with the factored profile and fused GPU modulus-down. The evaluator logs one combined key switch per refresh. It unlinks the backing file before writing coefficients and releases the mapping when the session closes. [Generation and verification command](radeon-resident-moddown-refresh.md#verify-gpu-modulus-conversion-through-state-renewal)
+
+### Map the residual evaluation-key coefficients
+
+A separate run repeated the two-block split check with both evaluation-key mappings and a 12 GiB Go memory target. The residual mapping held 1.60 GiB and the refresh mapping held 2.44 GiB. The evaluator's Go heap measured 6.07 GiB after setup. Linux accounts for the mapped pages outside the Go heap. The client matched all 2,048 hidden values. All four refreshes used the combined key and all 136 GPU modulus-down conversions finished without fallback. [Split-session measurements](radeon-modup-session.json)
+
+Apply the residual-key mapping patch on top of the combined split evaluator and rebuild. Set `RADEON_RESIDUAL_KEY_DIR` to the same private writable directory as `RADEON_BOOTSTRAP_KEY_DIR`. The two mappings belong to the evaluator session. The client uses the existing seeded wire format.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-residual-key-mapping.patch"
+go -C "$evaluator/ckks" build -p 2 -modfile "$build/trained.mod" -o radeon-ckks .
+```

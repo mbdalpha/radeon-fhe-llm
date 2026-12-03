@@ -1,0 +1,119 @@
+diff --git a/ckks/split.go b/ckks/split.go
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -9,6 +9,7 @@
+ 	"math/bits"
+ 	"os"
+ 	"os/exec"
++	"runtime"
+ 	"runtime/debug"
+ 	"time"
+ 
+@@ -139,7 +140,8 @@
+ 	default:
+ 		return fmt.Errorf("RADEON_MODUP_MODE must be stock, combined, or unset")
+ 	}
+-	keyDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
++	refreshDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
++	residualDirectory := os.Getenv("RADEON_RESIDUAL_KEY_DIR")
+ 	gpuRefresh := os.Getenv("RADEON_GPU_REFRESH") == "1"
+ 	modDownMode := os.Getenv("RADEON_GPU_MODDOWN")
+ 	switch modDownMode {
+@@ -211,8 +213,13 @@
+ 	}
+ 	trim := trimmedKeyRequest(request.Tag)
+ 	seededRefresh := request.Tag == seededSessionTag || trim
+-	if keyDirectory != "" && !seededRefresh {
+-		return fmt.Errorf("RADEON_BOOTSTRAP_KEY_DIR requires seeded refresh keys")
++	if !seededRefresh {
++		if refreshDirectory != "" {
++			return fmt.Errorf("RADEON_BOOTSTRAP_KEY_DIR requires seeded refresh keys")
++		}
++		if residualDirectory != "" {
++			return fmt.Errorf("RADEON_RESIDUAL_KEY_DIR requires seeded residual keys")
++		}
+ 	}
+ 	var keys rlwe.MemEvaluationKeySet
+ 	if _, err := keys.ReadFrom(r); err != nil {
+@@ -237,27 +244,18 @@
+ 	if seededRefresh {
+ 		started := time.Now()
+ 		residualPlan := sessionResidualPlan(params, request.Tag)
+-		if err := expandSeededKeySet(&keys, params, residualPlan); err != nil {
+-			return fmt.Errorf("expand residual evaluation keys: %w", err)
+-		}
++		residualMapping, err := expandSessionKeySet("residual", residualDirectory, &keys, params, residualPlan)
++		if err != nil {
++			return err
++		}
++		defer residualMapping.releaseSessionKeys("residual")
+ 		residualExpanded := time.Now()
+ 		refreshPlan := bootstrapSeededKeyPlan(settings, trim)
+-		if keyDirectory == "" {
+-			if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan); err != nil {
+-				return fmt.Errorf("expand refresh evaluation keys: %w", err)
+-			}
+-		} else {
+-			mapping, err := mapSeededKeyExpansion(keyDirectory, bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan)
+-			if err != nil {
+-				return fmt.Errorf("map expanded refresh evaluation keys: %w", err)
+-			}
+-			defer func() {
+-				if err := mapping.close(); err != nil {
+-					fmt.Fprintf(os.Stderr, "Release mapped refresh keys: %v\n", err)
+-				}
+-			}()
+-			fmt.Fprintf(os.Stderr, "Radeon mapped refresh keys: %d bytes\n", len(mapping))
+-		}
++		refreshMapping, err := expandSessionKeySet("refresh", refreshDirectory, bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan)
++		if err != nil {
++			return err
++		}
++		defer refreshMapping.releaseSessionKeys("refresh")
+ 		fmt.Fprintf(os.Stderr, "Seeded expansion: residual %s, refresh %s\n",
+ 			residualExpanded.Sub(started).Round(time.Millisecond), time.Since(residualExpanded).Round(time.Millisecond))
+ 	}
+@@ -322,6 +320,12 @@
+ 			fmt.Fprintf(os.Stderr, "Packed channel ran %d OpenCL groups\n", packed.pair.groupsExecuted+packed.readout.groupsExecuted)
+ 			packed.close()
+ 		}()
++	}
++	if residualDirectory != "" {
++		debug.FreeOSMemory()
++		var memory runtime.MemStats
++		runtime.ReadMemStats(&memory)
++		fmt.Fprintf(os.Stderr, "Radeon evaluator Go heap after setup: %d bytes\n", memory.HeapAlloc)
+ 	}
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+diff --git a/ckks/mapped_bootstrap_keys.go b/ckks/mapped_bootstrap_keys.go
+--- a/ckks/mapped_bootstrap_keys.go
++++ b/ckks/mapped_bootstrap_keys.go
+@@ -91,3 +91,27 @@
+ func (mapping mappedKeyCoefficients) close() error {
+ 	return unix.Munmap(mapping)
+ }
++
++func expandSessionKeySet(label, directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (mappedKeyCoefficients, error) {
++	if directory == "" {
++		if err := expandSeededKeySet(keys, params, plan); err != nil {
++			return nil, fmt.Errorf("expand %s evaluation keys: %w", label, err)
++		}
++		return nil, nil
++	}
++	mapping, err := mapSeededKeyExpansion(directory, keys, params, plan)
++	if err != nil {
++		return nil, fmt.Errorf("map expanded %s evaluation keys: %w", label, err)
++	}
++	fmt.Fprintf(os.Stderr, "Radeon mapped %s keys: %d bytes\n", label, len(mapping))
++	return mapping, nil
++}
++
++func (mapping mappedKeyCoefficients) releaseSessionKeys(label string) {
++	if len(mapping) == 0 {
++		return
++	}
++	if err := mapping.close(); err != nil {
++		fmt.Fprintf(os.Stderr, "Release mapped %s keys: %v\n", label, err)
++	}
++}
