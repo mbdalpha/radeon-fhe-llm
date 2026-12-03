@@ -218,6 +218,16 @@ The worst absolute score error was 1.19 × 10⁻⁵. The final mask L1 error was
 
 Prepare the trained recurrent feedback control and apply the [shorter comparison patch](radeon-short-comparisons-device-test.patch). Keep the same fixtures, patched Lattigo module, and OpenCL settings. Run `TestRadeonProjectedShortComparisons`.
 
+#### Plan earlier refreshes for folded scores
+
+The [level planner](plan-radeon-selector-refresh.py) reproduces the measured refresh count at every fold of both Radeon selectors. It also reproduces all 15 fold output levels when given the shorter run's test log. The planner tracks the level on the scores that enter a fold and on the comparison weight. The lower of these two levels determines the budget for computing the next group score.
+
+The proposed schedule refreshes the folded scores at level three before comparison stages 7, 9, 11, and 13. Stage 0 is the vocabulary lane comparison. Earlier refreshes leave more levels for both the weight and the score that feeds the next fold. The plan retains the published gains and polynomials. It predicts 11 wide and 15 sparse refreshes, two fewer sparse refreshes than the measured shorter selector. Encrypted precision and runtime for this schedule await measurement.
+
+```bash
+python3 results/plan-radeon-selector-refresh.py
+```
+
 #### Compare four candidates in one packed wave
 
 Each group of four splits into two pairs. The circuit evaluates all six comparisons together. It weights each candidate by its probability of winning its pair and its weighted probability of beating either candidate from the other pair. The four weights sum to one. Four equal scores receive weights of one quarter each. Multiplying the three comparison weights for each candidate gives a total group weight of one half in the same tie control.
