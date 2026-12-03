@@ -1,0 +1,97 @@
+{
+  "context_slots": [
+    1024,
+    32
+  ],
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "pairs_warmup_first": [
+    {
+      "full_width": {
+        "seconds": 13.814851243,
+        "max_score_error": 1.1455599559012306e-8,
+        "gpu_key_switches": 22,
+        "gpu_mod_downs": 34
+      },
+      "sparse": {
+        "seconds": 12.661853175,
+        "max_score_error": 1.000917732594045e-8,
+        "gpu_key_switches": 10,
+        "gpu_mod_downs": 22
+      }
+    },
+    {
+      "full_width": {
+        "seconds": 13.791773742,
+        "max_score_error": 1.1455599559012306e-8,
+        "gpu_key_switches": 22,
+        "gpu_mod_downs": 34
+      },
+      "sparse": {
+        "seconds": 12.954933297,
+        "max_score_error": 1.000917732594045e-8,
+        "gpu_key_switches": 10,
+        "gpu_mod_downs": 22
+      }
+    },
+    {
+      "full_width": {
+        "seconds": 13.723165149,
+        "max_score_error": 1.1455599559012306e-8,
+        "gpu_key_switches": 22,
+        "gpu_mod_downs": 34
+      },
+      "sparse": {
+        "seconds": 12.495235716,
+        "max_score_error": 1.000917732594045e-8,
+        "gpu_key_switches": 10,
+        "gpu_mod_downs": 22
+      }
+    },
+    {
+      "full_width": {
+        "seconds": 13.492736389,
+        "max_score_error": 1.1455599559012306e-8,
+        "gpu_key_switches": 22,
+        "gpu_mod_downs": 34
+      },
+      "sparse": {
+        "seconds": 12.482222247,
+        "max_score_error": 1.000917732594045e-8,
+        "gpu_key_switches": 10,
+        "gpu_mod_downs": 22
+      }
+    },
+    {
+      "full_width": {
+        "seconds": 13.690023288999999,
+        "max_score_error": 1.1455599559012306e-8,
+        "gpu_key_switches": 22,
+        "gpu_mod_downs": 34
+      },
+      "sparse": {
+        "seconds": 12.877722044,
+        "max_score_error": 1.000917732594045e-8,
+        "gpu_key_switches": 10,
+        "gpu_mod_downs": 22
+      }
+    },
+    {
+      "full_width": {
+        "seconds": 14.455794031,
+        "max_score_error": 1.1455599559012306e-8,
+        "gpu_key_switches": 22,
+        "gpu_mod_downs": 34
+      },
+      "sparse": {
+        "seconds": 12.831788902,
+        "max_score_error": 1.000917732594045e-8,
+        "gpu_key_switches": 10,
+        "gpu_mod_downs": 22
+      }
+    }
+  ],
+  "passed": true,
+  "ring_degree": 65536,
+  "scope": "Matched GPU refresh of a periodic trained-score group vector with shared keys.",
+  "shared_key_mapping_bytes": 9362735104
+}

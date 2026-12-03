@@ -258,7 +258,16 @@ The recorded tournament has ten refreshes whose inputs use 32 slots or fewer. A 
 
 Adding the third context increases the shared coefficient mapping by 289 MB. In the recorded schedule, sending the last ten of 33 refreshes through it would remove 120 GPU key switches and 120 GPU modulus-down conversions.
 
-A matched CPU test refreshed the same encrypted trained group scores in 128-slot and 32-slot contexts at ring degree 1,024. Each context recovered all 32 scores within 8.6 × 10⁻⁹ of the reference. The full-degree Radeon comparison is pending. [CPU precision measurements](radeon-tail-refresh-cpu.json)
+A matched CPU test refreshed the same encrypted trained group scores in 128-slot and 32-slot contexts at ring degree 1,024. Each context recovered all 32 scores within 8.6 × 10⁻⁹ of the reference. [CPU precision measurements](radeon-tail-refresh-cpu.json)
+
+At ring degree 65,536, the RX 5700 XT tested both contexts on the same encrypted 32-score vector with a shared 9.36 GB key mapping. The first pair warmed up the contexts. The five timed pairs alternated which context ran first. The timer covered gain, refresh, and restoration of the input scale. Setup and client checks ran outside it. [Matched Radeon measurements](radeon-tail-refresh-device.json)
+
+| Refresh context | Median time | Range across five pairs | Maximum score error |
+|---|---:|---:|---:|
+| 1,024 slots | 13.72 s | 13.49–14.46 s | 1.15 × 10⁻⁸ |
+| 32 slots | 12.83 s | 12.48–12.95 s | 1.00 × 10⁻⁸ |
+
+The 32-slot context finished sooner in all five pairs. The median paired reduction was 7.49%. Hardware counters matched the predicted key-switch and modulus-down counts above. The comparison measures a single refresh of periodic scores. The effect inside a complete selector remains open.
 
 Apply the [shared key plan patch](radeon-sparse-refresh-plan-test.patch), the shared Radeon test patch above, and the [tail context test patch](radeon-tail-refresh-test.patch) to the combined evaluator. Set `RADEON_SELECTOR_GAIN_FIXTURE` and run `TestTailRefreshPlan` and `TestTailRefreshPreservesTrainedScores`. Set `RADEON_TAIL_REFRESH_GPU_REPORT` to run `TestRadeonTailSparseRefresh` on the Radeon.
 
