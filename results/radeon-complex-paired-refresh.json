@@ -1,0 +1,44 @@
+{
+  "scope": "Two CPU trials with fresh keys and synthetic inputs. Each trial compares two individual refreshes with one refresh of a complex pair.",
+  "ring_degree": 1024,
+  "production_residual_ring_degree": 65536,
+  "input_layout_slots": 128,
+  "physical_slots_checked_per_output": 512,
+  "output_level": 13,
+  "log2_output_scale": 35,
+  "shared_bootstrap_keys": true,
+  "separate_refreshes_per_pair": 2,
+  "complex_refreshes_per_pair": 1,
+  "output_transform_scaling": 0.5,
+  "max_error_limit": 2e-05,
+  "trials": [
+    [
+      {
+        "lane": 0,
+        "max_absolute_error": 2.68772509e-07,
+        "separate_max_absolute_error": 2.41888028e-07,
+        "max_difference_from_separate": 3.85267562e-07
+      },
+      {
+        "lane": 1,
+        "max_absolute_error": 3.59779059e-07,
+        "separate_max_absolute_error": 2.86871874e-07,
+        "max_difference_from_separate": 3.89413476e-07
+      }
+    ],
+    [
+      {
+        "lane": 0,
+        "max_absolute_error": 2.81906018e-07,
+        "separate_max_absolute_error": 2.35199045e-07,
+        "max_difference_from_separate": 3.93058262e-07
+      },
+      {
+        "lane": 1,
+        "max_absolute_error": 3.12439768e-07,
+        "separate_max_absolute_error": 3.84697225e-07,
+        "max_difference_from_separate": 4.03942563e-07
+      }
+    ]
+  ]
+}

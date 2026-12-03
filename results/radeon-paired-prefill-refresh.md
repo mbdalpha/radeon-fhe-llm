@@ -15,6 +15,20 @@ A follow-up on the same RX 5700 XT ran trained block 15 with two consecutive enc
 
 A second run used a full projection to restore the narrow layout before channel normalization. At the first position, the maximum difference across the expanded slots was 5.68 × 10⁻⁶ before normalization. The real difference reached 3.04 × 10⁻⁴ after normalization, beyond the trace's 2 × 10⁻⁵ threshold. Both final block outputs differed from the control by at most 4.06 × 10⁻⁶ in the real component. The trace stopped at block 15 after the intermediate discrepancy, so this run covers two outputs from one block. [Full-projection trace](radeon-paired-prefill-full-projection-trace.json)
 
+## Pack two inputs at the original slot width
+
+Pack one real activation into the real lane and the other into the imaginary lane. Scale the bootstrap's final SlotsToCoeffs transform by one half. Add the conjugate to extract the real lane. Subtract the conjugate and multiply by −i to extract the imaginary lane. Both outputs retain the original scale without a rescale. The paired evaluator uses the same bootstrap keys as the separate-refresh control.
+
+Two CPU trials used fresh keys, synthetic inputs, and the production residual primes at ring degree 1,024. Each trial decoded all 512 physical slots per output, including the repeated positions outside the 128-slot input layout. Both outputs retained level 13 and scale 2³⁵. The check covers the paired refresh and extraction. Trained-block accuracy and Radeon timings remain open. [CPU results](radeon-complex-paired-refresh.json)
+
+Run the [complex-pair test patch](radeon-complex-paired-refresh-test.patch) on the factored evaluator with the [combined modulus-raise build](radeon-modup.md#use-the-combined-key-in-a-split-session). Set `patches` to this repository's `results` directory. Set `evaluator` to the prepared evaluator tree and `modfile` to its module file with patched Lattigo.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-complex-paired-refresh-test.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count 2 -v -modfile "$modfile" \
+	-run '^TestComplexPairedRefresh$' .
+```
+
 ## Reproduce the refresh test
 
 Build the [factored evaluator](radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint) and create the trained block-4 reference fixture from the same adapted checkpoint. Start the Radeon heartbeat from the full evaluator instructions. Set `patches` to the repository's `results` directory and `reference` to the export's reference directory.

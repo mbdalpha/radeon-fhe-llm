@@ -1,0 +1,154 @@
+diff --git a/ckks/complex_paired_refresh_test.go b/ckks/complex_paired_refresh_test.go
+new file mode 100644
+index 0000000..18077cd
+--- /dev/null
++++ b/ckks/complex_paired_refresh_test.go
+@@ -0,0 +1,148 @@
++package main
++
++import (
++	"math"
++	"math/big"
++	"math/cmplx"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestComplexPairedRefresh(t *testing.T) {
++	const logSlots = 7
++	production, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, Q: production.Q(), P: production.P(),
++		LogDefaultScale: production.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++	literal.LogN, literal.LogSlots = utils.Pointy(params.LogN()), utils.Pointy(logSlots)
++	literal.LogP = []int{56, 56, 56, 56, 56}
++	literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++	literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	keys, _, err := settings.GenEvaluationKeys(secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	single, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	pairedSettings := settings
++	pairedSettings.SlotsToCoeffsParameters.Scaling = new(big.Float).SetFloat64(0.5)
++	paired, err := bootstrapping.NewEvaluator(pairedSettings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, bootstrapper := range []*bootstrapping.Evaluator{single, paired} {
++		if err := bootstrapper.CombineSparseSwitchKey(); err != nil {
++			t.Fatal(err)
++		}
++	}
++	conjugation := keygen.GenGaloisKeyNew(params.GaloisElementForComplexConjugation(), secret)
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, conjugation))
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decryptor := rlwe.NewDecryptor(params, secret)
++
++	var values [2][]float64
++	var inputs, independent [2]*rlwe.Ciphertext
++	for lane := range values {
++		values[lane] = make([]float64, 1<<logSlots)
++		for i := range values[lane] {
++			if lane == 0 {
++				values[lane][i] = 0.13 * math.Sin(float64(i)/19)
++			} else {
++				values[lane][i] = 0.27*math.Cos(float64(i)/7) - 0.08
++			}
++		}
++		plaintext := ckks.NewPlaintext(params, 0)
++		plaintext.LogDimensions.Cols = logSlots
++		if err := encoder.Encode(values[lane], plaintext); err != nil {
++			t.Fatal(err)
++		}
++		inputs[lane], err = encryptor.EncryptNew(plaintext)
++		if err != nil {
++			t.Fatal(err)
++		}
++		independent[lane], err = single.Bootstrap(inputs[lane].CopyNew())
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	pack, err := eval.MulNew(inputs[1], 1i)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := eval.Add(pack, inputs[0], pack); err != nil {
++		t.Fatal(err)
++	}
++	// The inverse transform halves the output before extraction doubles each lane.
++	packed, err := paired.Bootstrap(pack)
++	if err != nil {
++		t.Fatal(err)
++	}
++	conjugate, err := eval.ConjugateNew(packed)
++	if err != nil {
++		t.Fatal(err)
++	}
++	left, err := eval.AddNew(packed, conjugate)
++	if err != nil {
++		t.Fatal(err)
++	}
++	right, err := eval.SubNew(packed, conjugate)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := eval.Mul(right, -1i, right); err != nil {
++		t.Fatal(err)
++	}
++
++	decode := func(ct *rlwe.Ciphertext) []complex128 {
++		t.Helper()
++		if ct.Level() != params.MaxLevel() || !ct.Scale.Equal(params.DefaultScale()) || ct.LogSlots() != logSlots {
++			t.Fatalf("unexpected output level %d, scale %g, slot count %d", ct.Level(), ct.Scale.Float64(), ct.Slots())
++		}
++		wide := ct.CopyNew()
++		wide.LogDimensions = params.LogMaxDimensions()
++		decoded := make([]complex128, wide.Slots())
++		if err := encoder.Decode(decryptor.DecryptNew(wide), decoded); err != nil {
++			t.Fatal(err)
++		}
++		return decoded
++	}
++	for lane, output := range [2]*rlwe.Ciphertext{left, right} {
++		control := decode(independent[lane])
++		var controlError, referenceError, difference float64
++		for i, observed := range decode(output) {
++			expected := complex(values[lane][i%len(values[lane])], 0)
++			controlError = max(controlError, cmplx.Abs(control[i]-expected))
++			referenceError = max(referenceError, cmplx.Abs(observed-expected))
++			difference = max(difference, cmplx.Abs(observed-control[i]))
++		}
++		for name, errorValue := range map[string]float64{"control": controlError, "paired": referenceError, "difference": difference} {
++			if !(errorValue < 2e-5) {
++				t.Fatalf("lane %d full-layout %s error %g", lane, name, errorValue)
++			}
++		}
++		t.Logf("lane %d: checked %d physical slots, level %d, scale 2^35, absolute error %.9g, control error %.9g, difference %.9g",
++			lane, len(control), output.Level(), referenceError, controlError, difference)
++	}
++}
