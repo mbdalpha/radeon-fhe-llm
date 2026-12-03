@@ -1,0 +1,72 @@
+{
+  "scope": "One Radeon split session per mode, with the same trained fixtures and two encrypted replies. Client startup and block preparation are outside the evaluation timer.",
+  "checkpoint_blocks": [
+    4,
+    5
+  ],
+  "checked_hidden_values_per_mode": 2048,
+  "stock": {
+    "completed_block_evaluations": 4,
+    "refreshes": 4,
+    "combined_key_switches": 4,
+    "modulus_up_seconds": 10.314,
+    "mapped_refresh_key_bytes": 2624061440,
+    "radeon_key_switch_products": 88,
+    "gpu_mod_down_layout": "fused",
+    "gpu_mod_down_conversions": 136,
+    "gpu_mod_down_fallbacks": 0,
+    "gpu_mod_down_transfer_bytes": 3246391296,
+    "gpu_mod_down_elapsed_seconds": 1.731,
+    "mapped_residual_key_bytes": 1720713216,
+    "evaluator_heap_after_setup_bytes": 6520632208,
+    "projection_modulus_downs": 992,
+    "evaluation_seconds_by_block": [
+      39.465,
+      37.27,
+      40.466,
+      35.091
+    ],
+    "evaluation_excluding_refresh_seconds_by_block": [
+      22.675000000000004,
+      20.794000000000004,
+      24.344,
+      19.382
+    ],
+    "reported_max_absolute_error_by_reply": [
+      1.88e-06,
+      1.33e-06
+    ]
+  },
+  "shared": {
+    "completed_block_evaluations": 4,
+    "refreshes": 4,
+    "combined_key_switches": 4,
+    "modulus_up_seconds": 9.976,
+    "mapped_refresh_key_bytes": 2624061440,
+    "radeon_key_switch_products": 88,
+    "gpu_mod_down_layout": "fused",
+    "gpu_mod_down_conversions": 136,
+    "gpu_mod_down_fallbacks": 0,
+    "gpu_mod_down_transfer_bytes": 3246391296,
+    "gpu_mod_down_elapsed_seconds": 1.72,
+    "mapped_residual_key_bytes": 1720713216,
+    "evaluator_heap_after_setup_bytes": 6520102656,
+    "projection_modulus_downs": 32,
+    "evaluation_seconds_by_block": [
+      35.532,
+      32.12,
+      37.432,
+      33.012
+    ],
+    "evaluation_excluding_refresh_seconds_by_block": [
+      18.503999999999998,
+      16.012999999999998,
+      21.129,
+      16.977
+    ],
+    "reported_max_absolute_error_by_reply": [
+      1.48e-06,
+      2.42e-06
+    ]
+  }
+}

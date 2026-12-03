@@ -1,0 +1,361 @@
+diff --git a/ckks/projection.go b/ckks/projection.go
+index e788082..5819e43 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -16,6 +16,8 @@ type projection struct {
+ 	params                             ckks.Parameters
+ 	slots, inputs, stride, baby, level int
+ 	diagonals                          [][]uint64
++	sharedGiantDown                    bool
++	giantDownOperations                int
+ }
+ 
+ func prepareProjection(params ckks.Parameters, weights []float64, slots, baby, level int) (*projection, error) {
+@@ -214,6 +216,9 @@ func (p *projection) apply(input *rlwe.Ciphertext, eval *ckks.Evaluator, gpu *gp
+ }
+ 
+ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evaluator, stats *projectionStats, check bool) (*rlwe.Ciphertext, error) {
++	if p.sharedGiantDown && len(p.diagonals) > 1 {
++		return p.applyWithSharedGiantDown(uploaded, eval, stats, check)
++	}
+ 	var sum *rlwe.Ciphertext
+ 	err := p.forEachGroup(uploaded, stats, check, func(i int, group *rlwe.Ciphertext) error {
+ 		var err error
+@@ -229,6 +234,38 @@ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evalua
+ 	return sum, nil
+ }
+ 
++func (p *projection) applyWithSharedGiantDown(uploaded uploadedRotations, eval *ckks.Evaluator, stats *projectionStats, check bool) (*rlwe.Ciphertext, error) {
++	firstRotation := p.params.GaloisElement(p.baby * p.stride)
++	key, err := eval.CheckAndGetGaloisKey(firstRotation)
++	if err != nil {
++		return nil, err
++	}
++	var sum *giantSum
++	err = p.forEachGroup(uploaded, stats, check, func(index int, group *rlwe.Ciphertext) error {
++		if index == 0 {
++			sum = newGiantSum(eval, group, key.LevelP())
++			return nil
++		}
++		start := time.Now()
++		if err := sum.add(group, index*p.baby*p.stride); err != nil {
++			return err
++		}
++		stats.RotationSeconds += time.Since(start).Seconds()
++		return nil
++	})
++	if err != nil {
++		return nil, err
++	}
++	start := time.Now()
++	result, err := sum.finish()
++	stats.RotationSeconds += time.Since(start).Seconds()
++	if err != nil {
++		return nil, err
++	}
++	p.giantDownOperations += sum.conversions
++	return result, eval.Rescale(result, result)
++}
++
+ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionStats, check bool, visit func(int, *rlwe.Ciphertext) error) error {
+ 	s := uploaded.shape
+ 	if p.slots != s.slots || p.stride != s.stride || p.baby != s.baby || p.level != s.level || !p.params.Equal(&s.params) {
+@@ -274,5 +311,6 @@ func (p *projection) addGroup(eval *ckks.Evaluator, sum, group *rlwe.Ciphertext,
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	p.giantDownOperations += 2
+ 	return sum, eval.Add(sum, shifted, sum)
+ }
+diff --git a/ckks/split.go b/ckks/split.go
+index 50681b9..e69e2b3 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -162,6 +162,16 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	if compactMode != "" && (compactMode != "1" || profile != 16 || fitsPath == "") {
+ 		return fmt.Errorf("RADEON_COMPACT_TIME_BRANCH requires 1, degree 65,536, and the normalization fits")
+ 	}
++	projectionDownMode := os.Getenv("RADEON_PROJECTION_MODDOWN")
++	switch projectionDownMode {
++	case "":
++	case "stock", "shared":
++		if compactMode != "1" {
++			return fmt.Errorf("RADEON_PROJECTION_MODDOWN requires RADEON_COMPACT_TIME_BRANCH=1")
++		}
++	default:
++		return fmt.Errorf("RADEON_PROJECTION_MODDOWN must be stock, shared, or unset")
++	}
+ 	var biases, timeBiases []varianceBiasFit
+ 	if path := fitsPath; path != "" {
+ 		if profile != 16 {
+@@ -211,6 +221,9 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
+ 		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
+ 	}
++	if projectionDownMode != "" && request.Tag != packedChannelSessionTag {
++		return fmt.Errorf("RADEON_PROJECTION_MODDOWN requires a packed channel session")
++	}
+ 	trim := trimmedKeyRequest(request.Tag)
+ 	seededRefresh := request.Tag == seededSessionTag || trim
+ 	if !seededRefresh {
+@@ -330,6 +343,10 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
++		projectionDownMode: projectionDownMode,
++	}
++	if projectionDownMode != "" {
++		fmt.Fprintf(os.Stderr, "Projection modulus-down mode: %s\n", projectionDownMode)
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
+ 		return err
+@@ -347,17 +364,18 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ }
+ 
+ type splitModel struct {
+-	paths        []string
+-	params       ckks.Parameters
+-	eval         *ckks.Evaluator
+-	boot         *bootstrapping.Evaluator
+-	gpus         map[int]*gpuProjection
+-	packed       *packedChannelDevices
+-	states       []timeMixState
+-	biases       []varianceBiasFit
+-	timeBiases   []varianceBiasFit
+-	windowedScan bool
+-	moddown      *gpuModDown
++	paths              []string
++	params             ckks.Parameters
++	eval               *ckks.Evaluator
++	boot               *bootstrapping.Evaluator
++	gpus               map[int]*gpuProjection
++	packed             *packedChannelDevices
++	states             []timeMixState
++	biases             []varianceBiasFit
++	timeBiases         []varianceBiasFit
++	windowedScan       bool
++	moddown            *gpuModDown
++	projectionDownMode string
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
+@@ -391,6 +409,14 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 		if err != nil {
+ 			return fmt.Errorf("prepare model block %d: %w", i, err)
+ 		}
++		var projections []*projection
++		if m.projectionDownMode != "" {
++			projections = []*projection{block.compactTime.win, block.compactTime.wout,
++				block.packedChannel.pair, block.packedChannel.readout}
++			for _, projection := range projections {
++				projection.sharedGiantDown = m.projectionDownMode == "shared"
++			}
++		}
+ 		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
+ 		if block.parallelBranches {
+ 			fmt.Fprintf(os.Stderr, "Block %d shares input normalization across both branches\n", i)
+@@ -436,6 +462,14 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 				preparation.Round(time.Millisecond), (block.refreshTime - previousRefreshTime).Round(time.Millisecond),
+ 				evaluation.Round(time.Millisecond))
+ 		}
++		if len(projections) != 0 {
++			var conversions int
++			for _, projection := range projections {
++				conversions += projection.giantDownOperations
++			}
++			fmt.Fprintf(os.Stderr, "Projection modulus-down: block %d, %d samples, %d conversions\n",
++				i, len(inputs), conversions)
++		}
+ 		m.states[i] = state
+ 	}
+ 	return nil
+diff --git a/ckks/giant_steps.go b/ckks/giant_steps.go
+new file mode 100644
+index 0000000..e0fb3af
+--- /dev/null
++++ b/ckks/giant_steps.go
+@@ -0,0 +1,73 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type giantSum struct {
++	eval        *ckks.Evaluator
++	unrotated   *rlwe.Ciphertext
++	sum, temp   *rlwe.Element[ringqp.Poly]
++	digits      []ringqp.Poly
++	rotations   int
++	conversions int
++}
++
++func newGiantSum(eval *ckks.Evaluator, unrotated *rlwe.Ciphertext, levelP int) *giantSum {
++	params := eval.GetParameters()
++	levelQ := unrotated.Level()
++	ringQP := params.RingQP().AtLevel(levelQ, levelP)
++	sum, temp := rlwe.NewElementExtended(params, 1, levelQ, levelP), rlwe.NewElementExtended(params, 1, levelQ, levelP)
++	*sum.MetaData, *temp.MetaData = *unrotated.MetaData, *unrotated.MetaData
++	digits := make([]ringqp.Poly, params.BaseRNSDecompositionVectorSize(levelQ, levelP))
++	for i := range digits {
++		digits[i] = ringQP.NewPoly()
++	}
++	return &giantSum{eval: eval, unrotated: unrotated.CopyNew(), sum: sum, temp: temp, digits: digits}
++}
++
++func (g *giantSum) add(input *rlwe.Ciphertext, rotation int) error {
++	params := g.eval.GetParameters()
++	levelQ, levelP := g.sum.LevelQ(), g.sum.LevelP()
++	if input.Level() != levelQ || !input.Scale.Equal(g.unrotated.Scale) ||
++		input.LogDimensions != g.unrotated.LogDimensions || !input.IsNTT || input.Degree() != 1 {
++		return fmt.Errorf("giant step has a different ciphertext shape or scale")
++	}
++	element := params.GaloisElement(rotation)
++	key, err := g.eval.CheckAndGetGaloisKey(element)
++	if err != nil {
++		return err
++	}
++	if key.LevelP() != levelP || key.LevelQ() < levelQ {
++		return fmt.Errorf("giant step rotation uses different key moduli")
++	}
++	g.eval.DecomposeNTT(levelQ, levelP, levelP+1, input.Value[1], input.IsNTT, g.digits)
++	if err := g.eval.AutomorphismHoistedLazy(levelQ, input, g.digits, element, g.temp); err != nil {
++		return err
++	}
++	ringQP := params.RingQP().AtLevel(levelQ, levelP)
++	for i := range g.sum.Value {
++		ringQP.Add(g.sum.Value[i], g.temp.Value[i], g.sum.Value[i])
++	}
++	g.rotations++
++	return nil
++}
++
++func (g *giantSum) finish() (*rlwe.Ciphertext, error) {
++	if g.rotations == 0 {
++		return g.unrotated, nil
++	}
++	params := g.eval.GetParameters()
++	levelQ, levelP := g.sum.LevelQ(), g.sum.LevelP()
++	out := ckks.NewCiphertext(*params, 1, levelQ)
++	*out.MetaData = *g.unrotated.MetaData
++	for i, limb := range g.sum.Value {
++		g.eval.ModDownQPtoQNTT(levelQ, levelP, limb.Q, limb.P, out.Value[i])
++		g.conversions++
++	}
++	return out, g.eval.Add(out, g.unrotated, out)
++}
+diff --git a/ckks/giant_steps_radeon_test.go b/ckks/giant_steps_radeon_test.go
+new file mode 100644
+index 0000000..c791dd4
+--- /dev/null
++++ b/ckks/giant_steps_radeon_test.go
+@@ -0,0 +1,105 @@
++package main
++
++import (
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonSharedGiantModDown(t *testing.T) {
++	path, device, report := os.Getenv("PACKING_FIXTURE"), os.Getenv("RADEON_TEST_GPU"), os.Getenv("RADEON_GIANT_REPORT")
++	if path == "" || device == "" || report == "" {
++		t.Skip("set the trained fixture, device and report")
++	}
++	fixture, err := readBlockFixture(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(fixture.samples) < 6 {
++		t.Fatal("expected six trained positions")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	devices, err := openPackedChannelDevices(params, device)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer devices.close()
++	packed, err := preparePackedChannel(params, fixture.blockWeights, blockBaby)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keyPlan := packedChannelSessionKeys(params, residualSeededKeyPlan(params, blockGaloisElements(params), blockWidth, channelProjectionLevel, true), blockWidth)
++	keys := seededKeySet(params, secret, keyPlan)
++	if err := expandSeededKeySet(keys, params, keyPlan); err != nil {
++		t.Fatal(err)
++	}
++	eval := ckks.NewEvaluator(params, keys)
++	encoder, encryptor, decryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	type arm struct {
++		Seconds       float64 `json:"seconds"`
++		ModDowns      int     `json:"giant_step_mod_downs"`
++		OpenCLGroups  int     `json:"opencl_groups"`
++		CheckedValues int     `json:"checked_values"`
++		MaxError      float64 `json:"max_abs_error"`
++	}
++	type pair struct {
++		Sample int `json:"sample"`
++		Stock  arm `json:"stock"`
++		Shared arm `json:"shared"`
++	}
++	pairs := make([]pair, 0, 6)
++	for round := range 7 {
++		sampleIndex := round % len(fixture.samples)
++		sample := fixture.samples[sampleIndex]
++		input, err := encryptBlockInput(params, encoder, encryptor, sample.channelNorm)
++		if err != nil {
++			t.Fatal(err)
++		}
++		expected := make([]float64, blockWidth)
++		for i := range expected {
++			expected[i] = sample.output[i] - sample.timeResidual[i]
++		}
++		var results [2]arm
++		for offset := range results {
++			layout := (round + offset) % 2
++			shared := layout == 1
++			packed.pair.sharedGiantDown, packed.readout.sharedGiantDown = shared, shared
++			beforeDown := packed.pair.giantDownOperations + packed.readout.giantDownOperations
++			beforeGroups := devices.pair.groupsExecuted + devices.readout.groupsExecuted
++			start := time.Now()
++			output, err := packed.apply(eval, input, devices.pair, devices.readout, false)
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			downs := packed.pair.giantDownOperations + packed.readout.giantDownOperations - beforeDown
++			groups := devices.pair.groupsExecuted + devices.readout.groupsExecuted - beforeGroups
++			wantDowns := [2]int{124, 4}
++			if downs != wantDowns[layout] || groups != 64 || output.Level() != 1 ||
++				output.Slots() != blockWidth || !output.Scale.Equal(params.DefaultScale()) {
++				t.Fatalf("layout %d ran %d groups and %d conversions at output level %d", layout, groups, downs, output.Level())
++			}
++			gap, err := checkBlockValues(encoder, decryptor, output, expected, 5e-5, 0.002)
++			if err != nil {
++				t.Fatal(err)
++			}
++			results[layout] = arm{elapsed.Seconds(), downs, groups, blockWidth, gap.MaxAbsolute}
++		}
++		if round > 0 {
++			pairs = append(pairs, pair{sampleIndex, results[0], results[1]})
++		}
++		t.Logf("round %d stock %.3fs shared %.3fs", round, results[0].Seconds, results[1].Seconds)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": fixture.digest, "timed_pairs": pairs,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}

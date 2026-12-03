@@ -160,6 +160,21 @@ The pinned rotated-primal-meet model reproduced its published boundary estimate 
 
 The client creates the key targeting the encapsulation secret with the first ciphertext prime and first auxiliary prime. It creates the reverse key under the main secret with the full bootstrap moduli. The evaluator combines the received reverse-key digits locally. The modulus checks cover these modeled key exposures. Private-prompt use also depends on the client response protocol and how it handles evaluator-supplied ciphertexts. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
 
+## Share modulus conversion across projection rotations
+
+The evaluator can accumulate rotated giant-step outputs in the extended RNS basis. It converts the sum back to the ciphertext basis once per component. The Radeon still computes the projection groups. The host performs the rotations and the final two conversions.
+
+The RX 5700 XT ran trained blocks 4 and 5 across two encrypted replies in each mode. The client matched 2,048 hidden values per mode. The largest reported error across the sessions was 2.42 × 10⁻⁶. Both runs completed 256 OpenCL projection groups and 136 GPU modulus conversions inside refresh without fallback. [Counts and timings](radeon-shared-projection-moddown.json)
+
+| Projection rotation path | Host projection conversions | Sum of evaluator phases excluding preparation and refresh |
+|---|---:|---:|
+| Convert each rotated group | 992 | 87.20 s |
+| Convert the sum of rotated groups | 32 | 72.62 s |
+
+The test ran the stock mode first and the shared mode second. Each mode ran once. Full-model latency and timing repeatability remain open.
+
+Apply the [shared projection conversion patch](radeon-shared-projection-moddown.patch) after the [residual-key mapping patch](radeon-residual-key-mapping.patch). Reuse the two-block fixtures and the packed, compact time-mix configuration from the split-session check above. Use one test binary and run `TestSplitSessionCarriesState` with `RADEON_PROJECTION_MODDOWN=stock` and then with `RADEON_PROJECTION_MODDOWN=shared`.
+
 ## Reuse encoded projection weights
 
 The evaluator can save encoded diagonals for public model weights and map them read-only on a later request. The archive identifies the weights, CKKS parameters, and projection layout by digest. The evaluator verifies the encoded coefficients before using them and releases the mapping when the block finishes.
