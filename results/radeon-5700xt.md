@@ -872,6 +872,20 @@ Each layout ran once with the same evaluator binary, source checkpoint, prompt, 
 
 To reproduce the full run, export the affine model with `--first-block 0 --last-block 23`, fit the normalization records for all 24 blocks, and use the [full-generation command and verifier](#run-the-full-adapted-checkpoint). Pass the affine export's `generation-oracle.json` to `--parallel-plan`.
 
+#### Measure factored refresh over the full adapted checkpoint
+
+The RX 5700 XT evaluated all 24 blocks for each reply. The client selected token IDs 806 and 369, matching the plaintext oracle. The evaluator carried encrypted recurrent state between replies. Each reply used 35 ciphertext refreshes. The two replies ran 3,072 OpenCL projection groups. The factored layout used 22 GPU key-switch products per refresh, for 1,540 products in total. The initial request sent 4.563 GB of encrypted input and evaluation keys. The Radeon reported active in all 1,024 power samples. [Full factored run](tuned-radeon-factored-full.json)
+
+| Interval | Stock refresh | Factored refresh | Observed time reduction |
+|---|---:|---:|---:|
+| First reply, including setup | 1,112.107 s | 1,038.486 s | 6.62% |
+| Follow-up reply | 1,055.576 s | 1,007.326 s | 4.57% |
+| Follow-up time spent in refresh | 574.778 s | 529.759 s | 7.83% |
+
+Each layout ran once in its own session on the same GPU, checkpoint, affine maps, and public prompt. Follow-up timing starts at the first reply. The factored follow-up finished 48.250 seconds sooner. The measured refresh intervals account for 45.019 seconds of that difference. [Stock reference](tuned-radeon-affine-normalization-full.json)
+
+To repeat the factored run, apply the [factored layout patch](radeon-factored-state.patch) to the packed evaluator used for the full adaptation and rebuild. Set `RADEON_TEST_FACTORED_BOOTSTRAP=1` for the [full-generation command](#run-the-full-adapted-checkpoint) and add `--factored-bootstrap` to the verifier options. Use the same affine export, normalization fits, and generation oracle.
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)

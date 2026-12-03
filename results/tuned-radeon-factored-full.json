@@ -1,0 +1,122 @@
+{
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "adapter_sha256": "d65bdad168246cdf3c79398961b74b993afc4a1b74505846ca838596d5da7717",
+  "parallel_blocks": [
+    5,
+    8,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23
+  ],
+  "prompt_token_ids": [
+    510
+  ],
+  "generated_token_ids": [
+    806,
+    369
+  ],
+  "plaintext_logit_margins": [
+    1.2692270671996821,
+    0.26410647249745645
+  ],
+  "frames": [
+    {
+      "token_id": 806,
+      "blocks": 24,
+      "refreshes": 35,
+      "logit_margin": 1.2686309643025633,
+      "block_preparation_seconds": 85.322,
+      "block_refresh_seconds": 512.768,
+      "block_evaluation_seconds": 890.568,
+      "wall_seconds": 1038.486,
+      "sampled_radeon_compute_seconds": 15.153
+    },
+    {
+      "token_id": 369,
+      "blocks": 24,
+      "refreshes": 35,
+      "logit_margin": 0.26431861734071127,
+      "block_preparation_seconds": 88.287,
+      "block_refresh_seconds": 529.759,
+      "block_evaluation_seconds": 918.903,
+      "wall_seconds": 1007.326,
+      "sampled_radeon_compute_seconds": 15.162
+    }
+  ],
+  "seeded_request_bytes": 4562967349,
+  "radeon_key_switch_products": 1540,
+  "packed_channel_opencl_groups": 3072,
+  "bootstrap_layout": "factored",
+  "ring_degree": 65536,
+  "residual_modulus_primes": 14,
+  "device": "AMD Radeon RX 5700 XT",
+  "binary_sha256": "04f1b2492acc6b3eb16448ce86d5281a85508167cfc74c10fd5fa90aafbc33be",
+  "radeon_active_power_samples": 1024,
+  "radeon_power_sampling_seconds": 2050,
+  "stock_reference": "tuned-radeon-affine-normalization-full.json",
+  "stock_reference_is_separate_run": true,
+  "stock_reference_binary_sha256": "659750e649a9f8e930a749c31438741c197b0fb51e8af76410c60f44fbe44fa7",
+  "stock_reference_wall_seconds": [
+    1112.107,
+    1055.576
+  ],
+  "stock_reference_refresh_seconds": [
+    569.453,
+    574.778
+  ],
+  "full_model_comparison": [
+    {
+      "reply": 1,
+      "token_id": 806,
+      "stock": {
+        "wall_seconds": 1112.107,
+        "block_preparation_seconds": 87.951,
+        "refresh_seconds": 569.453,
+        "other_block_evaluation_seconds": 386.357,
+        "outside_block_seconds": 68.346
+      },
+      "factored": {
+        "wall_seconds": 1038.486,
+        "block_preparation_seconds": 85.322,
+        "refresh_seconds": 512.768,
+        "other_block_evaluation_seconds": 377.8,
+        "outside_block_seconds": 62.596
+      },
+      "wall_reduction_seconds": 73.621,
+      "wall_reduction_percent": 6.62,
+      "refresh_reduction_seconds": 56.685
+    },
+    {
+      "reply": 2,
+      "token_id": 369,
+      "stock": {
+        "wall_seconds": 1055.576,
+        "block_preparation_seconds": 88.338,
+        "refresh_seconds": 574.778,
+        "other_block_evaluation_seconds": 392.331,
+        "outside_block_seconds": 0.129
+      },
+      "factored": {
+        "wall_seconds": 1007.326,
+        "block_preparation_seconds": 88.287,
+        "refresh_seconds": 529.759,
+        "other_block_evaluation_seconds": 389.144,
+        "outside_block_seconds": 0.136
+      },
+      "wall_reduction_seconds": 48.25,
+      "wall_reduction_percent": 4.571,
+      "refresh_reduction_seconds": 45.019
+    }
+  ],
+  "runs_per_layout": 1,
+  "key_switch_products_per_refresh": 22,
+  "stock_key_switch_products_per_refresh": 36,
+  "factored_modulus_check": "radeon-factored-moduli.json"
+}
