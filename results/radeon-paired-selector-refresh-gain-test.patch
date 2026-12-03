@@ -1,0 +1,207 @@
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+new file mode 100644
+index 0000000..f5c9ed4
+--- /dev/null
++++ b/ckks/selector_wide_refresh_test.go
+@@ -0,0 +1,201 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"math"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonPairedSelectorRefreshGain(t *testing.T) {
++	report := os.Getenv("RADEON_SELECTOR_WIDE_GAIN_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_SELECTOR_WIDE_GAIN_REPORT for the full-slot GPU refresh")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	const device = "RX 5700 XT"
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	logSlots := params.LogN() - 1
++	settings, err := bootstrapParameters(params, logSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const scoreHeader = 8
++	raw, err := os.ReadFile(os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != scoreHeader+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:scoreHeader]) != headVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	scores := make([]float64, headVocabulary)
++	winner := 0
++	for i := range scores {
++		offset := scoreHeader + 8*i
++		scores[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:]))
++		if math.IsNaN(scores[i]) || math.IsInf(scores[i], 0) {
++			t.Fatalf("nonfinite reference in vocabulary slot %d", i)
++		}
++		if scores[i] > scores[winner] {
++			winner = i
++		}
++	}
++	runnerUp := math.Inf(-1)
++	lanes := make([]complex128, params.MaxSlots())
++	for i, score := range scores {
++		if i != winner {
++			runnerUp = math.Max(runnerUp, score)
++		}
++		if i < len(lanes) {
++			lanes[i] = complex(score, 0)
++		} else {
++			lanes[i-len(lanes)] += complex(0, score)
++		}
++	}
++	margin := scores[winner] - runnerUp
++	const comparisonMargin = 1e-5
++	if margin <= comparisonMargin {
++		t.Fatalf("fixture margin %.9g does not meet the comparison threshold", margin)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	plain := ckks.NewPlaintext(params, 0)
++	plain.LogDimensions.Cols = logSlots
++	if err := encoder.Encode(lanes, plain); err != nil {
++		t.Fatal(err)
++	}
++	input, err := encrypter.EncryptNew(plain)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	t.Logf("wide selector refresh mapped %d key bytes", len(mapping))
++	debug.FreeOSMemory()
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	resident, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer resident.close()
++	boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
++		gadgetGPUEvaluator: gadget, moddown: resident,
++	})
++	boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	t.Log("paired selector refresh ready")
++	type refreshArm struct {
++		Gain            int64   `json:"gain"`
++		MaxError        float64 `json:"max_absolute_error"`
++		PaddingError    float64 `json:"max_absolute_padding_error"`
++		SelectedToken   int     `json:"selected_token"`
++		TightMarginGate bool    `json:"margin_gate_passed"`
++		GPUProducts     int     `json:"gpu_key_switch_products"`
++		GPUConversions  int     `json:"gpu_mod_down_conversions"`
++		RefreshSeconds  float64 `json:"refresh_seconds"`
++	}
++	eval := ckks.NewEvaluator(params, nil)
++	arms := make([]refreshArm, 0, 2)
++	for _, gain := range []int64{1, 32} {
++		armInput, err := eval.MulNew(input, gain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if armInput.Level() != input.Level() || !armInput.Scale.Equal(input.Scale) {
++			t.Fatal("integer gain changed the CKKS level or scale")
++		}
++		modDownBefore, gadgetBefore, modUpBefore := resident.calls, gadget.calls, boot.ModUpMeasurement.Calls
++		start := time.Now()
++		output, err := refreshCiphertext(eval, boot, armInput)
++		refreshSeconds := time.Since(start).Seconds()
++		if err != nil {
++			t.Fatal(err)
++		}
++		if resident.failure != nil || resident.fallbacks != 0 || resident.calls == modDownBefore ||
++			gadget.calls == gadgetBefore || boot.ModUpMeasurement.Calls != modUpBefore+1 {
++			t.Fatal("paired refresh did not exercise the Radeon modulus and key-switch path without fallback")
++		}
++		if output.Slots() != params.MaxSlots() || output.Level() != params.MaxLevel() ||
++			!output.Scale.Equal(params.DefaultScale()) {
++			t.Fatal("paired refresh returned a different slot count, level, or scale")
++		}
++		decoded := make([]complex128, len(lanes))
++		if err := encoder.Decode(client.DecryptNew(output), decoded); err != nil {
++			t.Fatal(err)
++		}
++		maxScore, maxError, paddingError := math.Inf(-1), 0.0, 0.0
++		winnerFound := -1
++		for i, z := range decoded {
++			for lane, value := range [2]float64{real(z), imag(z)} {
++				index := i + len(lanes)*lane
++				value /= float64(gain)
++				if math.IsNaN(value) || math.IsInf(value, 0) {
++					t.Fatalf("nonfinite decoded value at token %d", index)
++				}
++				if index >= len(scores) {
++					paddingError = math.Max(paddingError, math.Abs(value))
++					continue
++				}
++				if value > maxScore {
++					maxScore, winnerFound = value, index
++				}
++				maxError = math.Max(maxError, math.Abs(value-scores[index]))
++			}
++		}
++		comfortableMargin := winnerFound == winner && 2*maxError+comparisonMargin < margin
++		arms = append(arms, refreshArm{
++			Gain: gain, MaxError: maxError, PaddingError: paddingError, SelectedToken: winnerFound,
++			TightMarginGate: comfortableMargin, GPUProducts: int(gadget.calls - gadgetBefore),
++			GPUConversions: int(resident.calls - modDownBefore), RefreshSeconds: refreshSeconds,
++		})
++		t.Logf("gain %d: error %.9g, token %d, comparison margin gate %t", gain, maxError, winnerFound, comfortableMargin)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"scope":  "Two Radeon full-slot refreshes of one encrypted real/imaginary vocabulary pair, with identical evaluation keys.",
++		"device": device, "ring_degree": params.N(), "slots": len(lanes), "checked_valid_logits": len(scores),
++		"reference_winner": winner, "reference_margin": margin, "comparison_margin": comparisonMargin,
++		"max_error_budget_per_logit": (margin - comparisonMargin) / 2, "mapped_key_bytes": len(mapping),
++		"fixture_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)), "arms": arms,
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if !arms[1].TightMarginGate {
++		t.Fatal("gain 32 did not leave the comparison margin")
++	}
++}

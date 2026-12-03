@@ -1,0 +1,35 @@
+{
+  "arms": [
+    {
+      "gain": 1,
+      "max_absolute_error": 0.0001692439847971088,
+      "max_absolute_padding_error": 0.0001831908945127659,
+      "selected_token": 247,
+      "margin_gate_passed": false,
+      "gpu_key_switch_products": 42,
+      "gpu_mod_down_conversions": 54,
+      "refresh_seconds": 25.080064739
+    },
+    {
+      "gain": 32,
+      "max_absolute_error": 0.000004802570709902445,
+      "max_absolute_padding_error": 0.000004639450005562403,
+      "selected_token": 247,
+      "margin_gate_passed": true,
+      "gpu_key_switch_products": 42,
+      "gpu_mod_down_conversions": 54,
+      "refresh_seconds": 24.709417939
+    }
+  ],
+  "checked_valid_logits": 50277,
+  "comparison_margin": 0.00001,
+  "device": "RX 5700 XT",
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "mapped_key_bytes": 8003780608,
+  "max_error_budget_per_logit": 0.000006485890307878082,
+  "reference_margin": 0.000022971780615756165,
+  "reference_winner": 247,
+  "ring_degree": 65536,
+  "scope": "Two Radeon full-slot refreshes of one encrypted real/imaginary vocabulary pair, with identical evaluation keys.",
+  "slots": 32768
+}

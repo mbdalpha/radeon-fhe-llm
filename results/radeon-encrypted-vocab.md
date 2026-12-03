@@ -63,9 +63,22 @@ To repeat the diagnostic, use the [combined refresh and key mapping setup](radeo
 
 The two vocabulary lanes can share the real and imaginary parts of one ciphertext. For the six trained fixtures, the screen divided the logits by 64 and computed the packed CKKS plaintext coefficients. A 32-fold gain used at most 11.9% of the profile’s nominal message range. The calculation uses the default message ratio of 256 and the evaluator’s scale and first modulus. [Pinned Lattigo parameters](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/parameters_literal.go) · [Coefficient measurements](radeon-wide-refresh-gain.json)
 
-The smallest resulting top-two margin was 2.30 × 10⁻⁵. Leaving a comparison margin of 10⁻⁵ gives an error budget of 6.49 × 10⁻⁶ per logit. In a plaintext stress test, the unscaled error from the earlier real-slot refresh changed the result. With the error divided by 32, the four-stage sign amplification recovered the exact one-hot mask. The two-stage sign amplification still put substantial weight on other tokens. The paired Radeon test will measure whether gain 32 leaves that margin in ciphertext. [Stress test](radeon-wide-refresh-gain.json)
+The smallest resulting top-two margin was 2.30 × 10⁻⁵. Leaving a comparison margin of 10⁻⁵ gives an error budget of 6.49 × 10⁻⁶ per logit. In a plaintext stress test, the unscaled error from the earlier real-slot refresh changed the result. With the error divided by 32, the four-stage sign amplification recovered the exact one-hot mask. The two-stage sign amplification still put substantial weight on other tokens. [Stress test](radeon-wide-refresh-gain.json)
 
 Run the [coefficient screen](screen-radeon-wide-refresh-gain.py) with the public trained head and final-block fixture. Pass `--probe-out` to export the weakest-margin score row for the paired refresh test.
+
+#### Verify the gain on one full vocabulary in CKKS
+
+The Radeon refreshed both packed score lanes in one ciphertext at ring degree 65,536. Both arms used the same encrypted input and evaluation keys. The gain of 32 left the ciphertext level and scale intact before refresh. After decryption the test divided by the gain and checked all 50,277 logits and the padding. Both arms ranked token 247 first after decryption. Only gain 32 passed the error budget for a remaining 10⁻⁵ comparison margin. [Device measurements](radeon-paired-selector-refresh-gain.json)
+
+| Gain | Maximum logit error | Maximum padding error | Full refresh |
+|---|---:|---:|---:|
+| 1 | 1.69 × 10⁻⁴ | 1.83 × 10⁻⁴ | 25.08 s |
+| 32 | 4.80 × 10⁻⁶ | 4.64 × 10⁻⁶ | 24.71 s |
+
+Both refreshes exercised 42 Radeon key-switch products and 54 modulus-down conversions without a CPU fallback in that path. The test ran gain 1 first and timed one refresh per gain. It verified the score error available to an encrypted selector. Selection over these refreshed logits remains unverified.
+
+Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys) and the [paired gain test patch](radeon-paired-selector-refresh-gain-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the score file exported by `--probe-out` and `RADEON_SELECTOR_WIDE_GAIN_REPORT` to a report path in a writable directory with room for an 8 GB key mapping. Run `TestRadeonPairedSelectorRefreshGain` with the patched Lattigo module and Radeon OpenCL enabled.
 
 ### Group the vocabulary scores
 
