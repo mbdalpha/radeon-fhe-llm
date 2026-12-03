@@ -1,0 +1,174 @@
+{
+  "checked_values_per_refresh": 1024,
+  "device": "RX 5700 XT",
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "go_max_procs": 2,
+  "go_version": "go1.26.10",
+  "offload_p_level": 5,
+  "offload_q_level": 24,
+  "ring_degree": 65536,
+  "timed_pairs": [
+    {
+      "activation": 1,
+      "input_level": 1,
+      "rns_words_checked": 1835008,
+      "cpu_transforms": {
+        "seconds": 16.805058999,
+        "decomposition_seconds": 2.632523754,
+        "forward_ntt_including_transfer_seconds": 0,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 36,
+        "max_abs_error": 1.1806889583633809e-06
+      },
+      "selective_radeon_ntt": {
+        "seconds": 17.301173845,
+        "decomposition_seconds": 2.732507547,
+        "forward_ntt_including_transfer_seconds": 0.191957215,
+        "products_with_forward_ntt_on_radeon": 7,
+        "radeon_products": 36,
+        "max_abs_error": 1.1806889583633809e-06
+      }
+    },
+    {
+      "activation": 2,
+      "input_level": 1,
+      "rns_words_checked": 1835008,
+      "cpu_transforms": {
+        "seconds": 16.209880444,
+        "decomposition_seconds": 2.739324981,
+        "forward_ntt_including_transfer_seconds": 0,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 36,
+        "max_abs_error": 1.1221779580706907e-06
+      },
+      "selective_radeon_ntt": {
+        "seconds": 16.579096692,
+        "decomposition_seconds": 2.5140330520000003,
+        "forward_ntt_including_transfer_seconds": 0.189267497,
+        "products_with_forward_ntt_on_radeon": 7,
+        "radeon_products": 36,
+        "max_abs_error": 1.1221779580706907e-06
+      }
+    },
+    {
+      "activation": 0,
+      "input_level": 0,
+      "rns_words_checked": 1835008,
+      "cpu_transforms": {
+        "seconds": 15.831952465,
+        "decomposition_seconds": 2.731142284,
+        "forward_ntt_including_transfer_seconds": 0,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 36,
+        "max_abs_error": 1.0774935455121204e-06
+      },
+      "selective_radeon_ntt": {
+        "seconds": 15.896474436,
+        "decomposition_seconds": 2.459917637,
+        "forward_ntt_including_transfer_seconds": 0.193077599,
+        "products_with_forward_ntt_on_radeon": 7,
+        "radeon_products": 36,
+        "max_abs_error": 1.0774935455121204e-06
+      }
+    },
+    {
+      "activation": 1,
+      "input_level": 1,
+      "rns_words_checked": 1835008,
+      "cpu_transforms": {
+        "seconds": 15.533365187,
+        "decomposition_seconds": 2.454919882,
+        "forward_ntt_including_transfer_seconds": 0,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 36,
+        "max_abs_error": 1.1806889583633809e-06
+      },
+      "selective_radeon_ntt": {
+        "seconds": 15.314719213,
+        "decomposition_seconds": 2.411500308,
+        "forward_ntt_including_transfer_seconds": 0.200040994,
+        "products_with_forward_ntt_on_radeon": 7,
+        "radeon_products": 36,
+        "max_abs_error": 1.1806889583633809e-06
+      }
+    },
+    {
+      "activation": 2,
+      "input_level": 1,
+      "rns_words_checked": 1835008,
+      "cpu_transforms": {
+        "seconds": 15.40007989,
+        "decomposition_seconds": 2.607399688,
+        "forward_ntt_including_transfer_seconds": 0,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 36,
+        "max_abs_error": 1.1221779580706907e-06
+      },
+      "selective_radeon_ntt": {
+        "seconds": 16.085556142,
+        "decomposition_seconds": 2.485373448,
+        "forward_ntt_including_transfer_seconds": 0.199582618,
+        "products_with_forward_ntt_on_radeon": 7,
+        "radeon_products": 36,
+        "max_abs_error": 1.1221779580706907e-06
+      }
+    },
+    {
+      "activation": 0,
+      "input_level": 0,
+      "rns_words_checked": 1835008,
+      "cpu_transforms": {
+        "seconds": 15.132575346,
+        "decomposition_seconds": 2.391152023,
+        "forward_ntt_including_transfer_seconds": 0,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 36,
+        "max_abs_error": 1.0774935455121204e-06
+      },
+      "selective_radeon_ntt": {
+        "seconds": 14.829397304,
+        "decomposition_seconds": 2.327787856,
+        "forward_ntt_including_transfer_seconds": 0.196965909,
+        "products_with_forward_ntt_on_radeon": 7,
+        "radeon_products": 36,
+        "max_abs_error": 1.0774935455121204e-06
+      }
+    }
+  ],
+  "warmup_pairs": 1,
+  "alternating_arm_order": true,
+  "matched_refresh_output_residues_timed": 11010048,
+  "checked_decrypted_values_timed": 12288,
+  "timer": "Full CKKS bootstrap after setup. Includes decomposition, key-switch products, and host-device transfers.",
+  "same_keys_and_ciphertext_per_pair": true,
+  "summary": {
+    "complete_refresh": {
+      "cpu_min_median_max_seconds": [
+        15.132575346,
+        15.682658826,
+        16.805058999
+      ],
+      "selective_radeon_min_median_max_seconds": [
+        14.829397304,
+        15.991015289,
+        17.301173845
+      ],
+      "paired_median_reduction_percent": -1.343,
+      "selective_radeon_wins": 2
+    },
+    "decomposition": {
+      "cpu_min_median_max_seconds": [
+        2.391152023,
+        2.619961721,
+        2.739324981
+      ],
+      "selective_radeon_min_median_max_seconds": [
+        2.327787856,
+        2.4726455425,
+        2.732507547
+      ],
+      "paired_median_reduction_percent": 3.665,
+      "selective_radeon_wins": 5
+    }
+  }
+}

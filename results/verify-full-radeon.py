@@ -15,6 +15,8 @@ PRODUCTS_PER_REFRESH = 36
 COMPACT_STREAMING_BLOCKS = {4, 5, 6}
 PACKED_ROTATION_BYTES = 3_145_880
 PACKED_GROUPS_PER_BLOCK = 64
+FACTORED_PACKED_STARTUP_BYTES = 4_562_967_349
+FACTORED_PRODUCTS_PER_REFRESH = 22
 
 
 def require(condition, message):
@@ -37,7 +39,10 @@ def seconds(value):
     return sum(float(amount) * units[unit] for amount, unit in pairs)
 
 
-def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False, parallel_plan=None):
+def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False,
+           parallel_plan=None, factored_bootstrap=False):
+    require(not factored_bootstrap or (exact_time and packed_channel and parallel_plan is not None),
+            "the factored bootstrap profile requires the exact-time and packed channel profiles and the generation oracle")
     parallel = []
     expected_ids = TOKEN_IDS
     if parallel_plan is not None:
@@ -90,6 +95,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         packed_groups = list(records(evaluator_log, "Packed channel ran ",
                                     r"Packed channel ran (\d+) OpenCL groups"))
         require(packed_groups == [(str(expected_groups),)], "packed channel group count differs")
+    if factored_bootstrap:
+        startup_bytes = FACTORED_PACKED_STARTUP_BYTES
     phase_records = list(records(evaluator_log, "Block ",
                                  r"Block (\d+) sample 1 phases (\S+) preparation, (\S+) refresh, (\S+) evaluation"))
     expected_order = list(range(LAYERS)) * len(ids)
@@ -113,7 +120,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     require(startup == [(str(startup_bytes),)], "unexpected seeded request size")
     products = list(records(evaluator_log, "Radeon refresh products: ",
                             r"Radeon refresh products: (\d+) total, (\d+) two-worker; .+"))
-    expected_products = str(sum(row["refreshes"] for row in frames) * PRODUCTS_PER_REFRESH)
+    products_per_refresh = FACTORED_PRODUCTS_PER_REFRESH if factored_bootstrap else PRODUCTS_PER_REFRESH
+    expected_products = str(sum(row["refreshes"] for row in frames) * products_per_refresh)
     require(products == [(expected_products, expected_products)], "Radeon key-switch product counts differ")
     result = {"frames": frames, "seeded_request_bytes": startup_bytes,
               "radeon_key_switch_products": int(expected_products)}
@@ -121,6 +129,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         result["packed_channel_opencl_groups"] = expected_groups
     if parallel_plan is not None:
         result["parallel_blocks"] = parallel
+    if factored_bootstrap:
+        result["bootstrap_layout"] = "factored"
     return result
 
 
@@ -133,11 +143,13 @@ def main():
     circuit.add_argument("--exact-time", action="store_true", help="verify compact time mixing in all 24 blocks")
     parser.add_argument("--packed-channel", action="store_true", help="verify the packed channel groups and extra rotation key")
     parser.add_argument("--parallel-plan", type=Path, help="verify shared normalization and tokens from the adapted-model oracle")
+    parser.add_argument("--factored-bootstrap", action="store_true", help="verify the experimental factored refresh layout")
     args = parser.parse_args()
     try:
         result = verify(args.client_tokens.read_text(), args.evaluator_log.read_text(),
                         args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel,
-                        parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None)
+                        parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None,
+                        factored_bootstrap=args.factored_bootstrap)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))

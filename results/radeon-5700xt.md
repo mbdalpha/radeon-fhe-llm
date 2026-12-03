@@ -727,6 +727,15 @@ Digit decomposition prepares the RNS polynomials for a key-switch product. Both 
 
 The paired median reduction at the larger shape was 16.7%. The Radeon ran 130 forward transforms per input at that shape, with 130 MiB of coefficient rows written and read in total. These timings cover decomposition, before key-switch multiplication.
 
+A complete refresh test offloaded forward transforms for just the 25-prime shape. Each pair used the same encrypted checkpoint activation and the same evaluation keys. Both versions ran 36 Radeon key-switch products per refresh. The candidate offloaded the forward transforms for seven of those products. Across six timed pairs, all 11,010,048 checked output residues matched. The largest decrypted error was 1.18 × 10⁻⁶ across 12,288 checked values. [Complete refresh measurements](radeon-selective-ntt.json)
+
+| Complete refresh path | Median | Range |
+|---|---:|---:|
+| Two CPU workers for decomposition | 15.683 s | 15.133–16.805 s |
+| Radeon forward transforms at the larger shape | 15.991 s | 14.829–17.301 s |
+
+Selective offload shortened decomposition in five pairs and shortened the complete refresh in two. The timed candidate read the transformed digits back to the host before the key-switch path uploaded them again. These measurements give no repeatable complete-refresh gain for the staged offload path.
+
 #### Factor the tuned refresh transforms
 
 The factored layout reduced the two transforms from 253 to 107 total diagonals and from 36 to 22 measured Radeon key-switch products per refresh. The tuned residual parameters stayed fixed at degree 65,536 with 14 modulus primes. Five 56-bit auxiliary primes kept the candidate's bootstrap modulus below the stock layout's value. An earlier run with seven 40-bit auxiliary primes failed the first decrypted comparison. [Matched measurements and rejected trial](radeon-tuned-refresh-layout.json)
@@ -741,6 +750,8 @@ The factored layout finished sooner in all five timed pairs. The median paired r
 A split session evaluated trained blocks 4 through 6 with the factored layout and carried encrypted recurrent state across both replies. The client verified all 2,048 output values, with a maximum absolute error of 1.86 × 10⁻⁶. Each reply used four refreshes. The two replies ran 176 Radeon key-switch products and 384 OpenCL projection groups. The request sent 4.563 GB at startup. The measured session covers this three-block slice. [Encrypted state verification](radeon-factored-state.json)
 
 For `TestSplitSessionCarriesState`, apply the [factored layout patch](radeon-factored-state.patch) to the packed evaluator and set `RADEON_TEST_FACTORED_BOOTSTRAP=1`. Use the degree-65,536 profile, packed seeded sessions, and compact time mixing. Pass the adapted model and reference files for blocks 4, 5, and 6. Renumber their six normalization fit rows from block zero before setting `RADEON_VARIANCE_BIAS_FITS`.
+
+For a complete adapted-checkpoint trace with the same layout, pass `--factored-bootstrap` to [the full-run verifier](verify-full-radeon.py) along with `--exact-time`, `--packed-channel`, and the `--parallel-plan` generation oracle. The verifier checks the factored layout’s startup bytes and key-switch count in addition to the generated tokens and block schedule.
 
 Apply the [benchmark patch](radeon-tuned-refresh-layout-benchmark.patch) after the full packed patch stack. Start the same Radeon heartbeat and use the trained block-4 reference fixture.
 
