@@ -19,7 +19,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Match four full-model replies through encrypted state renewal with Radeon modulus conversion. [Full-model measurements](results/radeon-resident-moddown-refresh.md#full-model-generation)
 - [x] Reuse the modulus-raise transform and combine the sparse-to-dense key digits. Verify the change through complete Radeon refreshes on trained ciphertexts. [Matched full-degree measurements](results/radeon-modup.md#compare-complete-radeon-refreshes)
 - [x] Measure held-out block error when refitting channel projections with fewer rotations. [Sparsity screen](results/radeon-sparse-channel-refit.md)
-- [x] Verify longer scan windows on selected trained channels in reduced-ring CKKS on CPU. [Coefficient bounds and ciphertext checks](results/radeon-scan-balancing-cpu.md)
+- [x] Verify a 32-position scan through encrypted state renewal on the Radeon. [Trained-block measurements](results/radeon-scan-balancing-cpu.md#check-a-trained-time-branch-on-the-radeon)
 - [x] Measure paired Radeon refresh in the original slot layout and identify a failure in the downstream wider layout. [Paired refresh measurements and trained-block trace](results/radeon-paired-prefill-refresh.md)
 - [x] Correct the out-of-range normalization in the isolated block-6 Radeon test. The wider range matches all four full-model plaintext replies and all 4,096 checked hidden values in the single-block encrypted test. [Normalization results](results/radeon-wider-normalization.json)
 - [x] Match all four plaintext replies on one public prompt through the first full-model state renewal with the wider normalization ranges. [Full Radeon run](results/radeon-5700xt.md#verify-full-model-state-renewal-with-wider-normalization)

@@ -1,0 +1,45 @@
+{
+  "arms": [
+    {
+      "layout": "window",
+      "window": 4,
+      "refreshes": 8,
+      "radeon_key_switch_products": 176,
+      "branch_values_checked": 34816,
+      "checkpoint_values_checked": 8192,
+      "max_abs_branch_error": 4.101146025841003e-8,
+      "max_abs_checkpoint_error": 0.000005038979286289824,
+      "combined_key_switches": 8,
+      "gpu_mod_down_calls": 272,
+      "gpu_mod_down_fallbacks": 0,
+      "prepare_seconds": 0.71241773,
+      "branch_seconds": 302.04466460099997,
+      "refresh_seconds": 114.93111664399999,
+      "position_encodes": 0,
+      "position_encoding_seconds": 0
+    },
+    {
+      "layout": "balanced_physical_checkpoint",
+      "window": 32,
+      "refreshes": 1,
+      "radeon_key_switch_products": 22,
+      "branch_values_checked": 34816,
+      "checkpoint_values_checked": 1024,
+      "max_abs_branch_error": 3.240464864400828e-8,
+      "max_abs_checkpoint_error": 6.77470599619312e-8,
+      "combined_key_switches": 1,
+      "gpu_mod_down_calls": 34,
+      "gpu_mod_down_fallbacks": 0,
+      "prepare_seconds": 0.20135057,
+      "branch_seconds": 212.256520647,
+      "refresh_seconds": 13.64982771,
+      "position_encodes": 34,
+      "position_encoding_seconds": 14.816796139000001
+    }
+  ],
+  "device": "RX 5700 XT",
+  "fixture_sha256": "7b9dbdf66fb917b5c4e72d745febde322ef1f3b7d6d017e9383803b1b706e72d",
+  "positions": 34,
+  "ring_degree": 65536,
+  "scope": "One pass per layout. Branch time includes position encoding and excludes key setup and client checks."
+}

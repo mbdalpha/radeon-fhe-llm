@@ -10,6 +10,36 @@ The CPU test ran with CKKS ring degree 1,024. It reused recorded trained project
 
 On the extreme channels, refreshing the balanced checkpoint directly raised the 32-position readout error to 7.85 × 10⁻⁴. Saving the checkpoint in its original units kept the worst error below 1.64 × 10⁻⁷. The corresponding 64-position errors were 1.58 × 10⁻³ and 1.33 × 10⁻⁷. The candidate kept two renewals for the 32-position window and one for the 64-position window. After refresh, it used one plaintext multiplication and rescale to restore the balanced accumulator.
 
+## Check a trained time branch on the Radeon
+
+The RX 5700 XT evaluated both scan layouts at ring degree 65,536 on the trained time branch of block 20, using zero-based block numbering. Each layout processed the same encrypted inputs and evaluation keys. The first three positions use recorded checkpoint activations. Later positions repeat those activations with bounded amplitude variation. [Raw measurements](radeon-scaled-scan-full-ring.json)
+
+| Scan window | Time branch | State refresh time | Per-position encoding time | State refreshes |
+|---:|---:|---:|---:|---:|
+| 4 positions | 302.04 s | 114.93 s | 0 s | 8 |
+| 32 positions | 212.26 s | 13.65 s | 14.82 s | 1 |
+
+Each layout ran once in the same process, with the four-position control first. The times cover 34 positions per layout and exclude initial projection setup, key setup, and client checks. The time branch includes the cost of encoding a new input projection at each position of the 32-position layout.
+
+The client checked 34,816 branch values per layout against the plaintext recurrence. The largest branch error was 4.10 × 10⁻⁸. The 32-position layout saved its checkpoint at position 32, with a maximum checkpoint error of 6.77 × 10⁻⁸. Positions 33 and 34 matched after renewal. Every refresh used the combined modulus raise. All 306 modulus-down conversions finished on the Radeon. These timings cover one branch of one trained block.
+
+### Reproduce the Radeon comparison
+
+Prepare the evaluator with factored refresh, fused GPU modulus-down, combined modulus raising, and file-backed expansion of the residual and refresh keys. Set `evaluator`, `patches`, and `build` as in the combined refresh recipe. Set `reference` to the reference fixture directory from the 12-block shared-normalization export. Start the Radeon heartbeat as described in the refresh setup. [Combined refresh setup](radeon-modup.md#use-the-combined-key-in-a-split-session) · [Export](radeon-5700xt.md#measure-the-full-12-block-adaptation) · [Radeon setup](radeon-resident-moddown-refresh.md#reproduce-the-refresh-test)
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-scaled-scan.patch"
+key_dir=$(mktemp -d)
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=8GiB \
+	RADEON_TEST_FACTORED_BOOTSTRAP=1 RADEON_TEST_GPU='RX 5700 XT' \
+	RADEON_SCALED_SCAN_FIXTURE="$reference/pbd430a-block-20.bin" \
+	RADEON_SCALED_SCAN_REPORT="$PWD/radeon-scaled-scan-full-ring.json" \
+	RADEON_SCALING_KEY_DIR="$key_dir" \
+	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 35m \
+	-modfile "$build/trained.mod" -run '^TestRadeonScaledScanTrainedTimeBranch$' .
+rmdir "$key_dir"
+```
+
 ## Reproduce the coefficient screen
 
 Use the weights-only files from the complete 24-block adaptation. Set `adapted` to the export directory. The screen reads the trained decay, gain, and direct readout coefficients. [Export the adapted model](radeon-5700xt.md#measure-the-full-12-block-adaptation)
