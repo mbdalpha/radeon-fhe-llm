@@ -1,0 +1,131 @@
+{
+  "full_context_trials": [
+    {
+      "active_slots": [
+        512,
+        256,
+        128,
+        64,
+        32,
+        16,
+        8,
+        4,
+        2,
+        1
+      ],
+      "expected_token": 723,
+      "forward_refreshes": 19,
+      "found_token": 723,
+      "full_context_key_bytes": 56619269,
+      "mask_l1_error": 1.7596509667571485e-08,
+      "mask_level": 1,
+      "mask_refreshes": 0,
+      "max_group_score_error": 1.8398616283992787e-07,
+      "nearest_score_gap": 2.3e-05,
+      "passed": true,
+      "refresh_input_widths": {
+        "128": 2,
+        "16": 2,
+        "2": 2,
+        "256": 2,
+        "32": 2,
+        "4": 2,
+        "512": 3,
+        "64": 2,
+        "8": 2
+      },
+      "refreshes_by_context_slots": {
+        "512": 19
+      },
+      "ring_degree": 1024,
+      "scope": "A CPU CKKS tournament with opposite-half groups, synthetic scores, and fixed full-width and optional sparse refresh contexts.",
+      "sparse_context_key_bytes": 0,
+      "valid_tokens": 786
+    },
+    {
+      "active_slots": [
+        512,
+        256,
+        128,
+        64,
+        32,
+        16,
+        8,
+        4,
+        2,
+        1
+      ],
+      "expected_token": 723,
+      "forward_refreshes": 19,
+      "found_token": 723,
+      "full_context_key_bytes": 56619269,
+      "mask_l1_error": 1.6869322839204818e-08,
+      "mask_level": 1,
+      "mask_refreshes": 0,
+      "max_group_score_error": 2.099036322837297e-07,
+      "nearest_score_gap": 2.3e-05,
+      "passed": true,
+      "refresh_input_widths": {
+        "128": 2,
+        "16": 2,
+        "2": 2,
+        "256": 2,
+        "32": 2,
+        "4": 2,
+        "512": 3,
+        "64": 2,
+        "8": 2
+      },
+      "refreshes_by_context_slots": {
+        "512": 19
+      },
+      "ring_degree": 1024,
+      "scope": "A CPU CKKS tournament with opposite-half groups, synthetic scores, and fixed full-width and optional sparse refresh contexts.",
+      "sparse_context_key_bytes": 0,
+      "valid_tokens": 786
+    }
+  ],
+  "mixed_context_trial": {
+    "active_slots": [
+      512,
+      256,
+      128,
+      64,
+      32,
+      16,
+      8,
+      4,
+      2,
+      1
+    ],
+    "expected_token": 723,
+    "forward_refreshes": 19,
+    "found_token": 723,
+    "full_context_key_bytes": 56619269,
+    "mask_l1_error": 1.721960275152072e-08,
+    "mask_level": 1,
+    "mask_refreshes": 0,
+    "max_group_score_error": 2.687058851660656e-07,
+    "nearest_score_gap": 2.3e-05,
+    "passed": true,
+    "refresh_input_widths": {
+      "128": 2,
+      "16": 2,
+      "2": 2,
+      "256": 2,
+      "32": 2,
+      "4": 2,
+      "512": 3,
+      "64": 2,
+      "8": 2
+    },
+    "refreshes_by_context_slots": {
+      "32": 10,
+      "512": 9
+    },
+    "ring_degree": 1024,
+    "scope": "A CPU CKKS tournament with opposite-half groups, synthetic scores, and fixed full-width and optional sparse refresh contexts.",
+    "sparse_context_key_bytes": 49238429,
+    "valid_tokens": 786
+  }
+}

@@ -1,0 +1,209 @@
+diff --git a/ckks/selector_radeon_feedback_test.go b/ckks/selector_radeon_feedback_test.go
+--- a/ckks/selector_radeon_feedback_test.go
++++ b/ckks/selector_radeon_feedback_test.go
+@@ -1,6 +1,9 @@
+ package main
+ 
+ import (
++	"bufio"
++	"bytes"
++	"io"
+ 	"math"
+ 	"math/bits"
+ 	"os"
+@@ -13,7 +16,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/utils"
+ )
+ 
+-func TestRadeonOneRescaleEmbeddingFeedback(t *testing.T) {
++func TestRadeonOneRescaleFeedbackAndCompactReply(t *testing.T) {
+ 	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
+ 	fixturePath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
+ 	if headPath == "" || fixturePath == "" {
+@@ -35,6 +38,7 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	p.level = 1
+ 	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -65,6 +69,21 @@
+ 			LevelQ: utils.Pointy(p.level), LevelP: utils.Pointy(params.MaxLevelP()),
+ 		})...,
+ 	))
++	replyParams, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 12, Q: params.Q()[:1], LogDefaultScale: params.LogDefaultScale(),
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	replySecret := rlwe.NewKeyGenerator(replyParams).GenSecretKeyNew()
++	replyKeyParams := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	replySwitchKey := kgen.GenEvaluationKeyNew(secret, replySecret, replyKeyParams)
++	var replyRotations []uint64
++	for offset := 1; offset < p.slots; offset *= 2 {
++		replyRotations = append(replyRotations, params.GaloisElement(offset))
++	}
++	replyEval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil,
++		kgen.GenGaloisKeysNew(replyRotations, secret, replyKeyParams)...))
+ 	t.Log("candidate and feedback keys ready")
+ 	boot, keyBytes, err := newBootstrapper(params, leagueLogSlots, secret)
+ 	if err != nil {
+@@ -154,6 +173,10 @@
+ 		}
+ 	}
+ 	selectorSeconds := time.Since(started).Seconds()
++	for lane := range masks {
++		masks[lane] = eval.DropLevelNew(masks[lane], masks[lane].Level()-p.level)
++	}
++	p.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[p.level])).Div(masks[0].Scale)
+ 	feedbackStarted := time.Now()
+ 	feedback, stats, err := p.embeddingFeedback(evalFeedback, masks, gpu, true)
+ 	if err != nil {
+@@ -161,24 +184,56 @@
+ 	}
+ 	feedbackSeconds := time.Since(feedbackStarted).Seconds()
+ 
+-	// Change only the limb count and plaintext scale. Both projections use
+-	// the same encrypted masks and the same tied embedding weights.
+-	reduced := *p
+-	reduced.level = 1
+-	reduced.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[reduced.level])).Div(masks[0].Scale)
+-	reducedGPU, err := openGPU("RX 5700 XT", params.N(), reduced.level+1, reduced.baby, 2*reduced.slots)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	defer reducedGPU.close()
+-	reducedStarted := time.Now()
+-	reducedFeedback, reducedStats, err := reduced.embeddingFeedback(evalFeedback, masks, reducedGPU, true)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	reducedSeconds := time.Since(reducedStarted).Seconds()
+-
+-	// Decrypt only after both parts of the evaluator have returned.
++	replyStarted := time.Now()
++	var digits *rlwe.Ciphertext
++	for lane, mask := range masks {
++		weights := make([]complex128, mask.Slots())
++		for i := range weights {
++			token := lane*mask.Slots() + i
++			if token < headVocabulary {
++				weights[i] = replyDigits(token)
++			}
++		}
++		weighted, err := projectSelectionAtDefaultScale(replyEval, encoder, mask, weights)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if digits == nil {
++			digits = weighted
++		} else if err := replyEval.Add(digits, weighted, digits); err != nil {
++			t.Fatal(err)
++		}
++	}
++	compact, err := switchTrainedReply(replyEval, digits, replyParams, replySwitchKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var replyBytes bytes.Buffer
++	sentBytes, err := compact.WriteTo(&replyBytes)
++	if err != nil {
++		t.Fatal(err)
++	}
++	replySeconds := time.Since(replyStarted).Seconds()
++
++	// Decode the reply and the reference checks only after both outputs are ready.
++	reader := bufio.NewReader(&replyBytes)
++	frame, err := readBoundedCiphertext(reader, replyParams, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		t.Fatal("unexpected data after the encrypted token reply")
++	}
++	digitValues := make([]complex128, 1)
++	replyVerifier := rlwe.NewDecryptor(replyParams, replySecret)
++	if err := ckks.NewEncoder(replyParams).Decode(replyVerifier.DecryptNew(frame), digitValues); err != nil {
++		t.Fatal(err)
++	}
++	repliedToken, err := parseReplyDigits(digitValues[0])
++	if err != nil {
++		t.Fatal(err)
++	}
++
+ 	decodedScores := make([]float64, 1<<leagueLogSlots)
+ 	if err := encoder.Decode(decrypter.DecryptNew(scores), decodedScores); err != nil {
+ 		t.Fatal(err)
+@@ -213,27 +268,11 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	reducedValues := make([]float64, blockWidth)
+-	if err := encoder.Decode(decrypter.DecryptNew(reducedFeedback), reducedValues); err != nil {
+-		t.Fatal(err)
+-	}
+-	reducedError, err := checkValues(reducedValues, head.embed(tokens[winner]), math.Inf(1), math.Inf(1))
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	pairedError, err := checkValues(reducedValues, values, math.Inf(1), math.Inf(1))
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	t.Logf("one-rescale embedding max error %.9g, paired max error %.9g, level %d",
+-		reducedError.MaxAbsolute, pairedError.MaxAbsolute, reducedFeedback.Level())
+ 	groups := p.inputs / p.baby
+-	passed := selected == tokens[winner] && maxScoreError < 2e-6 && maskL1 < 2e-4 &&
++	passed := selected == tokens[winner] && repliedToken == selected && maxScoreError < 2e-6 && maskL1 < 2e-4 &&
+ 		gap.MaxAbsolute < 2e-6 && gap.RelativeRMS < 2e-5 && feedback.Level() == 0 &&
+-		len(stats.GroupSeconds) == groups && stats.Coefficients == groups*2*params.N()*(p.level+1) &&
+-		reducedError.MaxAbsolute < 2e-6 && reducedError.RelativeRMS < 2e-5 &&
+-		reducedFeedback.Level() == 0 && reducedFeedback.Scale.Equal(params.DefaultScale()) &&
+-		len(reducedStats.GroupSeconds) == groups && reducedStats.Coefficients == groups*2*params.N()*(reduced.level+1)
++		feedback.Scale.Equal(params.DefaultScale()) && frame.Level() == 0 && sentBytes < int64(digits.BinarySize()) &&
++		len(stats.GroupSeconds) == groups && stats.Coefficients == groups*2*params.N()*(p.level+1)
+ 	if path := os.Getenv("RADEON_CANDIDATE_REPORT"); path != "" {
+ 		if err := writeJSONReport(path, map[string]any{
+ 			"scope":  "A public eight-token candidate set, projected from an encrypted trained activation, selected on CPU, and fed through the Radeon trained embedding.",
+@@ -247,18 +286,20 @@
+ 			"opencl_groups": len(stats.GroupSeconds), "exact_opencl_residues": stats.Coefficients,
+ 			"cpu_projection_and_selection_seconds": selectorSeconds, "radeon_feedback_diagnostic_seconds": feedbackSeconds,
+ 			"bootstrap_key_bytes": keyBytes, "passed": passed,
+-			"one_rescale": map[string]any{
+-				"input_level": reduced.level, "output_level": reducedFeedback.Level(),
+-				"output_log_scale":    math.Log2(reducedFeedback.Scale.Float64()),
+-				"max_embedding_error": reducedError.MaxAbsolute, "relative_rms": reducedError.RelativeRMS,
+-				"paired_max_error": pairedError.MaxAbsolute, "exact_opencl_residues": reducedStats.Coefficients,
+-				"diagnostic_seconds": reducedSeconds,
++			"compact_reply": map[string]any{
++				"decoded_token": repliedToken, "reply_ring_degree": replyParams.N(),
++				"reply_bytes": sentBytes, "unswitched_reply_bytes": digits.BinarySize(),
++				"switching_key_bytes":        replySwitchKey.BinarySize(),
++				"max_fractional_digit_error": math.Max(math.Abs(real(digitValues[0]-replyDigits(tokens[winner]))), math.Abs(imag(digitValues[0]-replyDigits(tokens[winner])))),
++				"reply_seconds":              replySeconds,
+ 			},
++			"mask_handoff_level": p.level, "feedback_log_scale": math.Log2(feedback.Scale.Float64()),
+ 		}); err != nil {
+ 			t.Fatal(err)
+ 		}
+ 	}
+-	t.Logf("reference %d decoded %d, score max %.9g mask L1 %.9g feedback max %.9g", tokens[winner], selected, maxScoreError, maskL1, gap.MaxAbsolute)
++	t.Logf("reference %d decoded %d, compact reply %d in %d bytes, feedback max %.9g",
++		tokens[winner], selected, repliedToken, sentBytes, gap.MaxAbsolute)
+ 	if !passed {
+ 		t.Fatal("encrypted score projection, selection, or feedback missed its precision gate")
+ 	}
+diff --git a/ckks/selector_trained_reply_test.go b/ckks/selector_trained_reply_test.go
+--- a/ckks/selector_trained_reply_test.go
++++ b/ckks/selector_trained_reply_test.go
+@@ -162,7 +162,7 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	mask, refreshes, err := encryptedLeague(eval, boot, encryptedScores, pairedSignCompositions()["tight"])
++	mask, refreshes, err := encryptedLeague(eval, boot, encryptedScores, pairedSignCompositions()["tight"], 1)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}

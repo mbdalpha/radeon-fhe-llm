@@ -1,0 +1,33 @@
+{
+  "comparison_gain": 128,
+  "context_key_bytes": 8003780608,
+  "elapsed_seconds": 140.44316643,
+  "encrypted_pair_count": 32768,
+  "expected_token": 247,
+  "first_group": {
+    "additional_refreshes": 2,
+    "additional_seconds": 57.141703258999996,
+    "groups": 16384,
+    "max_group_score_error": 0.000005976823583630098,
+    "reduced_margin": 0.00002180338045349329,
+    "token": 247
+  },
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "gpu_key_switches": 210,
+  "gpu_mod_down": 270,
+  "input_margin": 0.000022971780615756165,
+  "lane_seconds": 83.301463171,
+  "max_gate_error_at_comparison_margin": 7.14561776804512e-7,
+  "max_input_error_after_lane_split": 0.00000657042391909602,
+  "max_pair_value_error": 0.000006559780449845107,
+  "max_two_token_pair_error": 0.00000487548935227235,
+  "max_unpaired_slot_error": 0.000006559780449845107,
+  "passed": true,
+  "reduced_margin": 0.000021826398230295925,
+  "refreshes": 5,
+  "ring_degree": 65536,
+  "scope": "Full-width encrypted lane pairing followed by the first packed binary group of trained public logits.",
+  "selected_token": 247,
+  "valid_pair_count": 17509,
+  "valid_token_count": 50277
+}

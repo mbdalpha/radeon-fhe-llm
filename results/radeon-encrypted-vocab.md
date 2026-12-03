@@ -92,6 +92,12 @@ The gained Radeon circuit bypassed the unpaired slots, amplified the pairwise di
 
 Use the same combined setup, league patch, and score fixture with the [gained lane test patch](radeon-wide-lane-gained-test.patch). Set `RADEON_SELECTOR_WIDE_LANE_GAINED_REPORT` and run `TestRadeonGainedVocabularyLaneSelection`.
 
+#### Evaluate the first packed group on the Radeon
+
+The evaluator carried the encrypted lane maxima into 16,384 adjacent binary groups. It compared each sibling pair, then used the encrypted gate to combine their scores. The client verified all group score slots, recovered token 247 through the two comparison stages, and measured a remaining margin of 2.18 × 10⁻⁵. The maximum group score error was 5.98 × 10⁻⁶. The group stage took 57.14 seconds in this diagnostic, including two additional refreshes after the lane reduction. [Device measurements](radeon-wide-first-group.json)
+
+Use the same combined setup, league patch, and score fixture with the [first packed group test patch](radeon-wide-first-group-test.patch). Set `RADEON_SELECTOR_WIDE_FIRST_GROUP_REPORT` and run `TestRadeonFirstPackedVocabularyGroup`.
+
 ### Group the vocabulary scores
 
 The [grouped screen](screen-radeon-grouped-cutmax.py) used eight synthetic 50,277-score arrays, a 35-fractional-bit grid, and exact square root and division. With groups of 128, the four-round local and four-round final configuration picked 6 of 8 winners. Supplying the exact maximum from each group to the final stage picked the correct group in all eight cases. Twelve local rounds still picked 6 of 8 winners because residual weight on other tokens shifted the weighted finalist scores.
@@ -143,6 +149,14 @@ The CPU circuit split one encrypted complex vector into two real score lanes, co
 The circuit applied a positive offset during weighted score reductions and removed it before refreshing a group maximum. Reserving extra levels and balancing the mask product eliminated refreshes during mask construction and left two levels for feedback. The forward selection still took 21 refreshes on this public, small-ring test. The full-width Radeon refresh measurements above cover one refresh at ring degree 65,536. Running this selector at full vocabulary width remains open.
 
 Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [paired hierarchy test patch](radeon-paired-packed-hierarchy-test.patch). Run `go -C ckks test -p 1 -v -count=1 -run '^TestPairedPackedVocabularyHierarchy$' .` and set `RADEON_PAIRED_PACKED_HIERARCHY_REPORT` to save a JSON report.
+
+#### Halve active slots after each group comparison
+
+The opposite-half layout pairs a slot with the corresponding slot in the other half. Averaging the two encrypted copies of each group maximum makes the vector periodic with half as many active slots. The evaluator stores the local gate ciphertexts and expands them back to their original columns when it combines the final mask. In two fresh-key CPU runs on 786 synthetic scores, the active slot count fell from 512 to 1, and both runs returned token 723 at a top-two margin of 2.30 × 10⁻⁵. The worst final mask L1 error was 1.76 × 10⁻⁸. The final masks retained one level for feedback. Both runs reused a full-slot context for all 19 refreshes. [CPU measurements](radeon-opposite-half.json)
+
+The mixed-context run used a 32-slot refresh context for the last ten refreshes. It returned the same token with a final mask L1 error of 1.72 × 10⁻⁸. This verifies the handoff between refresh contexts on the CPU. The mixed run holds both sets of evaluation keys. [CPU measurements](radeon-opposite-half.json)
+
+Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [opposite-half test patch](radeon-opposite-half-test.patch). Set `RADEON_OPPOSITE_HALF_REPORT` and run `TestOppositeHalfEncryptedTournament`. Set `RADEON_OPPOSITE_HALF_SPARSE=1` to exercise the mixed contexts.
 
 ## Pack the embedding feedback
 
@@ -232,6 +246,12 @@ Generate the probe row with `--probe-out` from the [paired refresh screen](#size
 RADEON_TRAINED_REPLY_PROBE="$probe" RADEON_TRAINED_REPLY_HEAD="$head" \
 	go -C ckks test -p 1 -v -count=1 -run '^TestTrainedSelectorReply$' .
 ```
+
+#### Produce both outputs from the one-level Radeon mask
+
+One diagnostic used the same encrypted mask from eight trained candidate scores for two outputs. The evaluator produced a 1,024-channel embedding with the one-rescale Radeon projection. It also reduced and switched the token reply to the client's separate reply key. Both outputs were complete before test decryption. The client recovered token 806 from the 65,854-byte serialized reply, and the embedding matched the reference within 9.89 × 10⁻⁷. The corresponding unswitched ciphertext occupies 1,048,894 bytes. The client holds both secrets inside this single-process test. [Device and wire measurements](radeon-feedback-compact-reply.json)
+
+Use the one-rescale embedding setup and apply its patch stack, the [compact reply test patch](radeon-token-reply-test.patch), the [trained selector test patch](radeon-trained-selector-reply-test.patch), and the [joint output test patch](radeon-feedback-compact-reply-test.patch). Run `TestRadeonOneRescaleFeedbackAndCompactReply` with the same fixtures.
 
 ## Repeat the plaintext check
 

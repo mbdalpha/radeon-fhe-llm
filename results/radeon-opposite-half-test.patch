@@ -1,0 +1,265 @@
+diff --git a/ckks/selector_halve_test.go b/ckks/selector_halve_test.go
+new file mode 100644
+index 0000000..77bf051
+--- /dev/null
++++ b/ckks/selector_halve_test.go
+@@ -0,0 +1,259 @@
++package main
++
++import (
++	"math"
++	"math/big"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestOppositeHalfEncryptedTournament(t *testing.T) {
++	const logSlots = 9
++	const slots = 1 << logSlots
++	const validTokens = 786
++	const expected = slots + 211
++	const comparisonGain = 128
++	const winnerGap = 2.3e-5
++
++	logQ := []int{50, 50}
++	for len(logQ) < 14 {
++		logQ = append(logQ, 42)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: logQ, LogP: []int{51, 51}, LogDefaultScale: 42, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	kgen := rlwe.NewKeyGenerator(params)
++	secret := kgen.GenSecretKeyNew()
++	elements := []uint64{params.GaloisElementForComplexConjugation()}
++	for shift := 1; shift < slots; shift *= 2 {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(kgen.GenRelinearizationKeyNew(secret),
++		kgen.GenGaloisKeysNew(elements, secret)...))
++	boot, wideKeyBytes, err := newBootstrapper(params, logSlots, secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const sparseLogSlots = 5
++	sparseKeyBytes := 0
++	sparseBoot := boot
++	if os.Getenv("RADEON_OPPOSITE_HALF_SPARSE") == "1" {
++		sparseBoot, sparseKeyBytes, err = newBootstrapper(params, sparseLogSlots, secret)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewEncryptor(params, secret)
++	verifier := rlwe.NewDecryptor(params, secret)
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	canonicalize := func(ct *rlwe.Ciphertext) *rlwe.Ciphertext {
++		if !ct.Scale.Equal(params.DefaultScale()) {
++			if err := eval.SetScale(ct, params.DefaultScale()); err != nil {
++				t.Fatal(err)
++			}
++		}
++		return ct
++	}
++
++	// The two closest contenders first meet in the final column comparison.
++	scores := make([]float64, 2*slots)
++	for token := range scores {
++		if token >= validTokens {
++			scores[token] = -0.003
++		} else {
++			scores[token] = -0.002 + float64(token)*0.000002
++		}
++	}
++	scores[expected], scores[expected%slots-1] = 0.002, 0.002-winnerGap
++	lanes := make([]complex128, slots)
++	for i := range lanes {
++		lanes[i] = complex(scores[i], scores[i+slots])
++	}
++	plain := ckks.NewPlaintext(params, params.MaxLevel())
++	if err := encoder.Encode(lanes, plain); err != nil {
++		t.Fatal(err)
++	}
++	input := must(client.EncryptNew(plain))
++
++	composition := pairedSignCompositions()["medium"]
++	last := composition[len(composition)-1].Clone()
++	half := big.NewFloat(0.5)
++	for _, coefficient := range last.Coeffs {
++		coefficient[0].Mul(coefficient[0], half)
++	}
++	last.Coeffs[0][0].SetFloat64(0.5)
++	composition[len(composition)-1] = last
++	poly := polynomial.NewEvaluator(params, eval)
++	halfScale := params.DefaultScale().Div(rlwe.NewScale(2))
++	refreshes := 0
++	refreshWidths := map[int]int{}
++	refreshContexts := map[int]int{}
++	refresh := func(ct *rlwe.Ciphertext) *rlwe.Ciphertext {
++		context, contextLogSlots := boot, logSlots
++		if sparseKeyBytes != 0 && ct.LogDimensions.Cols <= sparseLogSlots {
++			context, contextLogSlots = sparseBoot, sparseLogSlots
++		}
++		periodic := ct.CopyNew()
++		periodic.LogDimensions.Cols = contextLogSlots
++		out := must(refreshCiphertext(eval, context, periodic))
++		out.LogDimensions = ct.LogDimensions
++		refreshes++
++		refreshWidths[ct.Slots()]++
++		refreshContexts[1<<contextLogSlots]++
++		return out
++	}
++	compare := func(delta *rlwe.Ciphertext) *rlwe.Ciphertext {
++		step := must(eval.MulNew(delta, comparisonGain))
++		for i, stage := range composition {
++			needed := stage.Depth()
++			if i == len(composition)-1 {
++				needed += 5 // Four levels for the balanced mask and one for feedback.
++			}
++			if step.Level() < needed {
++				step = refresh(step)
++			}
++			step = must(poly.Evaluate(step, stage, halfScale))
++			step.Scale = params.DefaultScale()
++			step = must(eval.AddNew(step, must(eval.ConjugateNew(step))))
++		}
++		return step
++	}
++
++	conjugate := must(eval.ConjugateNew(input))
++	left := must(eval.AddNew(input, conjugate))
++	right := must(eval.MulNew(must(eval.SubNew(input, conjugate)), complex(0, -1)))
++	left.Scale = left.Scale.Mul(rlwe.NewScale(2))
++	right.Scale = right.Scale.Mul(rlwe.NewScale(2))
++	left, right = canonicalize(left), canonicalize(right)
++	delta := must(eval.SubNew(left, right))
++	laneGate := compare(delta)
++	value := must(eval.AddNew(right, must(multiplyRescale(eval, laneGate, delta))))
++
++	var local []*rlwe.Ciphertext
++	var maxima []*rlwe.Ciphertext
++	for value.Slots() > 1 {
++		if value.Level() < 3 {
++			value = refresh(value)
++		}
++		half := value.Slots() / 2
++		peer := must(eval.RotateNew(value, half))
++		difference := must(eval.SubNew(value, peer))
++		gate := compare(difference)
++		local = append(local, gate)
++		mixed := must(eval.AddNew(peer, must(multiplyRescale(eval, gate, difference))))
++		mirror := must(eval.RotateNew(mixed, half))
++		folded := must(eval.AddNew(mixed, mirror))
++		folded.Scale = folded.Scale.Mul(rlwe.NewScale(2))
++		folded.LogDimensions.Cols--
++		value = canonicalize(folded)
++		maxima = append(maxima, value)
++	}
++	foldRefreshes := refreshes
++
++	// Each stored gate is periodic. Expand its period to align all choices
++	// with their original columns before multiplying the path weights.
++	for _, gate := range local {
++		gate.LogDimensions.Cols = logSlots
++	}
++	negated := must(eval.MulNew(laneGate, -1))
++	otherLane := must(eval.AddNew(negated, 1.0))
++	balanced := func(factors []*rlwe.Ciphertext) *rlwe.Ciphertext {
++		for len(factors) > 1 {
++			var next []*rlwe.Ciphertext
++			for i := 0; i+1 < len(factors); i += 2 {
++				next = append(next, must(multiplyRescale(eval, factors[i], factors[i+1])))
++			}
++			if len(factors)%2 != 0 {
++				next = append(next, factors[len(factors)-1])
++			}
++			factors = next
++		}
++		return factors[0]
++	}
++	low := balanced(local[:8])
++	var outputs []*rlwe.Ciphertext
++	for _, gate := range []*rlwe.Ciphertext{laneGate, otherLane} {
++		outputs = append(outputs, must(multiplyRescale(eval, low, balanced([]*rlwe.Ciphertext{local[8], gate}))))
++	}
++
++	// The client checks every folded group and the full-width path mask.
++	oracle := make([]float64, slots)
++	for i := range oracle {
++		oracle[i] = math.Max(scores[i], scores[i+slots])
++	}
++	worstScoreError := 0.0
++	shape := []int{slots}
++	for _, stage := range maxima {
++		next := make([]float64, len(oracle)/2)
++		for i := range next {
++			next[i] = math.Max(oracle[i], oracle[i+len(next)])
++		}
++		oracle = next
++		if stage.Slots() != len(oracle) {
++			t.Fatal("the half-fold did not reduce the active slots")
++		}
++		shape = append(shape, stage.Slots())
++		decoded := make([]float64, stage.Slots())
++		if err := encoder.Decode(verifier.DecryptNew(stage), decoded); err != nil {
++			t.Fatal(err)
++		}
++		for i, score := range decoded {
++			worstScoreError = math.Max(worstScoreError, math.Abs(score-oracle[i]))
++		}
++	}
++	found := -1
++	maximumWeight, maskError := math.Inf(-1), 0.0
++	for lane, output := range outputs {
++		decoded := make([]float64, slots)
++		if err := encoder.Decode(verifier.DecryptNew(output), decoded); err != nil {
++			t.Fatal(err)
++		}
++		for i, weight := range decoded {
++			token := lane*slots + i
++			want := 0.0
++			if token == expected {
++				want = 1
++			}
++			if weight > maximumWeight {
++				maximumWeight, found = weight, token
++			}
++			maskError += math.Abs(weight - want)
++		}
++	}
++	outputLevel := min(outputs[0].Level(), outputs[1].Level())
++	passed := found == expected && maskError < 2e-6 && worstScoreError < 2e-6 && outputLevel >= 1
++	if path := os.Getenv("RADEON_OPPOSITE_HALF_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":       "A CPU CKKS tournament with opposite-half groups, synthetic scores, and fixed full-width and optional sparse refresh contexts.",
++			"ring_degree": params.N(), "valid_tokens": validTokens, "active_slots": shape,
++			"expected_token": expected, "found_token": found, "nearest_score_gap": winnerGap,
++			"max_group_score_error": worstScoreError, "mask_l1_error": maskError,
++			"mask_level": outputLevel, "forward_refreshes": foldRefreshes,
++			"mask_refreshes": refreshes - foldRefreshes, "refresh_input_widths": refreshWidths,
++			"refreshes_by_context_slots": refreshContexts, "full_context_key_bytes": wideKeyBytes,
++			"sparse_context_key_bytes": sparseKeyBytes, "passed": passed,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	t.Logf("winner %d, group score error %.9g, mask error %.9g, %d forward refreshes",
++		found, worstScoreError, maskError, foldRefreshes)
++	if !passed {
++		t.Fatal("the opposite-half tournament missed the packed precision gate")
++	}
++}
