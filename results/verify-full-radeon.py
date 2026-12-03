@@ -217,6 +217,19 @@ def verify_modulus_down(evaluator_log, layout, refreshes):
             "gpu_mod_down_elapsed_seconds": duration}
 
 
+def verify_combined_mod_up(evaluator_log, refreshes):
+    measurements = list(records(
+        evaluator_log, "Radeon modulus-up: ",
+        r"Radeon modulus-up: combined, (\d+) calls, (\d+) combined key switches, (\S+) elapsed",
+    ))
+    require(len(measurements) == 1, "expected one combined modulus-up measurement")
+    calls, switches, elapsed = measurements[0]
+    require(int(calls) == int(switches) == refreshes, "combined modulus-up count differs from the refresh count")
+    duration = seconds(elapsed)
+    require(math.isfinite(duration) and duration > 0, "invalid combined modulus-up duration")
+    return {"combined_key_switches": int(switches), "modulus_up_seconds": duration}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("client_tokens", type=Path)
@@ -228,6 +241,7 @@ def main():
     parser.add_argument("--parallel-plan", type=Path, help="verify shared normalization and tokens from the adapted-model oracle")
     parser.add_argument("--factored-bootstrap", action="store_true", help="verify the experimental factored refresh layout")
     parser.add_argument("--gpu-moddown", choices=("fused", "staged"), help="verify GPU modulus-down counts during factored refresh")
+    parser.add_argument("--combined-modup", action="store_true", help="verify one combined modulus-up key switch per refresh")
     args = parser.parse_args()
     if args.gpu_moddown and not args.factored_bootstrap:
         parser.error("--gpu-moddown requires --factored-bootstrap")
@@ -237,9 +251,11 @@ def main():
                         args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel,
                         parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None,
                         factored_bootstrap=args.factored_bootstrap)
+        refreshes = sum(frame["refreshes"] for frame in result["frames"])
         if args.gpu_moddown:
-            refreshes = sum(frame["refreshes"] for frame in result["frames"])
             result.update(verify_modulus_down(evaluator_log, args.gpu_moddown, refreshes))
+        if args.combined_modup:
+            result.update(verify_combined_mod_up(evaluator_log, refreshes))
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Verification failed. {error}\n")
     print(json.dumps(result, indent=2, allow_nan=False))
