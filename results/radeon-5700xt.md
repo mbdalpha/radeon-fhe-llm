@@ -963,6 +963,8 @@ A third fit adjusted block 9's affine map to match the channel output. The optim
 
 To repeat the channel-output fit, add `--channel-fit-from "$run/extra-folds.json"` to the screening command and use different output paths.
 
+A corrected replay of block 9 and two polynomial refits also missed both thresholds on the reused validation split. [Replay measurements](radeon-ssm-gate-readapt.json)
+
 #### Measure factored refresh over the full adapted checkpoint
 
 The RX 5700 XT evaluated all 24 blocks for each reply. The client selected token IDs 806 and 369, matching the plaintext oracle. The evaluator carried encrypted recurrent state between replies. Each reply used 35 ciphertext refreshes. The two replies ran 3,072 OpenCL projection groups. The factored layout used 22 GPU key-switch products per refresh, for 1,540 products in total. The initial request sent 4.563 GB of encrypted input and evaluation keys. The Radeon reported active in all 1,024 power samples. [Full factored run](tuned-radeon-factored-full.json)
