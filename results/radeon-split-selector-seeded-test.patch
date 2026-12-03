@@ -1,0 +1,288 @@
+diff --git a/ckks/seeded_keys.go b/ckks/seeded_keys.go
+new file mode 100644
+index 0000000..25f7da1
+--- /dev/null
++++ b/ckks/seeded_keys.go
+@@ -0,0 +1,169 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type seededKeyPlan struct {
++	relinearization int
++	rotations       map[uint64]int
++}
++
++func fullSeededKeyPlan(params ckks.Parameters, rotations []uint64) seededKeyPlan {
++	maximum := params.MaxLevelQ()
++	plan := seededKeyPlan{relinearization: maximum, rotations: make(map[uint64]int, len(rotations))}
++	for _, rotation := range rotations {
++		plan.rotations[rotation] = maximum
++	}
++	return plan
++}
++
++func residualSeededKeyPlan(params ckks.Parameters, rotations []uint64, width, projectionLevel int, trim bool) seededKeyPlan {
++	plan := fullSeededKeyPlan(params, rotations)
++	if !trim {
++		return plan
++	}
++	full := make(map[uint64]bool)
++	for _, rotation := range params.GaloisElementsForInnerSum(1, width) {
++		full[rotation] = true
++	}
++	full[params.GaloisElementForComplexConjugation()] = true
++	for rotation := range plan.rotations {
++		if !full[rotation] {
++			plan.rotations[rotation] = projectionLevel
++		}
++	}
++	return plan
++}
++
++func bootstrapSeededKeyPlan(settings bootstrapping.Parameters, trim bool) seededKeyPlan {
++	params := settings.BootstrappingParameters
++	plan := fullSeededKeyPlan(params, settings.GaloisElements(params))
++	if !trim {
++		return plan
++	}
++	// Trace and coefficients-to-slots can use the full bootstrap modulus.
++	full := make(map[uint64]bool)
++	for _, rotation := range rlwe.GaloisElementsForTrace(params, settings.CoeffsToSlotsParameters.LogSlots) {
++		full[rotation] = true
++	}
++	for _, rotation := range settings.CoeffsToSlotsParameters.GaloisElements(params) {
++		full[rotation] = true
++	}
++	full[params.GaloisElementForComplexConjugation()] = true
++	for _, rotation := range settings.SlotsToCoeffsParameters.GaloisElements(params) {
++		if !full[rotation] {
++			plan.rotations[rotation] = settings.SlotsToCoeffsParameters.LevelQ
++		}
++	}
++	plan.relinearization = settings.Mod1ParametersLiteral.LevelQ
++	return plan
++}
++
++func seededKeySet(params ckks.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) *rlwe.MemEvaluationKeySet {
++	keygen := rlwe.NewKeyGenerator(params)
++	relinearization := keygen.GenRelinearizationKeyNew(secret,
++		rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &plan.relinearization})
++	rotations := make([]*rlwe.GaloisKey, 0, len(plan.rotations))
++	for element, level := range plan.rotations {
++		rotations = append(rotations, keygen.GenGaloisKeyNew(element, secret,
++			rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &level}))
++	}
++	return rlwe.NewMemEvaluationKeySet(relinearization, rotations...)
++}
++
++func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (*bootstrapping.EvaluationKeys, error) {
++	params := settings.BootstrappingParameters
++	if params.N() != settings.ResidualParameters.N() ||
++		params.RingType() != ring.Standard || settings.ResidualParameters.RingType() != ring.Standard {
++		return nil, fmt.Errorf("seeded refresh keys require same-degree standard rings")
++	}
++
++	// Match the same-ring secret extension and encapsulation in Lattigo
++	// v6.2.0 circuits/ckks/bootstrapping/keys.go.
++	expanded := rlwe.NewSecretKey(params)
++	q := params.RingQ()
++	scratch := q.NewPoly()
++	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, q, secret.Value.Q, scratch, expanded.Value.Q)
++	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, params.RingP(), secret.Value.Q, scratch, expanded.Value.P)
++	keys := &bootstrapping.EvaluationKeys{MemEvaluationKeySet: seededKeySet(params, expanded, plan)}
++	if settings.EphemeralSecretWeight != 0 {
++		sparse, err := rlwe.NewParametersFromLiteral(rlwe.ParametersLiteral{
++			LogN: params.LogN(), Q: params.Q()[:1], P: params.P()[:1],
++		})
++		if err != nil {
++			return nil, err
++		}
++		sparseKeygen := rlwe.NewKeyGenerator(sparse)
++		sparseSecret := sparseKeygen.GenSecretKeyWithHammingWeightNew(settings.EphemeralSecretWeight)
++		keys.EvkDenseToSparse = sparseKeygen.GenEvaluationKeyNew(expanded, sparseSecret)
++		keys.EvkSparseToDense = rlwe.NewKeyGenerator(params).GenEvaluationKeyNew(sparseSecret, expanded)
++	}
++	return keys, nil
++}
++
++func expandSeededKeySet(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) error {
++	return expandSeededKeySetUsing(keys, params, plan, nil)
++}
++
++func expandSeededKeySetUsing(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, buffer func(*rlwe.EvaluationKey, int) *rlwe.GadgetCiphertext) error {
++	if keys == nil || keys.RelinearizationKey == nil || len(keys.GaloisKeys) != len(plan.rotations) {
++		return fmt.Errorf("seeded evaluation keys differ from the circuit key plan")
++	}
++	if err := expandSeededKey(&keys.RelinearizationKey.EvaluationKey, params, plan.relinearization, buffer); err != nil {
++		return fmt.Errorf("relinearization key: %w", err)
++	}
++	for rotation, level := range plan.rotations {
++		key := keys.GaloisKeys[rotation]
++		if key == nil || key.GaloisElement != rotation || key.NthRoot != params.RingQ().NthRoot() {
++			return fmt.Errorf("invalid seeded rotation key %d", rotation)
++		}
++		if err := expandSeededKey(&key.EvaluationKey, params, level, buffer); err != nil {
++			return fmt.Errorf("rotation key %d: %w", rotation, err)
++		}
++	}
++	return nil
++}
++
++func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int, buffer func(*rlwe.EvaluationKey, int) *rlwe.GadgetCiphertext) error {
++	digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
++	if key.Seed == nil || key.BaseTwoDecomposition != 0 || len(key.Value) != digits {
++		return fmt.Errorf("unexpected seeded key decomposition")
++	}
++	for _, row := range key.Value {
++		if len(row) != 1 || len(row[0]) != 1 {
++			return fmt.Errorf("unexpected seeded key components")
++		}
++		poly := row[0][0]
++		if !keyPolynomialMatches(poly.Q, level+1, params.N()) ||
++			!keyPolynomialMatches(poly.P, params.PCount(), params.N()) {
++			return fmt.Errorf("seeded key dimensions differ from session parameters")
++		}
++	}
++	var workspace *rlwe.GadgetCiphertext
++	if buffer != nil {
++		workspace = buffer(key, level)
++	}
++	if err := key.Expand(params, workspace); err != nil {
++		return err
++	}
++	key.Seed = nil
++	return nil
++}
++
++func keyPolynomialMatches(poly ring.Poly, limbs, degree int) bool {
++	if len(poly.Coeffs) != limbs {
++		return false
++	}
++	for _, row := range poly.Coeffs {
++		if len(row) != degree {
++			return false
++		}
++	}
++	return true
++}
+diff --git a/ckks/selector_split_feedback_test.go b/ckks/selector_split_feedback_test.go
+--- a/ckks/selector_split_feedback_test.go
++++ b/ckks/selector_split_feedback_test.go
+@@ -58,8 +58,9 @@
+ 	for offset := leagueWidth; offset < 1<<leagueLogSlots; offset *= 2 {
+ 		comparison = append(comparison, params.GaloisElement(offset))
+ 	}
+-	compare := rlwe.NewMemEvaluationKeySet(generator.GenRelinearizationKeyNew(secret),
+-		generator.GenGaloisKeysNew(comparison, secret)...)
++	seeded := rlwe.EvaluationKeyParameters{Compressed: true}
++	compare := rlwe.NewMemEvaluationKeySet(generator.GenRelinearizationKeyNew(secret, seeded),
++		generator.GenGaloisKeysNew(comparison, secret, seeded)...)
+ 	projection, err := prepareEmbeddingFeedback(params, model)
+ 	if err != nil {
+ 		return 0, err
+@@ -70,19 +71,19 @@
+ 	}
+ 	slices.Sort(feedback)
+ 	embed := rlwe.NewMemEvaluationKeySet(nil,
+-		generator.GenGaloisKeysNew(slices.Compact(feedback), secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(1)})...)
++		generator.GenGaloisKeysNew(slices.Compact(feedback), secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(1), Compressed: true})...)
+ 	var rotations []uint64
+ 	for shift := 1; shift < params.MaxSlots(); shift *= 2 {
+ 		rotations = append(rotations, params.GaloisElement(shift))
+ 	}
+-	replyShape := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	replyShape := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0), Compressed: true}
+ 	reply := rlwe.NewMemEvaluationKeySet(nil, generator.GenGaloisKeysNew(rotations, secret, replyShape)...)
+ 	switchReply := generator.GenEvaluationKeyNew(secret, replySecret, replyShape)
+ 	settings, err := bootstrapParameters(params, leagueLogSlots)
+ 	if err != nil {
+ 		return 0, err
+ 	}
+-	refresh, _, err := settings.GenEvaluationKeys(secret)
++	refresh, err := seededBootstrapKeys(settings, secret, bootstrapSeededKeyPlan(settings, true))
+ 	if err != nil {
+ 		return 0, err
+ 	}
+@@ -124,6 +125,33 @@
+ 	if err != nil {
+ 		return err
+ 	}
++	restore := func(key *rlwe.EvaluationKey) error {
++		if !key.IsCompressed() || key.Seed == nil {
++			return fmt.Errorf("expected a seeded evaluation key")
++		}
++		if err := key.Expand(params, nil); err != nil {
++			return err
++		}
++		key.Seed = nil
++		return nil
++	}
++	if err := restore(&keys.switchReply); err != nil {
++		return err
++	}
++	if err := restore(&keys.compare.RelinearizationKey.EvaluationKey); err != nil {
++		return err
++	}
++	for _, set := range []*rlwe.MemEvaluationKeySet{&keys.compare, &keys.embed, &keys.reply} {
++		for _, rotation := range set.GaloisKeys {
++			if err := restore(&rotation.EvaluationKey); err != nil {
++				return err
++			}
++		}
++	}
++	plan := bootstrapSeededKeyPlan(settings, true)
++	if err := expandSeededKeySet(keys.refresh.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
++		return err
++	}
+ 	boot, err := bootstrapping.NewEvaluator(settings, &keys.refresh)
+ 	if err != nil {
+ 		return err
+@@ -142,7 +170,7 @@
+ 		if err != nil {
+ 			return err
+ 		}
+-		selection, _, err := encryptedLeague(compare, boot, input, pairedSignCompositions()["tight"], p.level+1)
++		selection, _, err := encryptedLeague(compare, boot, input, pairedSignCompositions()["medium"], p.level+1)
+ 		if err != nil {
+ 			return err
+ 		}
+@@ -225,7 +253,7 @@
+ 	os.Exit(0)
+ }
+ 
+-func TestSplitSelectorFeedback(t *testing.T) {
++func TestSplitSelectorSeededFeedback(t *testing.T) {
+ 	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
+ 	fixturePath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
+ 	if headPath == "" || fixturePath == "" {
+@@ -309,7 +337,7 @@
+ 		slices.Sort(ranking)
+ 		results[round].Expected = splitFeedbackTokens[slices.Index(scores, ranking[len(ranking)-1])]
+ 		results[round].ScoreMargin = ranking[len(ranking)-1] - ranking[len(ranking)-2]
+-		if results[round].ScoreMargin <= 1e-5 {
++		if results[round].ScoreMargin < 0.00147 {
+ 			t.Fatal("public fixture does not establish a clear expected token")
+ 		}
+ 		tiled := make([]float64, 1<<leagueLogSlots)
+@@ -375,11 +403,12 @@
+ 	if results[0].Expected == results[1].Expected {
+ 		t.Fatal("fixture did not exercise a change between consecutive requests")
+ 	}
+-	if report := os.Getenv("RADEON_SPLIT_SELECTOR_REPORT"); report != "" {
++	if report := os.Getenv("RADEON_SPLIT_SELECTOR_SEEDED_REPORT"); report != "" {
+ 		if err := writeJSONReport(report, map[string]any{
+ 			"scope":          "Two sequential eight-candidate encrypted score requests in one local evaluator process.",
+ 			"fixture_sha256": fixture.digest, "key_setup_bytes": keyBytes,
+ 			"key_setup_seconds": keySeconds.Seconds(), "ring_degree": params.N(),
++			"evaluation_key_format": "seeded", "comparison_profile": "medium",
+ 			"reply_ring_degree": replyParams.N(), "rounds": results, "passed": true,
+ 		}); err != nil {
+ 			t.Fatal(err)

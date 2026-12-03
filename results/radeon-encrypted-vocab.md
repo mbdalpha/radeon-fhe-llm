@@ -294,6 +294,14 @@ The one-time key setup generated and transferred 4.11 GB of evaluation keys in 2
 
 Apply the [split test patch](radeon-split-candidate-feedback-test.patch) after the joint output test patch. Run `TestSplitSelectorFeedback` with the same trained fixtures and Radeon OpenCL settings. Set `RADEON_SPLIT_SELECTOR_REPORT` for JSON output.
 
+#### Transfer seeded keys for the same two requests
+
+The repeat used seeded evaluation-key transport and the medium comparison profile. It returned the same two tokens with 131,390-byte replies, and the maximum embedding error was 1.02 × 10⁻⁶. The setup payload fell from 4.11 GB to 2.02 GB. The evaluator expanded the seeded keys locally before selection. [Seeded split-process measurements](radeon-split-selector-seeded.json) · [Unseeded control](radeon-split-candidate-feedback.json)
+
+The two round trips took 54.05 and 48.36 seconds. The earlier unseeded run used the tighter comparison profile and took 74.93 and 66.66 seconds. Each configuration ran once. The request comparison includes the change in comparison profile and the evaluator's initial setup work.
+
+Apply the [seeded split test patch](radeon-split-selector-seeded-test.patch) after the split test patch. Run `TestSplitSelectorSeededFeedback` with the same trained fixtures. Set `RADEON_SPLIT_SELECTOR_SEEDED_REPORT` for JSON output.
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
