@@ -156,6 +156,8 @@ The evaluator with both key mappings reproduced the exact degree-65,536 prime li
 RADEON_TEST_FACTORED_BOOTSTRAP=1 ckks/radeon-ckks -parameters > factored-parameters.json
 ```
 
+The pinned rotated-primal-meet model reproduced its published boundary estimate at `log₂(QP) = 1436` and estimated 130.49 attack-cost bits at the evaluator's exact bootstrap modulus. The run used ring degree 65,536, a sparse ternary secret of weight 192, and error standard deviation 3.2. The result covers this one attack model and this one key exposure. [Numerical run](radeon-factored-attack-estimate.json) · [Published parameter table](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md) · [Estimator implementation](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/rlwe_params/adapters/_exact.py)
+
 The client creates the key targeting the encapsulation secret with the first ciphertext prime and first auxiliary prime. It creates the reverse key under the main secret with the full bootstrap moduli. The evaluator combines the received reverse-key digits locally. The modulus checks cover these modeled key exposures. Private-prompt use also depends on the client response protocol and how it handles evaluator-supplied ciphertexts. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
 
 ## Reuse encoded projection weights
