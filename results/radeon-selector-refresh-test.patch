@@ -1,0 +1,249 @@
+diff --git a/ckks/selector_refresh_test.go b/ckks/selector_refresh_test.go
+new file mode 100644
+index 0000000..5787b9b
+--- /dev/null
++++ b/ckks/selector_refresh_test.go
+@@ -0,0 +1,243 @@
++package main
++
++import (
++	"encoding/json"
++	"math"
++	"math/cmplx"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestSelectorRefreshGeometry(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	type geometry struct {
++		Slots             int               `json:"slots"`
++		Depth             int               `json:"depth"`
++		CoeffToSlotLevels int               `json:"coefficients_to_slots_levels"`
++		SlotToCoeffLevels int               `json:"slots_to_coefficients_levels"`
++		GaloisKeys        int               `json:"galois_keys"`
++		BootstrapExposure parameterExposure `json:"bootstrap_exposure"`
++	}
++	geometries := make([]geometry, 0, 2)
++	galois := make([][]uint64, 0, 2)
++	for _, logSlots := range []int{blockLogSlots, params.LogN() - 1} {
++		settings, err := bootstrapParameters(params, logSlots)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if settings.LogMaxDimensions().Cols != logSlots {
++			t.Fatalf("bootstrap supports %d log slots, want %d", settings.LogMaxDimensions().Cols, logSlots)
++		}
++		bp := settings.BootstrappingParameters
++		keys := settings.GaloisElements(bp)
++		exposure, err := describeExposure(bp.GetRLWEParameters(), params.GetRLWEParameters().XsHammingWeight(), bp.Q(), bp.P())
++		if err != nil {
++			t.Fatal(err)
++		}
++		galois = append(galois, keys)
++		geometries = append(geometries, geometry{
++			Slots: 1 << logSlots, Depth: settings.Depth(), GaloisKeys: len(keys),
++			CoeffToSlotLevels: settings.CoeffsToSlotsParameters.Depth(true),
++			SlotToCoeffLevels: settings.SlotsToCoeffsParameters.Depth(true),
++			BootstrapExposure: exposure,
++		})
++	}
++	sparseKeys, denseKeys := galois[0], galois[1]
++	sparse, dense := geometries[0].BootstrapExposure, geometries[1].BootstrapExposure
++	var common int
++	for _, key := range sparseKeys {
++		if slices.Contains(denseKeys, key) {
++			common++
++		}
++	}
++	report := struct {
++		Geometries      []geometry `json:"geometries"`
++		EqualPrimeLists bool       `json:"equal_prime_lists"`
++		CommonKeys      int        `json:"common_galois_keys"`
++	}{
++		Geometries: geometries, CommonKeys: common,
++		EqualPrimeLists: slices.Equal(sparse.Q, dense.Q) && slices.Equal(sparse.P, dense.P),
++	}
++	encoded, err := json.Marshal(report)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("selector_refresh_geometry %s", encoded)
++}
++
++func TestSelectorScalarRefresh(t *testing.T) {
++	const logN, sparseLogSlots = 10, 4
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logN, LogQ: []int{43, 50, 35, 35, 35, 35, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
++		Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	fullLogSlots, slots := logN-1, params.MaxSlots()
++	kgen := rlwe.NewKeyGenerator(params)
++	secret := kgen.GenSecretKeyNew()
++	var elements []uint64
++	for rotation := 1; rotation < slots; rotation *= 2 {
++		elements = append(elements, params.GaloisElement(rotation))
++	}
++	keys := kgen.GenGaloisKeysNew(elements, secret)
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(kgen.GenRelinearizationKeyNew(secret), keys...))
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decrypter := rlwe.NewDecryptor(params, secret)
++	const wideSlots = 1 << 15
++	var inputs, squares [2]*rlwe.Ciphertext
++	valid := [2]int{slots, slots * (headVocabulary - wideSlots) / wideSlots}
++	var scoreSum, squaredSum float64
++	firstLane := make([]float64, slots)
++	for lane := range inputs {
++		values := make([]float64, slots)
++		for i := range valid[lane] {
++			values[i] = 0.023 + 0.039*math.Sin(float64((lane+1)*(i+1))) + 0.018*math.Cos(float64(i)/3)
++			scoreSum += values[i]
++			squaredSum += values[i] * values[i]
++		}
++		if lane == 0 {
++			copy(firstLane, values)
++		}
++		message := ckks.NewPlaintext(params, 2)
++		message.LogDimensions.Cols = fullLogSlots
++		// At scale Q2, squaring and rescaling returns the original scale.
++		message.Scale = rlwe.NewScale(params.Q()[2])
++		if err := encoder.Encode(values, message); err != nil {
++			t.Fatal(err)
++		}
++		inputs[lane], err = encryptor.EncryptNew(message)
++		if err != nil {
++			t.Fatal(err)
++		}
++		squares[lane], err = multiplyRescale(eval, inputs[lane], inputs[lane])
++		if err != nil {
++			t.Fatal(err)
++		}
++		inputs[lane] = eval.DropLevelNew(inputs[lane], 1)
++		if err := setVerifiedGateScale(squares[lane], inputs[lane].Scale); err != nil {
++			t.Fatal(err)
++		}
++	}
++	denominator := float64(valid[0] + valid[1])
++	packed, err := averageSelectorMoments(eval, inputs, squares, denominator)
++	if err != nil {
++		t.Fatal(err)
++	}
++	expected := complex(scoreSum/denominator, squaredSum/denominator)
++	before, err := selectorMomentsError(encoder, decrypter, packed, expected)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if before > 2e-6 {
++		t.Fatalf("paired moment reduction error %.9g before refresh", before)
++	}
++	for _, variant := range []struct {
++		name     string
++		logSlots int
++	}{{"full", fullLogSlots}, {"sparse", sparseLogSlots}} {
++		t.Run(variant.name, func(t *testing.T) {
++			boot, keyBytes, err := newBootstrapper(params, variant.logSlots, secret)
++			if err != nil {
++				t.Fatal(err)
++			}
++			input := packed.CopyNew()
++			input.LogDimensions.Cols = variant.logSlots
++			refreshed, err := refreshCiphertext(eval, boot, input)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if refreshed.Level() != params.MaxLevel() {
++				t.Fatalf("refresh returned level %d", refreshed.Level())
++			}
++			refreshed.LogDimensions.Cols = fullLogSlots
++			after, err := selectorMomentsError(encoder, decrypter, refreshed, expected)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if after > 7e-4 {
++				t.Fatalf("paired moment error %.9g after refresh", after)
++			}
++			t.Logf("selector_scalar_refresh %s degree %d log_slots %d checked %d eval_key_bytes %d before %.9g after %.9g",
++				variant.name, params.N(), variant.logSlots, slots, keyBytes, before, after)
++			if variant.logSlots != fullLogSlots {
++				// Changing metadata cannot make arbitrary wide logits periodic.
++				dense := ckks.NewPlaintext(params, 0)
++				dense.LogDimensions.Cols = fullLogSlots
++				if err := encoder.Encode(firstLane, dense); err != nil {
++					t.Fatal(err)
++				}
++				mismatched, err := encryptor.EncryptNew(dense)
++				if err != nil {
++					t.Fatal(err)
++				}
++				mismatched.LogDimensions.Cols = variant.logSlots
++				wrong, err := refreshCiphertext(eval, boot, mismatched)
++				if err != nil {
++					t.Logf("selector_scalar_negative_control rejected")
++					return
++				}
++				wrong.LogDimensions.Cols = fullLogSlots
++				gap, err := checkBlockValues(encoder, decrypter, wrong, firstLane, math.Inf(1), math.Inf(1))
++				if err != nil || gap.MaxAbsolute > 0.01 {
++					t.Logf("selector_scalar_negative_control does_not_preserve_dense_values")
++					return
++				}
++				t.Fatal("sparse refresh unexpectedly preserved nonperiodic wide logits")
++			}
++		})
++	}
++}
++
++func averageSelectorMoments(eval *ckks.Evaluator, lanes, squares [2]*rlwe.Ciphertext, denominator float64) (*rlwe.Ciphertext, error) {
++	total, err := eval.AddNew(lanes[0], lanes[1])
++	if err != nil {
++		return nil, err
++	}
++	squared, err := eval.AddNew(squares[0], squares[1])
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Mul(squared, complex(0, 1), squared); err != nil {
++		return nil, err
++	}
++	if err := eval.Add(total, squared, total); err != nil {
++		return nil, err
++	}
++	for rotation := 1; rotation < total.Slots(); rotation *= 2 {
++		rotated, err := eval.RotateNew(total, rotation)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Add(total, rotated, total); err != nil {
++			return nil, err
++		}
++	}
++	reciprocal := make([]float64, total.Slots())
++	for i := range reciprocal {
++		reciprocal[i] = 1 / denominator
++	}
++	return vectorProductAtScale(eval, total, reciprocal, eval.GetParameters().DefaultScale())
++}
++
++func selectorMomentsError(encoder *ckks.Encoder, decrypter *rlwe.Decryptor, ct *rlwe.Ciphertext, expected complex128) (float64, error) {
++	values := make([]complex128, ct.Slots())
++	if err := encoder.Decode(decrypter.DecryptNew(ct), values); err != nil {
++		return 0, err
++	}
++	var gap float64
++	for _, value := range values {
++		gap = max(gap, cmplx.Abs(value-expected))
++	}
++	return gap, nil
++}

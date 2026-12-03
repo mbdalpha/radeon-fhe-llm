@@ -1,0 +1,478 @@
+{
+  "scope": "Eight synthetic rows with grouped CutMax, exact square roots and division, and fixed-grid products.",
+  "vocabulary": 50277,
+  "fractional_bits": 35,
+  "margins": [
+    0.25,
+    0.01,
+    0.0014701939594084223,
+    1e-05,
+    0.25,
+    0.01,
+    0.0014701939594084223,
+    1e-05
+  ],
+  "ideal_one_hot_l1_after_one_round_101_slots": 0.19588121117265248,
+  "profiles": [
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 4,
+      "global_rounds": 4,
+      "sharpening_power": 1,
+      "results": {
+        "local": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.00010892358841374516
+        },
+        "matching_winners": 6,
+        "weighted_finalist_group_matches": 6,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.14458565271343105,
+          0.19588121163542382,
+          1.0752409367705695,
+          1.157336136966478,
+          0.14458565282984637,
+          0.19588121163542382,
+          1.0672543781984132,
+          1.1573233263625298
+        ],
+        "mask_l1_by_row": [
+          0.16403659238130786,
+          1.999935694038868,
+          1.0849355039536022,
+          1.166170078329742,
+          0.1640365938656032,
+          1.999935147643555,
+          1.0770326618221588,
+          1.1661574093159288
+        ],
+        "largest_finalist_score_error": 0.29919607909978363
+      }
+    },
+    {
+      "group": 128,
+      "power": 11,
+      "divisor": 15,
+      "local_rounds": 5,
+      "global_rounds": 5,
+      "sharpening_power": 1,
+      "results": {
+        "local": {
+          "rounds": 5,
+          "max_power": 1.0,
+          "min_group_energy": 0.020910721592372283
+        },
+        "global": {
+          "rounds": 5,
+          "max_power": 1.0,
+          "min_group_energy": 0.0002583721943665296
+        },
+        "matching_winners": 6,
+        "weighted_finalist_group_matches": 6,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.40041732296231203,
+          0.5041822390630841,
+          1.1892531074699946,
+          1.3484965188254137,
+          0.4004173230496235,
+          0.5041822390630841,
+          1.1710450520622544,
+          1.3484548681008164
+        ],
+        "mask_l1_by_row": [
+          0.4560805202345364,
+          1.9998671476205345,
+          1.2174659240117762,
+          1.3711679098196328,
+          0.45608053205069155,
+          1.9998671585635748,
+          1.1998914742434863,
+          1.3711277928377967
+        ],
+        "largest_finalist_score_error": 0.6623934934206772
+      }
+    },
+    {
+      "group": 256,
+      "power": 9,
+      "divisor": 15,
+      "local_rounds": 5,
+      "global_rounds": 5,
+      "sharpening_power": 1,
+      "results": {
+        "local": {
+          "rounds": 5,
+          "max_power": 1.0,
+          "min_group_energy": 0.014101766893872991
+        },
+        "global": {
+          "rounds": 5,
+          "max_power": 1.0,
+          "min_group_energy": 0.038970475317910314
+        },
+        "matching_winners": 4,
+        "weighted_finalist_group_matches": 4,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.5297682984091807,
+          0.9737753658846486,
+          1.3152349840966053,
+          1.4365029969194438,
+          0.5297682981181424,
+          0.9737753664958291,
+          1.2969814837852027,
+          1.436494482884882
+        ],
+        "mask_l1_by_row": [
+          1.0182432097499259,
+          1.9982603511889465,
+          1.5468790280865505,
+          1.9956140904978383,
+          1.0182432096335106,
+          1.998260324995499,
+          1.5305548081523739,
+          1.9989894198661204
+        ],
+        "largest_finalist_score_error": 0.8898574685910716
+      }
+    },
+    {
+      "group": 512,
+      "power": 7,
+      "divisor": 9,
+      "local_rounds": 6,
+      "global_rounds": 6,
+      "sharpening_power": 1,
+      "results": {
+        "local": {
+          "rounds": 6,
+          "max_power": 1.0000000002037268,
+          "min_group_energy": 0.0006131745758466423
+        },
+        "global": {
+          "rounds": 6,
+          "max_power": 1.0,
+          "min_group_energy": 0.2849735449417494
+        },
+        "matching_winners": 6,
+        "weighted_finalist_group_matches": 6,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.13946239030337892,
+          0.6620540115109179,
+          0.24554205685853958,
+          1.1512484179111198,
+          0.13946239030337892,
+          0.6620540116273332,
+          0.22048450878355652,
+          1.1508325886388775
+        ],
+        "mask_l1_by_row": [
+          0.7620123240631074,
+          1.9954317352094222,
+          0.8325969476136379,
+          1.4352470885205548,
+          0.7620123704546131,
+          1.9954317001975141,
+          0.8159238357329741,
+          1.434970373957185
+        ],
+        "largest_finalist_score_error": 0.6050051602243911
+      }
+    },
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 8,
+      "global_rounds": 4,
+      "sharpening_power": 1,
+      "results": {
+        "local": {
+          "rounds": 8,
+          "max_power": 1.0000000002619345,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.00014716436271555722
+        },
+        "matching_winners": 6,
+        "weighted_finalist_group_matches": 6,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.14458564945380203,
+          0.19588121146080084,
+          0.14458568586269394,
+          0.9851928334101103,
+          0.14458564945380203,
+          0.19588121146080084,
+          0.1445856713107787,
+          0.9810104550560936
+        ],
+        "mask_l1_by_row": [
+          0.1640364833874628,
+          1.99993756855838,
+          0.16403652183362283,
+          0.995831308857305,
+          0.16403648519190028,
+          1.9999382684763987,
+          0.16403650521533564,
+          0.9916927801386919
+        ],
+        "largest_finalist_score_error": 0.29564965468598525
+      }
+    },
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 12,
+      "global_rounds": 4,
+      "sharpening_power": 1,
+      "results": {
+        "local": {
+          "rounds": 12,
+          "max_power": 1.0000000002619345,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.0003575906448531896
+        },
+        "matching_winners": 6,
+        "weighted_finalist_group_matches": 6,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.14458564945380203,
+          0.19588121146080084,
+          0.14458564945380203,
+          0.14458565536187962,
+          0.14458564945380203,
+          0.19588121146080084,
+          0.14458564945380203,
+          0.14458565504173748
+        ],
+        "mask_l1_by_row": [
+          0.16403648312552832,
+          1.999937566666631,
+          0.16403648216510192,
+          0.16403648868435994,
+          0.16403648277628236,
+          1.999938274064334,
+          0.16403648094274104,
+          0.16403648804407567
+        ],
+        "largest_finalist_score_error": 0.1790022480883635
+      }
+    },
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 4,
+      "global_rounds": 4,
+      "sharpening_power": 4,
+      "results": {
+        "local": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.0003610642161220312
+        },
+        "matching_winners": 8,
+        "weighted_finalist_group_matches": 8,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.0,
+          0.0,
+          0.6274002703721635,
+          0.9975891262292862,
+          0.0,
+          0.0,
+          0.5952527218614705,
+          0.9975297554046847
+        ],
+        "mask_l1_by_row": [
+          0.0,
+          4.0745362639427185e-10,
+          0.6274002703721635,
+          0.9975891262292862,
+          0.0,
+          4.0745362639427185e-10,
+          0.5952527218614705,
+          0.9975297554046847
+        ],
+        "largest_finalist_score_error": 0.001150699656102594
+      }
+    },
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 8,
+      "global_rounds": 4,
+      "sharpening_power": 4,
+      "results": {
+        "local": {
+          "rounds": 8,
+          "max_power": 1.0000000002619345,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.0003613834851421416
+        },
+        "matching_winners": 8,
+        "weighted_finalist_group_matches": 8,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.0,
+          0.0,
+          0.0,
+          0.32429513573879376,
+          0.0,
+          0.0,
+          0.0,
+          0.3134838729747571
+        ],
+        "mask_l1_by_row": [
+          0.0,
+          4.0745362639427185e-10,
+          0.0,
+          0.32429513573879376,
+          0.0,
+          4.0745362639427185e-10,
+          0.0,
+          0.3134838729747571
+        ],
+        "largest_finalist_score_error": 1.62147916848987e-06
+      }
+    },
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 12,
+      "global_rounds": 4,
+      "sharpening_power": 4,
+      "results": {
+        "local": {
+          "rounds": 12,
+          "max_power": 1.0000000002619345,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 4,
+          "max_power": 1.0,
+          "min_group_energy": 0.0003613869776017964
+        },
+        "matching_winners": 8,
+        "weighted_finalist_group_matches": 8,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mask_l1_by_row": [
+          0.0,
+          4.0745362639427185e-10,
+          0.0,
+          0.0,
+          0.0,
+          4.0745362639427185e-10,
+          0.0,
+          0.0
+        ],
+        "largest_finalist_score_error": 1.4550471938434839e-11
+      }
+    },
+    {
+      "group": 128,
+      "power": 9,
+      "divisor": 9,
+      "local_rounds": 12,
+      "global_rounds": 6,
+      "sharpening_power": 4,
+      "results": {
+        "local": {
+          "rounds": 12,
+          "max_power": 1.0000000002619345,
+          "min_group_energy": 0.0048319255001842976
+        },
+        "global": {
+          "rounds": 6,
+          "max_power": 1.0000000002619345,
+          "min_group_energy": 0.0003613869776017964
+        },
+        "matching_winners": 8,
+        "weighted_finalist_group_matches": 8,
+        "exact_finalist_control": {
+          "group_matches": 8
+        },
+        "exact_group_control_l1_by_row": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mask_l1_by_row": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "largest_finalist_score_error": 1.4550471938434839e-11
+      }
+    }
+  ]
+}

@@ -1,0 +1,141 @@
+{
+  "scope": "A CPU ciphertext refresh of synthetic packed score moments at degree 1024 and a parameter inspection at degree 65536.",
+  "production_geometry": {
+    "geometries": [
+      {
+        "slots": 1024,
+        "depth": 13,
+        "coefficients_to_slots_levels": 3,
+        "slots_to_coefficients_levels": 2,
+        "galois_keys": 27,
+        "bootstrap_exposure": {
+          "log_n": 16,
+          "secret_hamming_weight": 192,
+          "error_sigma": 3.2,
+          "q": [
+            "8796090007553",
+            "1125899908022273",
+            "34359214081",
+            "34362228737",
+            "34362359809",
+            "34357116929",
+            "34356068353",
+            "34353184769",
+            "34352398337",
+            "34367471617",
+            "34367733761",
+            "34367864833",
+            "34368258049",
+            "34351742977",
+            "134348801",
+            "18014398510661633",
+            "1125899903827969",
+            "1125899911168001",
+            "1125899902124033",
+            "1125899913527297",
+            "1125899915100161",
+            "1125899915231233",
+            "1125899915886593",
+            "1125899921391617",
+            "17592186175489",
+            "17592187617281",
+            "17592187748353"
+          ],
+          "p": [
+            "72057594038321153",
+            "72057594036879361",
+            "72057594035306497",
+            "72057594040680449",
+            "72057594034913281"
+          ],
+          "log_qp": 1406.0017764996621
+        }
+      },
+      {
+        "slots": 32768,
+        "depth": 13,
+        "coefficients_to_slots_levels": 3,
+        "slots_to_coefficients_levels": 2,
+        "galois_keys": 39,
+        "bootstrap_exposure": {
+          "log_n": 16,
+          "secret_hamming_weight": 192,
+          "error_sigma": 3.2,
+          "q": [
+            "8796090007553",
+            "1125899908022273",
+            "34359214081",
+            "34362228737",
+            "34362359809",
+            "34357116929",
+            "34356068353",
+            "34353184769",
+            "34352398337",
+            "34367471617",
+            "34367733761",
+            "34367864833",
+            "34368258049",
+            "34351742977",
+            "134348801",
+            "18014398510661633",
+            "1125899903827969",
+            "1125899911168001",
+            "1125899902124033",
+            "1125899913527297",
+            "1125899915100161",
+            "1125899915231233",
+            "1125899915886593",
+            "1125899921391617",
+            "17592186175489",
+            "17592187617281",
+            "17592187748353"
+          ],
+          "p": [
+            "72057594038321153",
+            "72057594036879361",
+            "72057594035306497",
+            "72057594040680449",
+            "72057594034913281"
+          ],
+          "log_qp": 1406.0017764996621
+        }
+      }
+    ],
+    "equal_prime_lists": true,
+    "common_galois_keys": 20
+  },
+  "small_ring_cpu_refresh": {
+    "full": {
+      "degree": 1024,
+      "refresh_slots": 512,
+      "checked_slots": 512,
+      "evaluation_key_bytes": 41531269,
+      "max_complex_error_before_refresh": 1.59748785e-08,
+      "max_complex_error_after_refresh": 3.53460578e-07
+    },
+    "sparse": {
+      "degree": 1024,
+      "refresh_slots": 16,
+      "checked_slots": 512,
+      "evaluation_key_bytes": 34314149,
+      "max_complex_error_before_refresh": 1.59748785e-08,
+      "max_complex_error_after_refresh": 1.03346921e-07
+    }
+  },
+  "negative_control": "Reinterpreting dense, individual scores as sparse failed to preserve the scores.",
+  "wide_radeon_first_attempt": {
+    "scope": "A full-slot factored CKKS refresh of one public synthetic real-valued score array.",
+    "device": "AMD Radeon RX 5700 XT",
+    "ring_degree": 65536,
+    "slots": 32768,
+    "mapped_key_bytes": 8003780608,
+    "reference_winner_slot": 31743,
+    "decoded_winner_slot": 31743,
+    "first_slot_above_error_limit": 0,
+    "decoded_at_first_failure": 0.0600451473,
+    "reference_at_first_failure": 0.06,
+    "absolute_error_limit": 2e-05,
+    "aggregate_error_available": false,
+    "passed": false
+  }
+}

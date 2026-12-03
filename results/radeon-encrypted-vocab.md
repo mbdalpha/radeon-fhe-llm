@@ -47,7 +47,19 @@ Run `python3 results/screen-radeon-cutmax-range.py` to repeat the range screen.
 
 The score sum and squared-score sum can share a complex rotation chain when their ciphertexts have matching scales and levels. After the reduction, the sum is in the real component and the squared sum is in the imaginary component. Both are repeated in every slot. The selector can derive the mean and variance from this pair.
 
-The [layout check](check-radeon-selector-moments.py) uses 50,277 synthetic integer scores and zero padding. Fifteen cyclic rotations reproduce both exact sums in every slot. The result repeats with a period that fits the existing 1,024-slot refresh layout. The unreduced scores fail that periodicity check. Refreshing encrypted moments still requires a ciphertext test. [Layout results](radeon-selector-moment-layout.json)
+The [layout check](check-radeon-selector-moments.py) uses 50,277 synthetic integer scores and zero padding. Fifteen cyclic rotations reproduce both exact sums in every slot. The result repeats with a period that fits the existing 1,024-slot refresh layout. The unreduced scores fail that periodicity check. [Layout results](radeon-selector-moment-layout.json)
+
+A degree-1,024 CKKS test on the CPU computed and refreshed the packed mean and raw second moment. Both refresh layouts restored all 512 positions. The maximum complex error was 1.03 × 10⁻⁷ after the 16-slot refresh and 3.53 × 10⁻⁷ after the 512-slot refresh. The same sparse layout failed to preserve individual nonperiodic scores. [Ciphertext results and test parameters](radeon-selector-refresh.json)
+
+At degree 65,536, the factored parameter generator returned identical modulus prime lists and depth 13 for refreshes at 1,024 and 32,768 slots. The 1,024-slot layout needs 27 rotation and conjugation keys. The 32,768-slot layout needs 39, including 20 that the smaller layout already uses. This check evaluated the parameter geometry. Apply the [test patch](radeon-selector-refresh-test.patch) to the [factored evaluator](radeon-5700xt.md#factor-the-tuned-refresh-transforms) and run `go -C ckks test -p 1 -v -count=1 -run '^TestSelector(RefreshGeometry|ScalarRefresh)$' .`.
+
+The first 32,768-slot refresh on the RX 5700 XT preserved the winner in a synthetic score array. It missed the precision gate at slot zero, where the absolute error was about 4.51 × 10⁻⁵ against a limit of 2 × 10⁻⁵. The check stopped at the first failing slot, so this run provides no maximum error across the array. [Radeon attempt](radeon-selector-refresh.json)
+
+### Group the vocabulary scores
+
+The [grouped screen](screen-radeon-grouped-cutmax.py) used eight synthetic 50,277-score arrays, a 35-fractional-bit grid, and exact square root and division. With groups of 128, the four-round local and four-round final configuration picked 6 of 8 winners. Supplying the exact maximum from each group to the final stage picked the correct group in all eight cases. Twelve local rounds still picked 6 of 8 winners because residual weight on other tokens shifted the weighted finalist scores.
+
+Raising the weights to the fourth power before the final normalization in each stage recovered all eight winners with four local and four final rounds. The worst sum of absolute differences from the intended one-hot weights was still 0.998. It fell to 4.07 × 10⁻¹⁰ with twelve local and four final rounds. Those configurations require sequential rounds, and the simulation measured neither ciphertext precision nor runtime. [Grouped screen results](radeon-grouped-cutmax.json)
 
 ## Pack the embedding feedback
 
