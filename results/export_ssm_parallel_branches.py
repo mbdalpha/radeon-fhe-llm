@@ -103,9 +103,13 @@ def main():
     parser.add_argument('--first-block', type=int, default=0)
     parser.add_argument('--last-block', type=int, default=23)
     parser.add_argument('--fixture-steps', type=int, choices=range(1, 6), default=3)
+    parser.add_argument('--generation-prompt', type=Path, help='JSON array of public prompt token IDs for the full-model oracle')
+    parser.add_argument('--generation-tokens', type=int, default=2, help='number of greedy replies in the full-model oracle')
     args = parser.parse_args()
     if not 0 <= args.first_block <= args.last_block < 24:
         parser.error('expected a consecutive range of zero-based blocks in [0, 23]')
+    if args.generation_tokens < 1:
+        parser.error('the generation oracle must contain at least one reply')
     quality = json.loads(args.screen.read_text())
     if not quality['promote_to_encrypted']:
         parser.error('the reported model candidate did not meet the plaintext quality gate')
@@ -113,6 +117,9 @@ def main():
     selected = set(candidate['parallel_blocks'])
     weights = args.checkpoint/'pbd430a_weights.npz'
     config = json.loads((args.checkpoint/'pbd430a_config.json').read_text())
+    full_export = args.first_block == 0 and args.last_block + 1 == config['n_layer']
+    if not full_export and (args.generation_prompt is not None or args.generation_tokens != 2):
+        parser.error('a custom generation oracle requires an export of all model blocks')
     fingerprint = sha256(weights)
     if fingerprint != quality['checkpoint_sha256'] or sha256(args.tokenizer) != quality['tokenizer_sha256']:
         raise ValueError('the export inputs disagree with the quality report')
@@ -127,6 +134,15 @@ def main():
     exported = []
     with np.load(weights, allow_pickle=False) as archive, np.load(args.maps, allow_pickle=False) as maps:
         embedding = archive['emb.weight']
+        prefix = tokens[0][:1]
+        if args.generation_prompt is not None:
+            try:
+                prefix = json.loads(args.generation_prompt.read_text())
+            except (OSError, ValueError) as error:
+                parser.error(f'cannot read the generation prompt as JSON ({error})')
+            if (type(prefix) is not list or not 1 <= len(prefix) <= 32 or
+                    any(type(i) is not int or not 0 <= i < len(embedding) for i in prefix)):
+                parser.error('the generation prompt must contain 1 to 32 valid token IDs')
         calibration = embedding[calibration_ids].astype(np.float64)
         prompts = [embedding[ids].astype(np.float64) for ids in tokens]
         for layer in range(args.last_block + 1):
@@ -169,10 +185,9 @@ def main():
             calibration = calibrated[-1]
             prompts = [sample[-1] for sample in samples]
         write_head(args.out/'reference'/'client-head.bin', archive['g_out'], archive['head.weight'])
-        if args.first_block == 0 and args.last_block + 1 == config['n_layer']:
-            prefix = tokens[0][:1]
+        if full_export:
             ids, margins = [], []
-            for _ in range(2):
+            for _ in range(args.generation_tokens):
                 token, margin = reference_reply(prefix + ids, archive, maps, config, candidate)
                 ids.append(token)
                 margins.append(margin)

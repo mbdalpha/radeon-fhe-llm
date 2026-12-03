@@ -852,6 +852,8 @@ Each layout ran once on the same RX 5700 XT and public prompt. Both exports used
 
 Run the export from the previous section with `--first-block 0 --last-block 23`. Write it to a new directory and set `adapted` to that directory's absolute path. The export writes `generation-oracle.json` from an independent plaintext computation with the original projections and fitted maps.
 
+For a longer public run, pass `--generation-prompt` with a JSON array of 1 to 32 token IDs. Set `--generation-tokens` to the required number of replies. The default oracle uses one prompt token and two replies. The full-run verifier checks all prefill positions and the four-position recurrent checkpoints for the exact-time layout.
+
 ```bash
 python pretrained/fit_variance_normalization.py --fixtures "$adapted/reference" > "$adapted/fits.json"
 ```
@@ -862,20 +864,21 @@ Apply the [shared normalization patch](ssm-parallel-branches.patch) after the fu
 set -euo pipefail
 blocks=(-model "$adapted/model/pbd430a-block.bin")
 for i in $(seq -w 1 23); do blocks+=(-model "$adapted/model/pbd430a-block-$i.bin"); done
+replies=$(jq -er '.generated_token_ids | length' "$adapted/generation-oracle.json")
 
 jq -c '.prompt_token_ids' "$adapted/generation-oracle.json" | \
 	env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=15GiB \
 	RADEON_SEEDED_SESSION=packed RADEON_GPU_REFRESH=1 RADEON_COMPACT_TIME_BRANCH=1 \
 	RADEON_VARIANCE_BIAS_FITS="$adapted/fits.json" \
 	ckks/radeon-ckks -block-log-n 16 -head "$adapted/reference/client-head.bin" \
-	-generate 2 "${blocks[@]}" \
+	-generate "$replies" "${blocks[@]}" \
 	> adapted-tokens.jsonl 2> adapted-evaluator.log
 
 python "$patches/verify-full-radeon.py" --exact-time --packed-channel \
 	--parallel-plan "$adapted/generation-oracle.json" adapted-tokens.jsonl adapted-evaluator.log
 ```
 
-Measure the first wall interval from client launch through receipt of the first token. Measure the second from receipt of the first token through receipt of the second. The first interval includes setup and seeded key transfer over the local pipe.
+Measure the first wall interval from client launch through receipt of the first token. Measure each follow-up interval from the preceding reply. The first interval includes setup, seeded key transfer over the local pipe, and all prefill positions. The verifier counts each block's preparation once for that request.
 
 #### Fit shared normalization on the adapted model's activations
 
