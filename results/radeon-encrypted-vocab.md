@@ -486,6 +486,8 @@ The two-reply verifier checks the recorded checkpoint, calibration fits, public 
 
 A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed. The complete autonomous Radeon run awaits device measurement.
 
+For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifier checks that the selected embedding reaches the refresh and that the refreshed ciphertext reaches block zero. The CPU control used real CKKS ciphertexts with a substitute model. The verifier rejected substituted inputs, missing records, and a skipped refresh.
+
 ```bash
 python3 results/verify-radeon-autonomous.py \
 	--oracle "$oracle" --fits "$fits" \

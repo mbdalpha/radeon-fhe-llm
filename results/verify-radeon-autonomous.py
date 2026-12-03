@@ -10,6 +10,9 @@ import re
 RESULTS_DIR = Path(__file__).resolve().parent
 MODEL_BLOCKS = 24
 PROJECTION_GROUPS = 32
+FEEDBACK_PREFIX = "Encrypted feedback ciphertext "
+FEEDBACK_STAGES = ("selection", "refresh-input", "refresh-output", "block-input")
+FEEDBACK_PATTERN = re.compile(r"^Encrypted feedback ciphertext ([a-z-]+) ([0-9a-f]{64})$")
 
 TRACE_PATTERNS = (
     ("request", re.compile(r"^Seeded request: (\d+) bytes$")),
@@ -21,30 +24,57 @@ TRACE_PATTERNS = (
 )
 
 
-def verify_trace(log, prefix_count, reply_count):
+def verify_trace(log, prefix_count, reply_count, *, require_feedback=False):
     events = []
+    errors = []
     for line in log.splitlines():
+        if line.startswith(FEEDBACK_PREFIX):
+            match = FEEDBACK_PATTERN.fullmatch(line)
+            if match is None:
+                errors.append("malformed encrypted feedback ciphertext record")
+            else:
+                events.append(("feedback", match.groups()))
+            continue
         for kind, pattern in TRACE_PATTERNS:
             match = pattern.match(line)
             if match:
                 events.append((kind, tuple(int(value) for value in match.groups())))
                 break
 
+    feedback = [values for kind, values in events if kind == "feedback"]
     expected = [("request", None), ("expansion", ())]
     for step in range(reply_count):
         positions = prefix_count if step == 0 else 1
         for block in range(MODEL_BLOCKS):
             expected.extend(("block", (block, sample, positions)) for sample in range(1, positions + 1))
         expected.extend((("projection", (PROJECTION_GROUPS,)), ("selection", None)))
+        if step + 1 < reply_count and (require_feedback or feedback):
+            expected.extend(("feedback", (stage,)) for stage in FEEDBACK_STAGES)
     expected.append(("modulus-down", None))
 
-    errors = []
     for index, ((kind, values), (wanted, prefix)) in enumerate(zip(events, expected), start=1):
         if kind != wanted or (prefix is not None and values[:len(prefix)] != prefix):
             errors.append(f"event {index}: expected {wanted} {prefix}, got {kind} {values}")
             break
     if len(events) != len(expected):
         errors.append(f"expected {len(expected)} trace events, got {len(events)}")
+
+    matched_feedback = 0
+    for start in range(0, len(feedback), len(FEEDBACK_STAGES)):
+        handoff = feedback[start:start + len(FEEDBACK_STAGES)]
+        if tuple(stage for stage, _ in handoff) != FEEDBACK_STAGES:
+            errors.append("incomplete or out-of-order encrypted feedback handoff")
+            continue
+        selected, refresh_input, refresh_output, block_input = (digest for _, digest in handoff)
+        before_errors = len(errors)
+        if selected != refresh_input:
+            errors.append("the selected encrypted embedding differs from the refresh input")
+        if refresh_input == refresh_output:
+            errors.append("the refresh did not change the embedding ciphertext")
+        if refresh_output != block_input:
+            errors.append("the refreshed encrypted embedding differs from the first block input")
+        if len(errors) == before_errors:
+            matched_feedback += 1
 
     def values_for(kind):
         return [values for name, values in events if name == kind]
@@ -63,6 +93,7 @@ def verify_trace(log, prefix_count, reply_count):
         "encrypted_client_request_bytes": [size for (size,) in requests],
         "completed_block_evaluations": len(values_for("block")),
         "expected_block_evaluations": MODEL_BLOCKS * (prefix_count + reply_count - 1),
+        "matched_encrypted_feedback_handoffs": matched_feedback,
         "wide_and_sparse_selection_refreshes_by_reply": selections,
         "vocabulary_projection_groups_by_reply": [groups for (groups,) in values_for("projection")],
         "model_context_gpu_modulus_down": [
@@ -96,6 +127,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("oracle", "fits", "trace", "replies"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument(
+        "--require-feedback", action="store_true",
+        help="require ciphertext fingerprints for each encrypted feedback handoff",
+    )
     args = parser.parse_args()
     plan = json.loads(args.oracle.read_text())
     baseline = json.loads((RESULTS_DIR / "tuned-radeon-fused-moddown.json").read_text())
@@ -104,7 +139,10 @@ def main():
         expected = verify_baseline(plan, baseline, fits_sha256, 2)
     except (KeyError, ValueError) as error:
         parser.exit(1, f"Radeon reference validation failed. {error}\n")
-    trace = verify_trace(args.trace.read_text(), len(plan["prompt_token_ids"]), len(expected))
+    trace = verify_trace(
+        args.trace.read_text(), len(plan["prompt_token_ids"]), len(expected),
+        require_feedback=args.require_feedback,
+    )
     observed = verify_replies(args.replies.read_text(), expected, trace)
     print(json.dumps({
         "expected_token_ids": expected,
