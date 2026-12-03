@@ -749,6 +749,10 @@ The factored layout finished sooner in all five timed pairs. The median paired r
 
 A split session evaluated trained blocks 4 through 6 with the factored layout and carried encrypted recurrent state across both replies. The client verified all 2,048 output values, with a maximum absolute error of 1.86 × 10⁻⁶. Each reply used four refreshes. The two replies ran 176 Radeon key-switch products and 384 OpenCL projection groups. The request sent 4.563 GB at startup. The measured session covers this three-block slice. [Encrypted state verification](radeon-factored-state.json)
 
+The factored evaluator reported an extended bootstrap modulus of `log₂(QP) = 1406.001776` at ring degree 65,536. The exact residual, bootstrap, and encapsulation modulus products fall below the pinned published limits for their respective secret weights. The bootstrap limit is 1,436 modulus bits for a weight-192 secret. The check compares modulus products against published parameter bounds. Independent cryptographic and protocol review remain open. [Factored parameters and comparison](radeon-factored-moduli.json)
+
+To reproduce the factored lookup, set `RADEON_TEST_FACTORED_BOOTSTRAP=1` when you run `radeon-ckks -parameters`. Select the 65,536-degree profile and use the pinned checker described in [Reproduce the modulus check](#reproduce-the-modulus-check).
+
 For `TestSplitSessionCarriesState`, apply the [factored layout patch](radeon-factored-state.patch) to the packed evaluator and set `RADEON_TEST_FACTORED_BOOTSTRAP=1`. Use the degree-65,536 profile, packed seeded sessions, and compact time mixing. Pass the adapted model and reference files for blocks 4, 5, and 6. Renumber their six normalization fit rows from block zero before setting `RADEON_VARIANCE_BIAS_FITS`.
 
 For a complete adapted-checkpoint trace with the same layout, pass `--factored-bootstrap` to [the full-run verifier](verify-full-radeon.py) along with `--exact-time`, `--packed-channel`, and the `--parallel-plan` generation oracle. The verifier checks the factored layout’s startup bytes and key-switch count in addition to the generated tokens and block schedule.
