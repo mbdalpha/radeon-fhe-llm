@@ -1,0 +1,30 @@
+{
+  "break_even_replies_for_extra_switch_key": 3,
+  "compact_reply_bytes": 131390,
+  "empty_mask_rejected": true,
+  "half_and_half_255_256_rejected": true,
+  "input_degree": 65536,
+  "input_slots_per_lane": 32768,
+  "max_fractional_digit_error": 0.000009803392458707094,
+  "original_ciphertext_bytes": 1048894,
+  "padding_mask_rejected": true,
+  "reply_degree": 8192,
+  "reply_q0": "8796090007553",
+  "reply_secret_hamming_weight": 192,
+  "reply_switch_key_bytes": 2097248,
+  "scope": "A CPU CKKS token-reply prototype using public fixture masks and an independent client reply key.",
+  "switch_p0": "2251799813554177",
+  "tokens_by_lane": [
+    [
+      0,
+      255,
+      256,
+      32767
+    ],
+    [
+      32768,
+      50276
+    ]
+  ],
+  "verified_tokens": 6
+}

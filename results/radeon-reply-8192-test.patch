@@ -1,0 +1,23 @@
+diff --git a/ckks/selector_token_reply_test.go b/ckks/selector_token_reply_test.go
+--- a/ckks/selector_token_reply_test.go
++++ b/ckks/selector_token_reply_test.go
+@@ -71,9 +71,9 @@
+ 	return sum, nil
+ }
+ 
+-func TestCompactEncryptedTokenReply(t *testing.T) {
++func TestWiderCompactEncryptedTokenReply(t *testing.T) {
+ 	const inputDegreeLog = 16
+-	const replyDegreeLog = 12
++	const replyDegreeLog = 13
+ 	const laneLogSlots = inputDegreeLog - 1
+ 	const lanes = 1 << laneLogSlots
+ 	large, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+@@ -216,6 +216,7 @@
+ 		record := map[string]any{
+ 			"scope":        "A CPU CKKS token-reply prototype using public fixture masks and an independent client reply key.",
+ 			"input_degree": large.N(), "reply_degree": small.N(), "reply_q0": fmt.Sprint(small.Q()[0]),
++			"switch_p0": fmt.Sprint(large.P()[0]), "reply_secret_hamming_weight": 192,
+ 			"input_slots_per_lane": lanes, "tokens_by_lane": tokens, "verified_tokens": checked,
+ 			"original_ciphertext_bytes": largeBytes, "compact_reply_bytes": compactBytes,
+ 			"reply_switch_key_bytes": switchBytes, "max_fractional_digit_error": maxDigitError,

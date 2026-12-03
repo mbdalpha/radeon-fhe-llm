@@ -1,0 +1,30 @@
+{
+  "scope": "An ordinary-RLWE modulus screen at the target reply ring degree. The larger-ring switching key and its joint exposure require separate analysis.",
+  "published_revision": "2eb0e137e2874b03167956eeeb32d34632be41fe",
+  "target_bits": 128,
+  "reply_secret_hamming_weight": 192,
+  "error_sigma": 3.2,
+  "ciphertext_q0": "8796090007553",
+  "switch_p0": "2251799813554177",
+  "switch_log_q0p0": 93.99999950546598,
+  "candidates": [
+    {
+      "ring_degree": 4096,
+      "published_limit_log_q": 89,
+      "ciphertext_q0_within_bound": true,
+      "switch_q0p0_within_bound": false
+    },
+    {
+      "ring_degree": 8192,
+      "published_limit_log_q": 177,
+      "ciphertext_q0_within_bound": true,
+      "switch_q0p0_within_bound": true
+    },
+    {
+      "ring_degree": 16384,
+      "published_limit_log_q": 353,
+      "ciphertext_q0_within_bound": true,
+      "switch_q0p0_within_bound": true
+    }
+  ]
+}

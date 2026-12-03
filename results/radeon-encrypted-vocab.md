@@ -158,6 +158,10 @@ The mixed-context run used a 32-slot refresh context for the last ten refreshes.
 
 Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [opposite-half test patch](radeon-opposite-half-test.patch). Set `RADEON_OPPOSITE_HALF_REPORT` and run `TestOppositeHalfEncryptedTournament`. Set `RADEON_OPPOSITE_HALF_SPARSE=1` to exercise the mixed contexts.
 
+The full-width Radeon run carried all 50,277 trained logits through every fold and selected the expected token 247. The maximum absolute group score error was 4.93 × 10⁻⁶. The final level-one mask had L1 error 9.87 × 10⁻⁴ and exceeded its 2 × 10⁻⁴ gate. The diagnostic took 949.14 seconds after setup and used 33 refreshes with a single full-slot context. This establishes the score path and winner rank for one fixture. The full-width mask still needs correction before it meets the feedback gate. [Full tournament measurements](radeon-wide-opposite-half.json)
+
+Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys), the league patch, and the [full-width opposite-half test patch](radeon-wide-opposite-half-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_SELECTOR_WIDE_HALF_REPORT` to a report path. Run `TestRadeonOppositeHalfFullVocabulary` with Radeon OpenCL and the patched Lattigo module.
+
 #### Share evaluation keys across refresh contexts
 
 The CPU tournament used a single set of evaluation keys for the 512-slot and 32-slot refresh contexts. The two contexts had identical bootstrap moduli and used the same secret. Setup generated the small context's missing rotation keys before either evaluator started. The encrypted tournament still returned token 723, and the final mask L1 error was 1.79 × 10⁻⁸. The shared serialized key set occupied 73.84 MB. The two separate sets occupied 56.62 MB and 49.24 MB in the earlier mixed-context run. [Shared CPU keys](radeon-opposite-half-shared-keys.json) · [Separate CPU keys](radeon-opposite-half.json)
@@ -260,6 +264,14 @@ RADEON_TRAINED_REPLY_PROBE="$probe" RADEON_TRAINED_REPLY_HEAD="$head" \
 One diagnostic used the same encrypted mask from eight trained candidate scores for two outputs. The evaluator produced a 1,024-channel embedding with the one-rescale Radeon projection. It also reduced and switched the token reply to the client's separate reply key. Both outputs were complete before test decryption. The client recovered token 806 from the 65,854-byte serialized reply, and the embedding matched the reference within 9.89 × 10⁻⁷. The corresponding unswitched ciphertext occupies 1,048,894 bytes. The client holds both secrets inside this single-process test. [Device and wire measurements](radeon-feedback-compact-reply.json)
 
 Use the one-rescale embedding setup and apply its patch stack, the [compact reply test patch](radeon-token-reply-test.patch), the [trained selector test patch](radeon-trained-selector-reply-test.patch), and the [joint output test patch](radeon-feedback-compact-reply-test.patch). Run `TestRadeonOneRescaleFeedbackAndCompactReply` with the same fixtures.
+
+#### Screen a larger reply ring
+
+The switch key is formed in the larger ring using an embedding of the reply secret. For the tested key with one ciphertext prime and one auxiliary prime, the product has log₂ modulus 94.0. As a conservative screen, the pinned ordinary-RLWE table for a weight-192 secret gives limits of 89 bits at degree 4,096 and 177 bits at degree 8,192. This comparison checks the candidate modulus at the reply ring degree. The larger-ring switching key and joint exposure require independent analysis. [Pinned parameter table](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md) · [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rlwe/keygenerator.go#L245) · [Reply modulus screen](radeon-reply-modulus-screen.json)
+
+The degree-8,192 reply decoded all six CPU fixture tokens and rejected the empty, padding, and mixed-boundary controls. The compact ciphertext occupied 131,390 bytes. This check encrypts known selection masks. [Wider reply measurements](radeon-reply-8192.json)
+
+Use the [reply modulus checker](check-radeon-reply-modulus.py) with the evaluator's parameter report and the pinned parameter checkout. Apply the [wider reply test patch](radeon-reply-8192-test.patch) after the compact reply patch and run `TestWiderCompactEncryptedTokenReply`.
 
 ## Repeat the plaintext check
 
