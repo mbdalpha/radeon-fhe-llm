@@ -325,6 +325,10 @@ The 32-slot context finished sooner in all five pairs. The median paired reducti
 
 Apply the [shared key plan patch](radeon-sparse-refresh-plan-test.patch), the shared Radeon test patch above, and the [tail context test patch](radeon-tail-refresh-test.patch) to the combined evaluator. Set `RADEON_SELECTOR_GAIN_FIXTURE` and run `TestTailRefreshPlan` and `TestTailRefreshPreservesTrainedScores`. Set `RADEON_TAIL_REFRESH_GPU_REPORT` to run `TestRadeonTailSparseRefresh` on the Radeon.
 
+The parallel-routing plan assigns four of its 19 refreshes to inputs with 32 slots or fewer. A reduced-ring CPU test used the same expanded keys for the 128-slot and 32-slot contexts. Both arms selected group 55 and retained one level for feedback. The test began with 64 folded scores and used encrypted unit factors for the earlier masks.
+
+At degree 65,536, the plan removes 48 GPU key switches and 48 GPU modulus-down conversions. The 32-slot context adds two rotation keys and 289 MB to the shared mapping. The complete Radeon comparison awaits measurement. [CPU check and full-degree counts](radeon-routed-narrow-tail-cpu.json)
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.

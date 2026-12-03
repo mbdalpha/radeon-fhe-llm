@@ -1,0 +1,62 @@
+{
+  "scope": "Reduced-ring CKKS late-selection comparison and an operation-count estimate for the full-depth Radeon selector.",
+  "cpu": {
+    "ring_degree": 1024,
+    "shared_refresh_key_set": true,
+    "factored_refresh": true,
+    "initial_group_scores": 64,
+    "earlier_waves": "Plaintext folded input and encrypted unit mask factors.",
+    "expected_group": 55,
+    "max_score_error_limit": 2e-05,
+    "mask_l1_limit": 0.0002,
+    "arms": [
+      {
+        "context_refreshes": {
+          "128": 6,
+          "32": 0
+        },
+        "mask_level": 1,
+        "selected_group": 55,
+        "mask_l1_error": 2.08979295e-08,
+        "max_stage_score_error": 8.524159e-07
+      },
+      {
+        "context_refreshes": {
+          "128": 2,
+          "32": 4
+        },
+        "mask_level": 1,
+        "selected_group": 55,
+        "mask_l1_error": 1.83161819e-08,
+        "max_stage_score_error": 8.524159e-07
+      }
+    ]
+  },
+  "full_degree_plan": {
+    "ring_degree": 65536,
+    "context_slots": {
+      "full": 32768,
+      "sparse": 1024,
+      "tail": 32
+    },
+    "two_contexts": {
+      "gpu_key_switches": 638,
+      "gpu_modulus_downs": 866,
+      "full_refreshes": 11,
+      "sparse_refreshes": 8,
+      "tail_refreshes": 0
+    },
+    "three_contexts": {
+      "gpu_key_switches": 590,
+      "gpu_modulus_downs": 818,
+      "full_refreshes": 11,
+      "sparse_refreshes": 4,
+      "tail_refreshes": 4
+    },
+    "additional_rotation_keys": 2,
+    "additional_key_mapping_bytes": 289406976,
+    "bsgs_32_slot_schedules_checked": 36,
+    "factorization_schedules_checked": 3600,
+    "minimum_additional_key_mapping_bytes_in_sweep": 289406976
+  }
+}
