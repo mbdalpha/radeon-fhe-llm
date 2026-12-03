@@ -45,9 +45,8 @@ def fit_additions(rows, model, base_maps, additions, refit_suffix=False, fit_new
             maps[i] = fit_new(unit, target, cm, initial) if fit_new is not None else initial
             if i == last:
                 return maps
-        mapped = original.mapped(unit, maps[i][0].astype(unit.dtype, copy=False))
         compiled = affine.channel_with_folded_bias(tm, cm, maps[i])
-        rows = residual + original.channel_output(mapped, compiled)
+        rows = residual + original.channel_output(unit, compiled)
         require(np.isfinite(rows).all(), f'nonfinite student activations at block {i}')
     raise ValueError('the last candidate block is outside the checkpoint')
 

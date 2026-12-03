@@ -929,7 +929,9 @@ To reproduce the full run, export the affine model with `--first-block 0 --last-
 
 #### Test single-block extensions of the twelve-block layout
 
-The earlier 16-block layout missed the quality thresholds. This screen keeps the 12 verified maps fixed and fits one of the four additional blocks at a time. Each fit uses training activations from the adapted prefix. The validation run scored the same 2,560 WikiText-2 tokens as the twelve-block comparison and reproduced the existing control. [Validation measurements](radeon-ssm-extra-normalization.json)
+The archived calibration applied affine maps twice in earlier shared blocks. Validation applied the maps once. The current script uses one application for calibration too. [Archived code](https://github.com/mbdalpha/radeon-fhe-llm/blob/7262659/results/screen_ssm_additional_folds.py)
+
+The archived screen kept the 12 verified maps fixed and fit one additional block at a time. Validation scored the same 2,560 WikiText-2 tokens as the twelve-block comparison and reproduced the control. [Validation measurements](radeon-ssm-extra-normalization.json)
 
 | Additional block, zero-based | Validation perplexity | Next-token agreement with original checkpoint |
 |---|---:|---:|
@@ -953,7 +955,7 @@ env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
 	--out "$run/extra-folds.json" --maps "$run/extra-folds.npz"
 ```
 
-Block 9 was selected for a second fit because it had the highest next-token agreement among the rejected extensions. This run fits blocks 14 through 23 on activations produced after folding block 9 and keeps the earlier maps fixed. On the same validation tokens, perplexity was 33.678 and agreement was 2,347 of 2,560 tokens. The frozen-map version had perplexity 33.681 and 2,350 matches. The refit missed both validation thresholds, so it did not proceed to an encrypted run. [Suffix refit measurements](radeon-ssm-normalization-refit.json)
+Block 9 was selected for a second fit because it had the highest next-token agreement among the rejected extensions. The archived replay refit blocks 14 through 23 with block 9 folded and the earlier maps fixed. On the same validation tokens, perplexity was 33.678 and agreement was 2,347 of 2,560 tokens. The frozen-map version had perplexity 33.681 and 2,350 matches. The refit missed both validation thresholds, so it did not proceed to an encrypted run. [Suffix refit measurements](radeon-ssm-normalization-refit.json)
 
 To repeat the suffix refit, add `--refit-from "$run/extra-folds.json"` to the same command and use different output paths.
 
