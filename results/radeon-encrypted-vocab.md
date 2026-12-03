@@ -87,7 +87,15 @@ The RX 5700 XT evaluated three encrypted weight fixtures through the trained tie
 
 Apply the [feedback patch](radeon-embedding-feedback-device.patch) after the [vocabulary patch](radeon-vocabulary-device.patch). Use the same public checkpoint head and OpenCL setup with `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonEmbeddingFeedback$' .`. The inputs are test weights encrypted by the client. A selector and the next model block still need to be connected and verified.
 
-In a matched rerun, the client encrypted each fixture at the default input scale and at 128 times that scale. The two arms shared the evaluation keys and returned embeddings at the default output scale. The higher input scale passed all three fixtures, with a worst error of 2.68 × 10⁻⁸. The default scale passed one fixture and reached 6.33 × 10⁻⁶. A server-side selector still needs to produce weights with comparable precision. The updated feedback test runs both scales and reports the default-scale misses as failures. To run only the higher scale, pass `-run '^TestRadeonEmbeddingFeedback$/.+/^high-scale$'`. [Matched measurements](radeon-embedding-feedback-scales.json)
+In a matched rerun, the client encrypted each fixture at the default input scale and at 128 times that scale. The two arms shared the evaluation keys and returned embeddings at the default output scale. The higher input scale passed all three fixtures, with a worst error of 2.68 × 10⁻⁸. The default scale passed one fixture and reached 6.33 × 10⁻⁶. The updated feedback test runs both scales and reports the default-scale misses as failures. To run only the higher scale, pass `-run '^TestRadeonEmbeddingFeedback$/.+/^high-scale$'`. [Matched measurements](radeon-embedding-feedback-scales.json)
+
+### Carry an encrypted trained activation through Radeon feedback
+
+The client encrypted one trained final-block activation in an interleaved layout. The evaluator projected it onto eight fixed public candidate tokens and selected the winner with CKKS on the CPU. It then used the RX 5700 XT to project the encrypted selection weights through the trained tied embedding. The evaluator completed the steps without a client round trip. The client verified token 806, all 1,024 embedding channels, and a maximum embedding error of 3.41 × 10⁻⁸. [Device measurements](radeon-candidate-feedback.json)
+
+In the single diagnostic, projection and selection on the CPU took 62.15 seconds and included four sparse refreshes. The Radeon feedback check took 17.33 seconds and included CPU comparisons against 12,582,912 modular residues. Both timings exclude key setup and client decryption. This test begins with one encrypted activation and limits selection to the eight public candidates.
+
+Starting from the base checkout, apply the [vocabulary patch](radeon-vocabulary-device.patch), the [feedback patch](radeon-embedding-feedback-device.patch), and the [trained-activation test patch](radeon-candidate-feedback-test.patch). The last patch already includes its comparison routine. Set `RADEON_VOCABULARY_HEAD` and `RADEON_VOCABULARY_FIXTURE` to the same public checkpoint head and final-block fixture. Set `RADEON_CANDIDATE_REPORT` for JSON output and run `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonFeedbackFromEncryptedScores$' .` with Radeon OpenCL enabled.
 
 ## Repeat the plaintext check
 

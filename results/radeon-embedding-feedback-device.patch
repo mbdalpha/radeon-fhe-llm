@@ -1,3 +1,92 @@
+diff --git a/ckks/projection.go b/ckks/projection.go
+index f7ebacc..d2625b3 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -17,7 +17,7 @@ type projection struct {
+ 	slots, inputs, stride, baby, level int
+ 	weightScale                        rlwe.Scale
+ 	diagonals                          [][]uint64
+-	streamedWeights                    func(row, col int) complex128
++	streamedWeights                    func(row, sourceSlot int) complex128
+ }
+ 
+ func prepareProjection(params ckks.Parameters, weights []float64, slots, baby, level int) (*projection, error) {
+@@ -39,7 +39,8 @@ func preparePairedProjection(params ckks.Parameters, weights, imaginary []float6
+ 	stride := slots / inputs
+ 	p := &projection{params: params, slots: slots, inputs: inputs, stride: stride, baby: baby, level: level,
+ 		weightScale: params.DefaultScale(), diagonals: make([][]uint64, inputs/baby)}
+-	encode, err := p.diagonalEncoder(func(row, col int) complex128 {
++	encode, err := p.diagonalEncoder(func(row, sourceSlot int) complex128 {
++		col := (sourceSlot / p.stride) & (inputs - 1)
+ 		index := row*inputs + col
+ 		var im float64
+ 		if imaginary != nil {
+@@ -63,7 +64,7 @@ func (p *projection) diagonalGroupWords() int {
+ 	return p.baby * (p.level + 1) * 2 * p.slots
+ }
+ 
+-func (p *projection) diagonalEncoder(weight func(row, col int) complex128) (func(int, []uint64) error, error) {
++func (p *projection) diagonalEncoder(weight func(row, sourceSlot int) complex128) (func(int, []uint64) error, error) {
+ 	diagonalDegree := 2 * p.slots
+ 	encoding := p.params
+ 	logDegree := max(rlwe.MinLogN, bits.Len(uint(diagonalDegree))-1)
+@@ -89,8 +90,8 @@ func (p *projection) diagonalEncoder(weight func(row, col int) complex128) (func
+ 		for k := range p.baby {
+ 			for row := range p.slots {
+ 				baseRow := p.outputIndex((row - giant*p.stride) & (p.slots - 1))
+-				col := (row/p.stride + k) & (p.inputs - 1)
+-				slotsBuf[row] = weight(baseRow, col)
++				sourceSlot := (row + k*p.stride) & (p.slots - 1)
++				slotsBuf[row] = weight(baseRow, sourceSlot)
+ 			}
+ 			if err := encoder.Encode(slotsBuf, pt); err != nil {
+ 				return err
+diff --git a/ckks/vocabulary.go b/ckks/vocabulary.go
+index 048fcc9..811cfa9 100644
+--- a/ckks/vocabulary.go
++++ b/ckks/vocabulary.go
+@@ -12,11 +12,9 @@ import (
+ const vocabularyProjectionLevel = 1
+ 
+ func prepareVocabularyProjection(params ckks.Parameters, head clientHead) (*projection, error) {
+-	slots := params.MaxSlots()
+-	if params.RingType() != ring.Standard || params.MaxLevel() < vocabularyProjectionLevel ||
+-		slots < blockWidth || 2*slots < headVocabulary || len(head.gain) != blockWidth ||
+-		len(head.weights) != headVocabulary*blockWidth {
+-		return nil, fmt.Errorf("incompatible parameters or weights for the paired vocabulary projection")
++	p, err := packedVocabularyProjection(params, head)
++	if err != nil {
++		return nil, err
+ 	}
+ 	weight := func(token, col int) float64 {
+ 		if token >= headVocabulary {
+@@ -24,12 +22,23 @@ func prepareVocabularyProjection(params ckks.Parameters, head clientHead) (*proj
+ 		}
+ 		return float64(head.weights[token*blockWidth+col]) * float64(head.gain[col])
+ 	}
++	p.streamedWeights = func(row, sourceSlot int) complex128 {
++		col := sourceSlot & (blockWidth - 1)
++		return complex(weight(row, col), weight(row+p.slots, col))
++	}
++	return p, nil
++}
++
++func packedVocabularyProjection(params ckks.Parameters, head clientHead) (*projection, error) {
++	slots := params.MaxSlots()
++	if params.RingType() != ring.Standard || params.MaxLevel() < vocabularyProjectionLevel ||
++		slots < blockWidth || slots > headVocabulary || 2*slots < headVocabulary || len(head.gain) != blockWidth ||
++		len(head.weights) != headVocabulary*blockWidth {
++		return nil, fmt.Errorf("incompatible parameters or weights for the paired vocabulary projection")
++	}
+ 	return &projection{
+ 		params: params, slots: slots, inputs: blockWidth, stride: 1, baby: blockBaby, level: vocabularyProjectionLevel,
+ 		weightScale: rlwe.NewScale(params.Q()[vocabularyProjectionLevel]),
+-		streamedWeights: func(row, col int) complex128 {
+-			return complex(weight(row, col), weight(row+slots, col))
+-		},
+ 	}, nil
+ }
+ 
 diff --git a/ckks/vocabulary_feedback.go b/ckks/vocabulary_feedback.go
 new file mode 100644
 index 0000000..231c948
