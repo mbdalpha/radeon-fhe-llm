@@ -1,6 +1,6 @@
 # Paired CKKS refresh on the RX 5700 XT
 
-The factored degree-65,536 evaluator refreshed two trained activations in one 2,048-slot ciphertext. Each activation returned to its original 1,024-slot layout. The paired path applied one automorphism and projection to each output before the client checked it. This removed the other activation's coefficients before either output could enter a later circuit.
+The factored degree-65,536 evaluator refreshed two trained activations in one 2,048-slot ciphertext. The paired path applied one automorphism and projection to each output. The timed check decoded the original 1,024 slots of each output.
 
 | Refresh path | Median | Range | GPU key-switch products |
 |---|---:|---:|---:|
@@ -8,6 +8,10 @@ The factored degree-65,536 evaluator refreshed two trained activations in one 2,
 | One paired refresh with output projections | 16.822 s | 15.260–17.776 s | 30 |
 
 The paired path was faster in all six timed pairs, with a median paired reduction of 45.1%. Each pair used the same encrypted inputs and evaluation keys. The leading arm alternated after one warm-up pair. The timer includes both output projections. The client checked all 2,048 decrypted values in each timed arm against the checkpoint fixture. The largest paired error was 5.20 × 10⁻⁶. These timings cover two activation refreshes. [Raw pairs](radeon-paired-prefill-refresh.json)
+
+## Check the wider layout in a trained block
+
+A follow-up on the same RX 5700 XT ran trained block 15 with two consecutive encrypted inputs. The separate-refresh control matched the checkpoint fixture. After the paired refresh, the original 1,024 slots differed from the control by at most 5.74 × 10⁻⁶ in the real component at the first channel normalization input. Decoding the 4,096-slot layout exposed a much larger error at the same point. The real error exceeded 4.54 × 10⁷¹ in the original slots after normalization. The single-projection circuit therefore fails this decoder check. [Trained-block trace](radeon-paired-prefill-block-trace.json)
 
 ## Reproduce the refresh test
 
