@@ -225,5 +225,68 @@
         ]
       ]
     }
+  },
+  "full_width_normalization_fold": {
+    "scope": "Archived fitted time-normalization path from trained block 15. The CPU check reused the evaluator functions with all 1024 trained channels per activation and a reduced ring degree of 4096.",
+    "ring_degree": 4096,
+    "normalization_slots": 1024,
+    "physical_slots_checked_per_output": 2048,
+    "output_log2_scale": 35,
+    "normalization_output_level": 6,
+    "refresh_output_level": 13,
+    "standalone_normalization": [
+      {
+        "position": 0,
+        "max_abs_archive_error": 3.06214456e-06,
+        "max_abs_half_gain_difference": 1.90172689e-06
+      },
+      {
+        "position": 1,
+        "max_abs_archive_error": 5.09600902e-06,
+        "max_abs_half_gain_difference": 1.67911496e-06
+      }
+    ],
+    "composed_normalization": [
+      {
+        "position": 0,
+        "max_abs_archive_error": 4.07859793e-06,
+        "max_abs_half_gain_difference": 1.52774165e-06
+      },
+      {
+        "position": 1,
+        "max_abs_archive_error": 3.56323458e-06,
+        "max_abs_half_gain_difference": 1.78088287e-06
+      }
+    ],
+    "paired_refresh": [
+      {
+        "position": 0,
+        "max_abs_difference_from_full_gain_normalization": 7.03639785e-06
+      },
+      {
+        "position": 1,
+        "max_abs_difference_from_full_gain_normalization": 7.08922222e-06
+      }
+    ],
+    "wider_range_fallback": {
+      "scope": "The same archived inputs and gains with the wider exported approximation. Reduced-ring diagnostics on the first trained position. The compact-fit result above uses a different path.",
+      "input_amplitude_1": {
+        "max_abs_variance_error": 2.86328734e-06,
+        "max_abs_inverse_error": 19.5481026,
+        "max_abs_archive_error": 0.6349740258482742,
+        "max_abs_half_gain_difference": 4.8287314392393125e-06
+      },
+      "input_amplitude_2": {
+        "max_abs_variance_error": 8.18457996e-07,
+        "max_abs_inverse_error": 0.000161924624,
+        "max_abs_archive_error": 5.4050829092429774e-05,
+        "max_abs_half_gain_difference": 3.079950492852701e-06
+      },
+      "input_amplitude_4": {
+        "result": "The polynomial evaluator rejected the scale."
+      },
+      "max_abs_half_gain_difference_limit": 2e-06,
+      "passed": false
+    }
   }
 }

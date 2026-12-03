@@ -23,7 +23,11 @@ Two CPU trials used fresh keys, synthetic inputs, and the production residual pr
 
 A reduced-ring follow-up used 128 trained channels from two consecutive block-15 positions. A continuous cosine improved the scalar fit at the same depth. It left the encrypted normalized-input error near 1.6 × 10⁻⁵. Applying the ideal sine to the encoded plaintext coefficients reproduced that error within 1.32 × 10⁻⁶ across both outputs. [Precision measurements](radeon-complex-paired-refresh.json)
 
-Two CPU trials encoded the normalized inputs at half amplitude and compensated in the final SlotsToCoeffs transform. The largest error was 3.96 × 10⁻⁶. Both outputs retained level 13 at scale 2³⁵. The test begins with encrypted activations. Folding the amplitude change into the model and measuring it on Radeon remain open. [Half-amplitude measurements](radeon-complex-paired-refresh.json)
+Two CPU trials encoded the normalized inputs at half amplitude and compensated in the final SlotsToCoeffs transform. The largest error was 3.96 × 10⁻⁶. Both outputs retained level 13 at scale 2³⁵. [Half-amplitude measurements](radeon-complex-paired-refresh.json)
+
+A CPU check at ring degree 4,096 folded the factor into the learned gain in block 15's fitted time normalization. It used two encrypted inputs with all 1,024 trained channels. The half-gain and full-gain paths both left level 6 and scale 2³⁵. One paired refresh restored both half-amplitude outputs to level 13. Across all 2,048 physical slots per output, the largest difference from the full-gain normalization was 7.09 × 10⁻⁶. [Composed check](radeon-complex-paired-refresh.json)
+
+The wider-range normalization fallback on the same reduced ring remains open. Its inverse-square-root polynomial produced a larger error than the variance calculation. Increasing the internal amplitude from one to two reduced the error, while the half-gain check still exceeded its 2 × 10⁻⁶ tolerance. At amplitude four, the polynomial evaluator rejected the scale. These checks cover the CPU circuit. Full-ring Radeon timing and integration with recurrent state remain open. [Fallback measurements](radeon-complex-paired-refresh.json)
 
 Run the [complex-pair test patch](radeon-complex-paired-refresh-test.patch) on the factored evaluator with the [combined modulus-raise build](radeon-modup.md#use-the-combined-key-in-a-split-session). Set `patches` to this repository's `results` directory. Set `evaluator` to the prepared evaluator tree and `modfile` to its module file with patched Lattigo.
 
