@@ -25,8 +25,8 @@
       "winner_group": 17,
       "refreshes": 9,
       "mask_level": 1,
-      "mask_l1_error": 9.70993604e-09,
-      "max_abs_score_error": 1.46261763e-06,
+      "mask_l1_error": 1.36331688e-08,
+      "max_abs_score_error": 1.46021694e-06,
       "passed": true
     },
     {
@@ -34,8 +34,8 @@
       "winner_group": 3,
       "refreshes": 9,
       "mask_level": 1,
-      "mask_l1_error": 1.07696028e-08,
-      "max_abs_score_error": 2.59783128e-06,
+      "mask_l1_error": 1.98503656e-08,
+      "max_abs_score_error": 2.59756609e-06,
       "passed": true
     }
   ],
@@ -44,11 +44,21 @@
     "checks": [
       {
         "token": 273,
-        "result": "timed out"
+        "winner_group": 17,
+        "refreshes": 9,
+        "mask_level": 1,
+        "mask_l1_error": 2.43365066e-08,
+        "max_abs_score_error": 1.4595596e-06,
+        "passed": true
       },
       {
         "token": 611,
-        "result": "pending"
+        "winner_group": 3,
+        "refreshes": 9,
+        "mask_level": 1,
+        "mask_l1_error": 1.52867586e-08,
+        "max_abs_score_error": 2.5984857e-06,
+        "passed": true
       }
     ]
   }
