@@ -270,6 +270,20 @@ A separate run started from the native 1,024-slot hidden layout. It selected tok
 
 The full-width Radeon embedding accepted the same trained selection with one remaining CKKS level. Encoding the public weights for the output scale let the projection return all 1,024 hidden channels at level zero and scale 2³⁵. The maximum embedding error was 8.22 × 10⁻⁷, with relative RMS error of 1.92 × 10⁻⁵ against a 2 × 10⁻⁵ gate. In the same run the two-level projection's relative RMS error was 5.47 × 10⁻⁷. The one-level path checked 8,388,608 modular residues against the CPU reference. Each configuration ran once. [One-rescale measurements](radeon-feedback-one-rescale.json)
 
+#### Check the one-rescale projection at the lifted mask scale
+
+The RX 5700 XT received a known encrypted one-hot for token 50,276 at scale 2⁵¹, the scale expected after the lifted mask product. The factored evaluator produced all 1,024 channels at level zero and scale 2³⁵. The maximum absolute embedding error was 1.05 × 10⁻⁶, and the relative RMS error was 1.59 × 10⁻⁵. The OpenCL projection matched all 8,388,608 modular residues against the CPU reference. This single run starts at the embedding input. [Measurements](radeon-factored-feedback-lifted-scale.json)
+
+Prepare the [factored evaluator with mapped key components](radeon-modup.md#map-both-components-of-the-expanded-keys) and the [trained client head](#repeat-the-plaintext-check). Apply the [lifted-scale feedback patch](radeon-factored-feedback-lifted-scale-test.patch) to that evaluator. Use the same OpenCL setup and patched Lattigo module file as the factored evaluator.
+
+```bash
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
+	RADEON_VOCABULARY_HEAD="$reference/client-head.bin" \
+	RADEON_FEEDBACK_PORT_REPORT="$PWD/radeon-factored-feedback-lifted-scale.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -v -count=1 -timeout 6m \
+	-modfile "$build/trained.mod" -run '^TestRadeonFactoredOneRescaleEmbedding$/^second-lane-winner$/^high-scale$' .
+```
+
 Apply the [one-rescale test patch](radeon-feedback-one-rescale-test.patch) after the medium composition patch and run `TestRadeonOneRescaleEmbeddingFeedback` with the same fixtures.
 
 ### Prepare the recurrent reference

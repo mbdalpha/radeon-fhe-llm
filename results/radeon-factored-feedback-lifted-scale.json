@@ -1,0 +1,13 @@
+{
+  "case": "second-lane-winner",
+  "channels": 1024,
+  "exact_coefficient_checks": 8388608,
+  "input_level": 1,
+  "input_log_scale": 51,
+  "max_error": 0.0000010465527107584444,
+  "output_level": 0,
+  "passed": true,
+  "relative_rms": 0.000015948874792713983,
+  "ring_degree": 65536,
+  "scope": "A known encrypted mask through the one-rescale embedding port to the factored evaluator."
+}
