@@ -121,6 +121,33 @@ git -C "$evaluator" apply "$patches/radeon-residual-key-mapping.patch"
 go -C "$evaluator/ckks" build -p 2 -modfile "$build/trained.mod" -o radeon-ckks .
 ```
 
+### Map both components of the expanded keys
+
+The evaluator can copy the received component into the same file-backed mapping as the component it regenerates. A degree-1,024 CPU check reproduced the original expansion and refreshed ciphertext byte for byte with either mapping mode.
+
+On the RX 5700 XT, the same binary ran blocks 4 and 5 across two encrypted replies in each mode with an 8 GiB Go memory target. Each session matched 2,048 decrypted values and completed 136 GPU modulus-down conversions without fallback. The largest absolute error across both sessions was 2.00 × 10⁻⁶. [Memory samples and correctness checks](radeon-mapped-key-components.json)
+
+| Evaluator memory | Regenerated component mapped | Both components mapped |
+|---|---:|---:|
+| Go heap after setup | 6.07 GiB | 2.03 GiB |
+| Anonymous RSS after the first reply | 8.47 GiB | 8.06 GiB |
+| Anonymous RSS after the second reply | 8.44 GiB | 7.79 GiB |
+| File-backed RSS after the second reply | 3.29 GiB | 6.51 GiB |
+| Total RSS after the second reply | 11.73 GiB | 14.30 GiB |
+
+The client sampled the Linux process after each reply. These samples cover one session per mode and exclude peak memory between replies. Both components use 8.09 GiB of temporary file capacity across the residual and refresh keys. The evaluator maps those files read-only before computing the replies.
+
+Apply the [both-components patch](radeon-mapped-key-components.patch) after the residual-key mapping patch. Use the same combined split fixtures, key directories, OpenCL setup, and heartbeat. Set `RADEON_TEST_REPORT_MEMORY=1` for the local split test. Build one test binary and use it in both runs. The empty setting maps the regenerated component.
+
+```bash
+go -C "$evaluator/ckks" test -c -p 2 -modfile "$build/trained.mod" -o "$build/evaluator.test" .
+"$build/evaluator.test" -test.v -test.run '^TestMappedBootstrapKeys$'
+for components in '' all; do
+	env GOMEMLIMIT=8GiB RADEON_TEST_REPORT_MEMORY=1 RADEON_MAPPED_KEY_COMPONENTS="$components" \
+		"$build/evaluator.test" -test.v -test.run '^TestSplitSessionCarriesState$'
+done
+```
+
 ### Check the live parameter profile
 
 The evaluator with both key mappings reproduced the exact degree-65,536 prime lists for the stock and factored layouts. The combined modulus-raise run used the factored layout. [Parameter records](radeon-factored-moduli.json)

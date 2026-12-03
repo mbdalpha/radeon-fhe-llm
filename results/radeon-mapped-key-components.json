@@ -1,0 +1,81 @@
+{
+  "scope": "One two-block Radeon session per mode. The same test binary checks both replies in each session. The client samples its live evaluator after receiving each reply.",
+  "evaluator_binary_sha256": "3c0200e89298c5fb84027dd6266100d3e763344313d33f1e8a47768752423ff6",
+  "configured_go_memory_limit": "8GiB",
+  "checkpoint_blocks": [
+    4,
+    5
+  ],
+  "hidden_values_checked_per_mode": 2048,
+  "regenerated_component_mapped": {
+    "completed_block_evaluations": 4,
+    "refreshes": 4,
+    "combined_key_switches": 4,
+    "modulus_up_seconds": 10.414,
+    "mapped_refresh_key_bytes": 2624061440,
+    "radeon_key_switch_products": 88,
+    "gpu_mod_down_layout": "fused",
+    "gpu_mod_down_conversions": 136,
+    "gpu_mod_down_fallbacks": 0,
+    "gpu_mod_down_transfer_bytes": 3246391296,
+    "gpu_mod_down_elapsed_seconds": 1.71,
+    "mapped_residual_key_bytes": 1720713216,
+    "evaluator_heap_after_setup_bytes": 6520102192,
+    "memory_after_each_reply": [
+      {
+        "rss_kib": 12333704,
+        "anonymous_rss_kib": 8882348,
+        "file_rss_kib": 3451356,
+        "swap_kib": 0
+      },
+      {
+        "rss_kib": 12296608,
+        "anonymous_rss_kib": 8845252,
+        "file_rss_kib": 3451356,
+        "swap_kib": 0
+      }
+    ],
+    "max_absolute_errors": [
+      1.41e-06,
+      2e-06
+    ]
+  },
+  "both_components_mapped": {
+    "completed_block_evaluations": 4,
+    "refreshes": 4,
+    "combined_key_switches": 4,
+    "modulus_up_seconds": 9.808,
+    "mapped_refresh_key_bytes": 5248122880,
+    "radeon_key_switch_products": 88,
+    "gpu_mod_down_layout": "fused",
+    "gpu_mod_down_conversions": 136,
+    "gpu_mod_down_fallbacks": 0,
+    "gpu_mod_down_transfer_bytes": 3246391296,
+    "gpu_mod_down_elapsed_seconds": 1.715,
+    "mapped_residual_key_bytes": 3441426432,
+    "evaluator_heap_after_setup_bytes": 2175327376,
+    "memory_after_each_reply": [
+      {
+        "rss_kib": 15280464,
+        "anonymous_rss_kib": 8451192,
+        "file_rss_kib": 6829272,
+        "swap_kib": 1056
+      },
+      {
+        "rss_kib": 14995360,
+        "anonymous_rss_kib": 8166088,
+        "file_rss_kib": 6829272,
+        "swap_kib": 460
+      }
+    ],
+    "max_absolute_errors": [
+      1.49e-06,
+      1.81e-06
+    ]
+  },
+  "evaluator_go_heap_after_setup_bytes_saved": 4344774816,
+  "evaluator_anonymous_rss_kib_saved_by_reply": [
+    431156,
+    679164
+  ]
+}

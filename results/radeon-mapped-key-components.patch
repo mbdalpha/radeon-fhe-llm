@@ -1,0 +1,350 @@
+diff --git a/ckks/generate_test.go b/ckks/generate_test.go
+--- a/ckks/generate_test.go
++++ b/ckks/generate_test.go
+@@ -4,12 +4,14 @@
+ 	"bufio"
+ 	"bytes"
+ 	"errors"
++	"fmt"
+ 	"io"
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
+ 	"runtime/debug"
+ 	"slices"
++	"strings"
+ 	"testing"
+
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+@@ -30,6 +32,10 @@
+ 	launcher := os.Getenv("RADEON_EVALUATOR_LAUNCHER")
+ 	if firstPath == "" || lastPath == "" || launcher == "" && (firstModel == "" || lastModel == "" || device == "") {
+ 		t.Skip("set the two endpoint fixtures and either the weights-only models and GPU or an evaluator launcher to test the encrypted session")
++	}
++	reportMemory := os.Getenv("RADEON_TEST_REPORT_MEMORY") == "1"
++	if reportMemory && launcher != "" {
++		t.Fatal("evaluator memory sampling requires a local evaluator process")
+ 	}
+ 	first, err := readBlockFixture(firstPath)
+ 	if err != nil {
+@@ -117,6 +123,9 @@
+ 			t.Fatalf("frame %d: %v", step+1, err)
+ 		}
+ 		t.Logf("frame %d matched %d hidden values within %.3g", step+1, blockWidth, gap.MaxAbsolute)
++		if reportMemory {
++			reportSplitEvaluatorMemory(t, process.cmd.Process.Pid, step+1)
++		}
+ 	}
+ 	if err := process.input.Close(); err != nil {
+ 		t.Fatal(err)
+@@ -127,6 +136,26 @@
+ 	if err := process.cmd.Wait(); err != nil {
+ 		t.Fatal(err)
+ 	}
++}
++
++func reportSplitEvaluatorMemory(t *testing.T, pid, reply int) {
++	t.Helper()
++	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
++	if err != nil {
++		t.Fatal(err)
++	}
++	fields := map[string]string{}
++	for _, line := range strings.Split(string(status), "\n") {
++		switch key, value, _ := strings.Cut(line, ":"); key {
++		case "VmRSS", "RssAnon", "RssFile", "VmSwap":
++			fields[key] = strings.Join(strings.Fields(value), " ")
++		}
++	}
++	if len(fields) != 4 {
++		t.Fatal("evaluator memory counters are missing from proc status")
++	}
++	t.Logf("Evaluator memory after reply %d: RSS %s, anonymous %s, file %s, swap %s",
++		reply, fields["VmRSS"], fields["RssAnon"], fields["RssFile"], fields["VmSwap"])
+ }
+
+ func TestEvaluatorLauncherRejections(t *testing.T) {
+diff --git a/ckks/mapped_bootstrap_keys.go b/ckks/mapped_bootstrap_keys.go
+--- a/ckks/mapped_bootstrap_keys.go
++++ b/ckks/mapped_bootstrap_keys.go
+@@ -14,9 +14,10 @@
+
+ type mappedKeyCoefficients []byte
+
+-// The evaluator borrows rows from the mapping until close. Lattigo generates
+-// the second component into those rows using each key's existing seed.
+-func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (mappedKeyCoefficients, error) {
++// Lattigo generates the uniform component into mapped rows using the existing
++// seed. When mapReceived is set, the received component shares the mapping.
++// The caller discards the decoded key set on failure.
++func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, mapReceived bool) (mappedKeyCoefficients, error) {
+ 	coefficientCount := func(level int) int {
+ 		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 		return digits * (level + 1 + params.PCount()) * params.N()
+@@ -24,6 +25,9 @@
+ 	words := coefficientCount(plan.relinearization)
+ 	for _, level := range plan.rotations {
+ 		words += coefficientCount(level)
++	}
++	if mapReceived {
++		words *= 2
+ 	}
+
+ 	file, err := os.CreateTemp(directory, ".ckks-evaluation-key-*")
+@@ -54,10 +58,15 @@
+ 		}
+ 		return poly
+ 	}
+-	buffer := func(level int) *rlwe.GadgetCiphertext {
++	buffer := func(key *rlwe.EvaluationKey, level int) *rlwe.GadgetCiphertext {
+ 		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 		workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, digits)}
+ 		for i := range workspace.Value {
++			if mapReceived {
++				received := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
++				received.Copy(key.Value[i][0][0])
++				key.Value[i][0][0] = received
++			}
+ 			poly := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
+ 			workspace.Value[i] = []rlwe.VectorQP{{poly}}
+ 		}
+@@ -92,14 +101,14 @@
+ 	return unix.Munmap(mapping)
+ }
+
+-func expandSessionKeySet(label, directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (mappedKeyCoefficients, error) {
++func expandSessionKeySet(label, directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, mapReceived bool) (mappedKeyCoefficients, error) {
+ 	if directory == "" {
+ 		if err := expandSeededKeySet(keys, params, plan); err != nil {
+ 			return nil, fmt.Errorf("expand %s evaluation keys: %w", label, err)
+ 		}
+ 		return nil, nil
+ 	}
+-	mapping, err := mapSeededKeyExpansion(directory, keys, params, plan)
++	mapping, err := mapSeededKeyExpansion(directory, keys, params, plan, mapReceived)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("map expanded %s evaluation keys: %w", label, err)
+ 	}
+diff --git a/ckks/modup_refresh_key_mapping_test.go b/ckks/modup_refresh_key_mapping_test.go
+--- a/ckks/modup_refresh_key_mapping_test.go
++++ b/ckks/modup_refresh_key_mapping_test.go
+@@ -4,6 +4,7 @@
+ 	"bytes"
+ 	"os"
+ 	"testing"
++	"unsafe"
+
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+@@ -38,36 +39,12 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	var mapped bootstrapping.EvaluationKeys
+-	if err := mapped.UnmarshalBinary(compressed); err != nil {
+-		t.Fatal(err)
+-	}
+ 	if err := expandSeededKeySet(resident.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
+ 		t.Fatal(err)
+-	}
+-	directory := t.TempDir()
+-	mapping, err := mapSeededKeyExpansion(directory, mapped.MemEvaluationKeySet, settings.BootstrappingParameters, plan)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	defer func() {
+-		if err := mapping.close(); err != nil {
+-			t.Error(err)
+-		}
+-	}()
+-	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 0 {
+-		t.Fatalf("key backing file remains visible: %v, %v", entries, err)
+ 	}
+ 	originalKeys, err := resident.MarshalBinary()
+ 	if err != nil {
+ 		t.Fatal(err)
+-	}
+-	mappedKeys, err := mapped.MarshalBinary()
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	if !bytes.Equal(originalKeys, mappedKeys) {
+-		t.Fatal("mapped keys differ from in-memory expansion")
+ 	}
+
+ 	encoder := ckks.NewEncoder(params)
+@@ -85,8 +62,8 @@
+ 		t.Fatal(err)
+ 	}
+
+-	var expected []byte
+-	for _, keys := range []*bootstrapping.EvaluationKeys{resident, &mapped} {
++	refresh := func(t *testing.T, keys *bootstrapping.EvaluationKeys) []byte {
++		t.Helper()
+ 		evaluator, err := bootstrapping.NewEvaluator(settings, keys)
+ 		if err != nil {
+ 			t.Fatal(err)
+@@ -99,11 +76,76 @@
+ 		if err != nil {
+ 			t.Fatal(err)
+ 		}
+-		if expected == nil {
+-			expected = wire
+-		} else if !bytes.Equal(wire, expected) {
+-			t.Fatal("mapped evaluation keys changed the refreshed ciphertext")
+-		}
++		return wire
+ 	}
+-	t.Logf("mapped %d bytes with identical expanded keys and refreshed ciphertext", len(mapping))
++	expected := refresh(t, resident)
++	for _, trial := range []struct {
++		name        string
++		mapReceived bool
++	}{
++		{name: "regenerated"},
++		{name: "both", mapReceived: true},
++	} {
++		t.Run(trial.name, func(t *testing.T) {
++			var mapped bootstrapping.EvaluationKeys
++			if err := mapped.UnmarshalBinary(compressed); err != nil {
++				t.Fatal(err)
++			}
++			directory := t.TempDir()
++			mapping, err := mapSeededKeyExpansion(directory, mapped.MemEvaluationKeySet,
++				settings.BootstrappingParameters, plan, trial.mapReceived)
++			if err != nil {
++				t.Fatal(err)
++			}
++			defer func() {
++				if err := mapping.close(); err != nil {
++					t.Error(err)
++				}
++			}()
++			if entries, err := os.ReadDir(directory); err != nil || len(entries) != 0 {
++				t.Fatalf("key backing file remains visible: %v, %v", entries, err)
++			}
++			start := uintptr(unsafe.Pointer(&mapping[0]))
++			end := start + uintptr(len(mapping))
++			var mappedBytes int
++			check := func(key *rlwe.EvaluationKey) {
++				t.Helper()
++				for _, digit := range key.Value {
++					for component, poly := range digit[0] {
++						for _, basis := range []ring.Poly{poly.Q, poly.P} {
++							for _, row := range basis.Coeffs {
++								address := uintptr(unsafe.Pointer(&row[0]))
++								length := len(row) * 8
++								inMapping := address >= start && address+uintptr(length) <= end
++								if inMapping != (component == 1 || trial.mapReceived) {
++									t.Fatalf("component %d has the wrong backing", component)
++								}
++								if inMapping {
++									mappedBytes += length
++								}
++							}
++						}
++					}
++				}
++			}
++			check(&mapped.RelinearizationKey.EvaluationKey)
++			for _, rotation := range mapped.GaloisKeys {
++				check(&rotation.EvaluationKey)
++			}
++			if mappedBytes != len(mapping) {
++				t.Fatalf("key polynomials use %d bytes in a %d-byte mapping", mappedBytes, len(mapping))
++			}
++			mappedKeys, err := mapped.MarshalBinary()
++			if err != nil {
++				t.Fatal(err)
++			}
++			if !bytes.Equal(originalKeys, mappedKeys) {
++				t.Fatal("mapped keys differ from in-memory expansion")
++			}
++			if !bytes.Equal(refresh(t, &mapped), expected) {
++				t.Fatal("mapped evaluation keys changed the refreshed ciphertext")
++			}
++			t.Logf("mapped %d bytes with identical expanded keys and refreshed ciphertext", len(mapping))
++		})
++	}
+ }
+diff --git a/ckks/modup_refresh_radeon_test.go b/ckks/modup_refresh_radeon_test.go
+--- a/ckks/modup_refresh_radeon_test.go
++++ b/ckks/modup_refresh_radeon_test.go
+@@ -74,7 +74,7 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan)
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan, false)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/ckks/seeded_keys.go b/ckks/seeded_keys.go
+--- a/ckks/seeded_keys.go
++++ b/ckks/seeded_keys.go
+@@ -111,7 +111,7 @@
+ 	return expandSeededKeySetUsing(keys, params, plan, nil)
+ }
+
+-func expandSeededKeySetUsing(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, buffer func(int) *rlwe.GadgetCiphertext) error {
++func expandSeededKeySetUsing(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, buffer func(*rlwe.EvaluationKey, int) *rlwe.GadgetCiphertext) error {
+ 	if keys == nil || keys.RelinearizationKey == nil || len(keys.GaloisKeys) != len(plan.rotations) {
+ 		return fmt.Errorf("seeded evaluation keys differ from the circuit key plan")
+ 	}
+@@ -130,7 +130,7 @@
+ 	return nil
+ }
+
+-func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int, buffer func(int) *rlwe.GadgetCiphertext) error {
++func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int, buffer func(*rlwe.EvaluationKey, int) *rlwe.GadgetCiphertext) error {
+ 	digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 	if key.Seed == nil || key.BaseTwoDecomposition != 0 || len(key.Value) != digits {
+ 		return fmt.Errorf("unexpected seeded key decomposition")
+@@ -147,7 +147,7 @@
+ 	}
+ 	var workspace *rlwe.GadgetCiphertext
+ 	if buffer != nil {
+-		workspace = buffer(level)
++		workspace = buffer(key, level)
+ 	}
+ 	if err := key.Expand(params, workspace); err != nil {
+ 		return err
+diff --git a/ckks/split.go b/ckks/split.go
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -142,6 +142,17 @@
+ 	}
+ 	refreshDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
+ 	residualDirectory := os.Getenv("RADEON_RESIDUAL_KEY_DIR")
++	mapReceived := false
++	switch os.Getenv("RADEON_MAPPED_KEY_COMPONENTS") {
++	case "":
++	case "all":
++		if residualDirectory == "" || refreshDirectory == "" {
++			return fmt.Errorf("RADEON_MAPPED_KEY_COMPONENTS=all requires both key directories")
++		}
++		mapReceived = true
++	default:
++		return fmt.Errorf("RADEON_MAPPED_KEY_COMPONENTS must be all or unset")
++	}
+ 	gpuRefresh := os.Getenv("RADEON_GPU_REFRESH") == "1"
+ 	modDownMode := os.Getenv("RADEON_GPU_MODDOWN")
+ 	switch modDownMode {
+@@ -244,14 +255,15 @@
+ 	if seededRefresh {
+ 		started := time.Now()
+ 		residualPlan := sessionResidualPlan(params, request.Tag)
+-		residualMapping, err := expandSessionKeySet("residual", residualDirectory, &keys, params, residualPlan)
++		residualMapping, err := expandSessionKeySet("residual", residualDirectory, &keys, params, residualPlan, mapReceived)
+ 		if err != nil {
+ 			return err
+ 		}
+ 		defer residualMapping.releaseSessionKeys("residual")
+ 		residualExpanded := time.Now()
+ 		refreshPlan := bootstrapSeededKeyPlan(settings, trim)
+-		refreshMapping, err := expandSessionKeySet("refresh", refreshDirectory, bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan)
++		refreshMapping, err := expandSessionKeySet("refresh", refreshDirectory, bootstrapKeys.MemEvaluationKeySet,
++			settings.BootstrappingParameters, refreshPlan, mapReceived)
+ 		if err != nil {
+ 			return err
+ 		}
