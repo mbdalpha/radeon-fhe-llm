@@ -241,6 +241,17 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-four-candidate-fold.py \
 	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
 ```
 
+#### Calibrate the packed comparisons
+
+The calibrated schedule uses one degree-15 polishing polynomial in its first three waves and two in the remaining waves. Five of the later waves use one degree-63 amplification polynomial. The schedule uses 28 polynomial evaluations across the nine waves.
+
+All six trained rows met both precision limits at every stress level. With the 6 × 10⁻⁶ perturbation per logit, the largest stage score error was 9.83 × 10⁻⁶ and the largest mask L1 error was 3.76 × 10⁻¹². The replay uses float64 arithmetic. Encrypted precision and Radeon runtime await measurement. [Calibrated profile and score checks](radeon-calibrated-four-candidate-screen.json)
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-four-candidate-fold.py --calibrated \
+	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
+```
+
 #### Switch a periodic mask subtree to a smaller ring
 
 The CPU test built four exact Boolean gates from the trained score fixture. The gates repeat with at most 128 slots. It evaluated their product at degree 65,536 or switched the gates to degree 16,384, multiplied them there, and switched the product back. The packed variant put two real gates in each complex ciphertext, then recovered them with conjugation in the smaller ring. All three arms selected token 247. The final masks retained one level for the embedding projection and had L1 error below 1.14 × 10⁻⁴. [Timings and decrypted checks](radeon-ring-switch-mask.json)
