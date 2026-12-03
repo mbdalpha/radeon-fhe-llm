@@ -1,0 +1,457 @@
+{
+  "scope": "Synthetic holdout with exact reciprocal and square root. Rounded operations model a fixed grid.",
+  "scores_in_each_row": 50277,
+  "holdout_margins": [
+    0.25,
+    0.01,
+    0.0014701939594084223,
+    1e-05,
+    0.25,
+    0.01,
+    0.0014701939594084223,
+    1e-05
+  ],
+  "calibration_rows": 4,
+  "odd_power": 19,
+  "normalization_divisor": 27,
+  "universal_power_input_cap": 9.30455937706438,
+  "calibrated_power_input_caps": [
+    1.4375,
+    3.1875,
+    9.30455937706438,
+    9.30455937706438,
+    9.30455937706438,
+    9.30455937706438
+  ],
+  "squared_sum_divisors": [
+    8192.0,
+    0.0625,
+    0.015625,
+    2.0,
+    2.0,
+    2.0
+  ],
+  "broad_calibration_rows": 8,
+  "broad_power_input_caps": [
+    1.5,
+    7.3125,
+    9.30455937706438,
+    9.30455937706438,
+    9.30455937706438,
+    9.30455937706438
+  ],
+  "broad_squared_sum_divisors": [
+    16384.0,
+    2.0,
+    1.0,
+    128.0,
+    128.0,
+    128.0
+  ],
+  "broad_center_amplifiers": [
+    1,
+    8,
+    8,
+    8,
+    8,
+    8
+  ],
+  "exact_scaled_reference": {
+    "steps": [
+      {
+        "iteration": 1,
+        "matching_argmaxes": 8,
+        "mask_l1_by_row": [
+          1.9962230144135384,
+          1.9979856399886364,
+          1.998735980876235,
+          1.999262522508039,
+          1.9982433949178313,
+          1.9988478199213766,
+          1.9976909475355424,
+          1.9991367350035227
+        ],
+        "max_power_input": 0.8948451132384561,
+        "max_power_output": 0.12111823801450086,
+        "min_normalized_energy": 0.35173063053127296,
+        "max_normalized_energy": 0.8864551181017821,
+        "max_squared_input": 3.4327801814575687
+      },
+      {
+        "iteration": 2,
+        "matching_argmaxes": 8,
+        "mask_l1_by_row": [
+          0.0005039321380784686,
+          0.8659823541858707,
+          0.9862628654423204,
+          1.2610934859782492,
+          0.005525027354848366,
+          0.9072913558701933,
+          0.9788964223378488,
+          1.076388529830746
+        ],
+        "max_power_input": 1.5273360808038756,
+        "max_power_output": 3124.3351588104315,
+        "min_normalized_energy": 0.7734889196454304,
+        "max_normalized_energy": 1.0590713218260495,
+        "max_squared_input": 0.014362250602516983
+      },
+      {
+        "iteration": 3,
+        "matching_argmaxes": 8,
+        "mask_l1_by_row": [
+          3.9365069089973037e-14,
+          0.02509639515599742,
+          0.753876890666435,
+          0.9988295668969873,
+          3.936632403701033e-14,
+          0.07769769244299081,
+          0.6701231458546915,
+          0.998680958516516
+        ],
+        "max_power_input": 0.9999999716552613,
+        "max_power_output": 0.9999994614501024,
+        "min_normalized_energy": 1.1810881873543727e-07,
+        "max_normalized_energy": 624721699.3867172,
+        "max_squared_input": 9761081.782994268
+      },
+      {
+        "iteration": 4,
+        "matching_argmaxes": 8,
+        "mask_l1_by_row": [
+          3.925403587117372e-14,
+          3.93935344183326e-14,
+          0.0006210343834662965,
+          0.9809992897859436,
+          3.914301356871141e-14,
+          3.995586688493807e-14,
+          3.6158630319917146e-05,
+          0.978587488728904
+        ],
+        "max_power_input": 1.0000000000000002,
+        "max_power_output": 1.0000000000000042,
+        "min_normalized_energy": 9.956747046260028e-06,
+        "max_normalized_energy": 0.49998951655573387,
+        "max_squared_input": 0.9999591437180455
+      },
+      {
+        "iteration": 5,
+        "matching_argmaxes": 8,
+        "mask_l1_by_row": [
+          3.9254035871173804e-14,
+          3.9254035871173816e-14,
+          3.936507475686853e-14,
+          0.700917235789597,
+          3.9254035871173804e-14,
+          3.925403587117382e-14,
+          3.9365058229798886e-14,
+          0.6656854832192814
+        ],
+        "max_power_input": 1.0,
+        "max_power_output": 1.0,
+        "min_normalized_energy": 9.985319231370664e-06,
+        "max_normalized_energy": 0.4999900550947791,
+        "max_squared_input": 0.9999602207747128
+      },
+      {
+        "iteration": 6,
+        "matching_argmaxes": 8,
+        "mask_l1_by_row": [
+          3.9254035871173804e-14,
+          3.9254035871173816e-14,
+          3.9254035871173804e-14,
+          0.00010379934846361374,
+          3.9254035871173804e-14,
+          3.9254035871173816e-14,
+          3.9254035871173804e-14,
+          3.1030505766945556e-05
+        ],
+        "max_power_input": 1.0,
+        "max_power_output": 1.0,
+        "min_normalized_energy": 1.1810029814824058e-05,
+        "max_normalized_energy": 0.499990055094775,
+        "max_squared_input": 0.9999602207747044
+      }
+    ],
+    "stop": null
+  },
+  "profiles": {
+    "universal_cap_35_bits": {
+      "steps": [],
+      "stop": {
+        "iteration": 1,
+        "reason": "nonpositive mass before normalization",
+        "rows": 8
+      }
+    },
+    "calibrated_cap_mean_variance_35_bits": {
+      "steps": [
+        {
+          "iteration": 1,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            1.9962230144132243,
+            1.997985639989625,
+            1.998735980876669,
+            1.9992625225086451,
+            1.998243394916213,
+            1.9988478199207873,
+            1.9976909475346631,
+            1.9991367350031726
+          ],
+          "max_power_input": 0.8948451132455375,
+          "max_power_output": 0.12111823802115396,
+          "min_normalized_energy": 0.057310048840008676,
+          "max_normalized_energy": 0.14443662762641907,
+          "max_squared_input": 3.432780181505088
+        },
+        {
+          "iteration": 2,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0005039302563669521,
+            0.8659826100314172,
+            0.9862630304641976,
+            1.2611608161976724,
+            0.00552514693390566,
+            0.9072920587231015,
+            0.9788964193185482,
+            1.0764148410410188
+          ],
+          "max_power_input": 1.5273382084269542,
+          "max_power_output": 3124.4178532384685,
+          "min_normalized_energy": 9.61532350629568e-07,
+          "max_normalized_energy": 1.3165408745408058e-06,
+          "max_squared_input": 0.014362250607006388
+        }
+      ],
+      "stop": {
+        "iteration": 3,
+        "reason": "zero normalized energy",
+        "rows": 2
+      }
+    },
+    "calibrated_cap_squared_sum_35_bits": {
+      "steps": [
+        {
+          "iteration": 1,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            1.996223014413306,
+            1.9979856399878242,
+            1.9987359808766474,
+            1.9992625225086393,
+            1.9982433949161797,
+            1.9988478199207838,
+            1.997690947534618,
+            1.9991367350031506
+          ],
+          "max_power_input": 0.8948451132455375,
+          "max_power_output": 0.12111823802115396,
+          "min_normalized_energy": 0.35173063052934594,
+          "max_normalized_energy": 0.8864551181031857,
+          "max_squared_input": 3.432780181505088
+        },
+        {
+          "iteration": 2,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0005039321241504089,
+            0.8659823534610762,
+            0.9862630497893599,
+            1.2611615106263692,
+            0.005525079130125163,
+            0.907292459557609,
+            0.9788964202860513,
+            1.0764115207274965
+          ],
+          "max_power_input": 1.5273360998544376,
+          "max_power_output": 3124.335899223108,
+          "min_normalized_energy": 0.7734888717532158,
+          "max_normalized_energy": 1.059071288909763,
+          "max_squared_input": 0.014362250607006388
+        },
+        {
+          "iteration": 3,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0,
+            0.025096393085265206,
+            0.753876232452408,
+            0.9988262951648046,
+            0.0,
+            0.07769699716491013,
+            0.6701231030279449,
+            0.9986801747152645
+          ],
+          "max_power_input": 0.9999999716528691,
+          "max_power_output": 0.9999994614045136,
+          "min_normalized_energy": 1.1920928955078125e-07,
+          "max_normalized_energy": 624721995.4829434,
+          "max_squared_input": 9761086.40940545
+        },
+        {
+          "iteration": 4,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0,
+            0.0,
+            0.000621005884044993,
+            0.9809461333262857,
+            0.0,
+            0.0,
+            3.615754369401131e-05,
+            0.9785747094125601
+          ],
+          "max_power_input": 0.9999997341365088,
+          "max_power_output": 0.9999949485936668,
+          "min_normalized_energy": 8.565257303416729e-06,
+          "max_normalized_energy": 0.4999898143869359,
+          "max_squared_input": 0.9999591436452165
+        },
+        {
+          "iteration": 5,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0,
+            0.0,
+            0.0,
+            0.7001306138607626,
+            0.0,
+            0.0,
+            0.0,
+            0.6655002598608828
+          ],
+          "max_power_input": 1.0000088764936663,
+          "max_power_output": 1.0001686669129413,
+          "min_normalized_energy": 9.991519618779421e-06,
+          "max_normalized_energy": 0.4999853017507121,
+          "max_squared_input": 0.999950118402886
+        },
+        {
+          "iteration": 6,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0,
+            0.0,
+            0.0,
+            0.00010105162417018784,
+            0.0,
+            0.0,
+            0.0,
+            3.083194110064089e-05
+          ],
+          "max_power_input": 0.9999997372215148,
+          "max_power_output": 0.9999950072087813,
+          "min_normalized_energy": 1.1827971320599318e-05,
+          "max_normalized_energy": 0.5001590274041519,
+          "max_squared_input": 1.000297569626292
+        }
+      ],
+      "stop": null
+    },
+    "calibrated_cap_squared_sum_27_bits": {
+      "steps": [
+        {
+          "iteration": 1,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            1.996223014526942,
+            1.9979856398712887,
+            1.998735981080452,
+            1.9992625226283764,
+            1.9982433948844955,
+            1.9988478199839534,
+            1.9976909472812145,
+            1.9991367348412252
+          ],
+          "max_power_input": 0.894845113158226,
+          "max_power_output": 0.12111823260784149,
+          "min_normalized_energy": 0.3517306298017502,
+          "max_normalized_energy": 0.8864551186561584,
+          "max_squared_input": 3.432780197897646
+        },
+        {
+          "iteration": 2,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            0.0005039153130386492,
+            0.865974320697202,
+            0.98507895544511,
+            1.0823582358235821,
+            0.005433879424814735,
+            0.9033486467408809,
+            0.9788936742477703,
+            1.0216211749800315
+          ],
+          "max_power_input": 1.5273445919156075,
+          "max_power_output": 3124.665966324508,
+          "min_normalized_energy": 0.773457407951355,
+          "max_normalized_energy": 1.0590564012527466,
+          "max_squared_input": 0.014362249686206363
+        }
+      ],
+      "stop": {
+        "iteration": 3,
+        "reason": "zero normalized energy",
+        "rows": 1
+      }
+    },
+    "broad_calibration_amplified_35_bits": {
+      "steps": [
+        {
+          "iteration": 1,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            1.996223014413496,
+            1.9979856399882847,
+            1.9987359808770213,
+            1.9992625225085785,
+            1.9982433949177423,
+            1.9988478199225297,
+            1.9976909475342302,
+            1.9991367350027105
+          ],
+          "max_power_input": 0.8575599001778755,
+          "max_power_output": 0.05395414764643647,
+          "min_normalized_energy": 0.1758653152792249,
+          "max_normalized_energy": 0.4432275590370409,
+          "max_squared_input": 3.432780181505088
+        }
+      ],
+      "stop": {
+        "iteration": 2,
+        "reason": "nonpositive mass before normalization",
+        "rows": 1
+      }
+    },
+    "broad_calibration_amplified_27_bits": {
+      "steps": [
+        {
+          "iteration": 1,
+          "matching_argmaxes": 8,
+          "mask_l1_by_row": [
+            1.996223014487351,
+            1.997985639848857,
+            1.9987359808880418,
+            1.9992625227385026,
+            1.9982433947773928,
+            1.9988478202519593,
+            1.9976909475638391,
+            1.999136734744564
+          ],
+          "max_power_input": 0.857559897005558,
+          "max_power_output": 0.053954146802425385,
+          "min_normalized_energy": 0.1758653149008751,
+          "max_normalized_energy": 0.4432275593280792,
+          "max_squared_input": 3.432780197897646
+        }
+      ],
+      "stop": {
+        "iteration": 2,
+        "reason": "nonpositive mass before normalization",
+        "rows": 4
+      }
+    }
+  }
+}

@@ -31,7 +31,17 @@ CutMax repeatedly centers and rescales logits, raises them to an odd power, and 
 
 The published power-19, divisor-27 setting ranked the correct token first in all four cases after three iterations. On the synthetic row with the observed minimum margin, the total absolute error against the ideal one-hot was 0.723 after three iterations and 0.000220 after four. The power-19, divisor-5 setting concentrated faster in that case and raised the largest unscaled intermediate power to 3.67 × 10³¹. A CKKS implementation needs to scale the intermediate values before powering and validate the resulting variance and reciprocal ranges. The replay measures selection weights in plaintext.
 
+The same power-19, divisor-27 setting ranked all six trained fixture tokens first after three iterations. The worst total absolute weight error was 0.0260 at that point and 3.93 × 10⁻¹⁴ after four iterations. The trained replay uses exact square roots and normalization in floating point. [Trained score results](radeon-cutmax-trained.json)
+
 Run `python3 results/screen-radeon-cutmax.py` for the synthetic screen. Add `--head` and `--fixture` for the six trained score vectors that match the published digests.
+
+### Test a fixed public scale
+
+A common positive scale applied before each power preserves the exact normalized result. The next standardization cancels that scale. The range screen confirmed this identity on eight synthetic holdout rows. It then rounded selected operations to a fixed fractional grid.
+
+The universal bound for standardized scores kept the input to the power small. All eight rows lost usable weight in the first round. Tighter caps and a scaled sum of squared deviations preserved all eight argmaxes through six rounds at 35 fractional bits. That profile still produced a power above 3,100 and a normalized squared sum above 6.2 × 10⁸. A calibration with a wider range of scores caused underflow again. These profiles give test ranges for a future circuit. The rounding model uses exact square roots and does not model CKKS encryption, key switching, or refresh errors. [Range results](radeon-cutmax-range.json)
+
+Run `python3 results/screen-radeon-cutmax-range.py` to repeat the range screen.
 
 ## Pack the embedding feedback
 
