@@ -1,0 +1,125 @@
+{
+  "scope": "Two trained blocks with separately hashed train and validation text.",
+  "hidden_channels_retained": 2048,
+  "ridge": 0.01,
+  "pilot_block_relative_rms_threshold": 0.03,
+  "blocks": [
+    {
+      "block": 5,
+      "dense_max_abs_error": 0.0,
+      "training_positions": 1600,
+      "validation_positions": 640,
+      "candidates": [
+        {
+          "ranking": "readout_norm",
+          "mode": "unfit",
+          "block_relative_rms": 0.19622717301056533,
+          "channel_relative_rms": 0.6613314792400428,
+          "max_abs_block_error": 0.03251461651483321,
+          "passes_pilot_threshold": false
+        },
+        {
+          "ranking": "readout_norm",
+          "mode": "refit",
+          "block_relative_rms": 0.28115698076878076,
+          "channel_relative_rms": 0.9475648002148548,
+          "max_abs_block_error": 0.03259246595787402,
+          "passes_pilot_threshold": false
+        },
+        {
+          "ranking": "train_contribution",
+          "mode": "unfit",
+          "block_relative_rms": 0.15319781374029515,
+          "channel_relative_rms": 0.5163124720333964,
+          "max_abs_block_error": 0.02161376536668084,
+          "passes_pilot_threshold": false
+        },
+        {
+          "ranking": "train_contribution",
+          "mode": "refit",
+          "block_relative_rms": 0.17843809735780974,
+          "channel_relative_rms": 0.6013781326405051,
+          "max_abs_block_error": 0.021867933482807893,
+          "passes_pilot_threshold": false
+        }
+      ]
+    },
+    {
+      "block": 6,
+      "dense_max_abs_error": 0.0,
+      "training_positions": 1600,
+      "validation_positions": 640,
+      "candidates": [
+        {
+          "ranking": "readout_norm",
+          "mode": "unfit",
+          "block_relative_rms": 0.1844642500383777,
+          "channel_relative_rms": 0.6082906438240174,
+          "max_abs_block_error": 0.01703598057576975,
+          "passes_pilot_threshold": false
+        },
+        {
+          "ranking": "readout_norm",
+          "mode": "refit",
+          "block_relative_rms": 0.327399359592185,
+          "channel_relative_rms": 1.0796344939058238,
+          "max_abs_block_error": 0.021780324583315507,
+          "passes_pilot_threshold": false
+        },
+        {
+          "ranking": "train_contribution",
+          "mode": "unfit",
+          "block_relative_rms": 0.16184882691704297,
+          "channel_relative_rms": 0.5337138611251087,
+          "max_abs_block_error": 0.015492158589816646,
+          "passes_pilot_threshold": false
+        },
+        {
+          "ranking": "train_contribution",
+          "mode": "refit",
+          "block_relative_rms": 0.1879208037777897,
+          "channel_relative_rms": 0.6196890004113876,
+          "max_abs_block_error": 0.015912053251939645,
+          "passes_pilot_threshold": false
+        }
+      ]
+    }
+  ],
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "split_sha256": {
+    "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+    "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
+  },
+  "train_starts": [
+    83938,
+    228751,
+    297263,
+    408992,
+    573098,
+    720879,
+    801848,
+    938460,
+    1005937,
+    1192329,
+    1258347,
+    1412494,
+    1494925,
+    1681512,
+    1782667,
+    1845314,
+    2025509,
+    2167281,
+    2199056,
+    2344393
+  ],
+  "validation_starts": [
+    19318,
+    33757,
+    80964,
+    107124,
+    126047,
+    163000,
+    217706,
+    230307
+  ]
+}
