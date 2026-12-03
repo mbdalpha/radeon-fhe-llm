@@ -942,6 +942,10 @@ env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
 	--out "$run/extra-folds.json" --maps "$run/extra-folds.npz"
 ```
 
+Block 9 was selected for a second fit because it had the highest next-token agreement among the rejected extensions. This run fits blocks 14 through 23 on activations produced after folding block 9 and keeps the earlier maps fixed. On the same validation tokens, perplexity was 33.678 and agreement was 2,347 of 2,560 tokens. The frozen-map version had perplexity 33.681 and 2,350 matches. The refit missed both validation thresholds, so it did not proceed to an encrypted run. [Suffix refit measurements](radeon-ssm-normalization-refit.json)
+
+To repeat the suffix refit, add `--refit-from "$run/extra-folds.json"` to the same command and use different output paths.
+
 #### Measure factored refresh over the full adapted checkpoint
 
 The RX 5700 XT evaluated all 24 blocks for each reply. The client selected token IDs 806 and 369, matching the plaintext oracle. The evaluator carried encrypted recurrent state between replies. Each reply used 35 ciphertext refreshes. The two replies ran 3,072 OpenCL projection groups. The factored layout used 22 GPU key-switch products per refresh, for 1,540 products in total. The initial request sent 4.563 GB of encrypted input and evaluation keys. The Radeon reported active in all 1,024 power samples. [Full factored run](tuned-radeon-factored-full.json)

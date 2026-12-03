@@ -27,17 +27,20 @@ def load_affine_maps(path, layers):
         return {i: (archive[f'block_{i}'], archive[f'block_{i}_bias']) for i in layers}
 
 
-def fit_additions(rows, model, base_maps, additions):
+def fit_additions(rows, model, base_maps, additions, refit_suffix=False):
     maps = dict(base_maps)
-    last = max(additions)
+    train_layers = set(additions)
+    if refit_suffix:
+        train_layers.update(i for i in base_maps if i > additions[0])
+    last = max(train_layers)
     for i, (tm, cm) in enumerate(model):
         residual = original.time_residual(rows, tm)
         target = original.normalize(residual, 1)
-        if i not in base_maps and i not in additions:
+        if i not in base_maps and i not in train_layers:
             rows = residual + original.channel_output(target, cm)
             continue
         unit = original.normalize(rows, 1)
-        if i in additions:
+        if i in train_layers:
             maps[i] = affine.fit_affine(unit, target)
             if i == last:
                 return maps
@@ -53,6 +56,7 @@ def main():
     for name in ('checkpoint', 'tokenizer', 'train', 'validation', 'test', 'previous', 'previous-maps',
                  'base', 'base-maps', 'out', 'maps'):
         parser.add_argument(f'--{name}', type=Path, required=True)
+    parser.add_argument('--refit-from', type=Path, help='refit the suffix after the best rejected single fold')
     args = parser.parse_args()
     base = json.loads(args.base.read_text())
     previous = json.loads(args.previous.read_text())
@@ -84,6 +88,20 @@ def main():
     excluded = sorted({start for data in earlier for start in data['validation']['starts']})
     val, labels, starts = affine.disjoint_windows(paths['validation'], tokenizer, affine.VALIDATION_WINDOWS, excluded, 14621)
     require(starts == base['splits']['validation']['starts'], 'validation windows differ from the published comparison')
+    selections = [[i] for i in additions]
+    refit_source = None
+    if args.refit_from is not None:
+        refit_source = json.loads(args.refit_from.read_text())
+        require(refit_source['promote_to_encrypted'] is False
+                and refit_source['checkpoint_sha256'] == checkpoint
+                and refit_source['base_adapter_sha256'] == base_maps_digest
+                and refit_source['splits']['validation'] == base['splits']['validation'],
+                'the refit needs a rejected screen from the same model and validation windows')
+        singles = [row for row in refit_source['validation_trials'] if len(row['added_blocks']) == 1]
+        require([row['added_blocks'] for row in singles] == selections,
+                'the previous screen did not score the same single folds')
+        best = min(singles, key=lambda row: (-row['validation']['teacher_top1_matches'], row['validation']['nll']))
+        selections = [best['added_blocks']]
 
     config = json.loads((args.checkpoint/'pbd430a_config.json').read_text())
     require(config['n_layer'] == 24 and config['nonlin'] == 'poly', 'expected a 24-block polynomial checkpoint')
@@ -99,14 +117,14 @@ def main():
             'the 12-block control did not reproduce its validation result')
 
     def evaluate_additions(extra):
-        fit = fit_additions(train_rows, model, maps, extra)
+        fit = fit_additions(train_rows, model, maps, extra, refit_suffix=refit_source is not None)
         metrics = affine.score_affine(val_rows, labels, model, fit, head, gain, teacher)
         row = {'added_blocks': extra, 'parallel_blocks': sorted(fit), 'method': 'affine', 'validation': metrics,
                'meets_validation_margin': affine.passes_validation(metrics, val_base)}
         print(json.dumps(row, allow_nan=False), flush=True)
         return row, fit
 
-    checked = [evaluate_additions([i]) for i in additions]
+    checked = [evaluate_additions(extra) for extra in selections]
     eligible = [(row, fit) for row, fit in checked if row['meets_validation_margin']]
     if len(eligible) >= 2:
         leading = sorted(eligible, key=lambda item: item[0]['validation']['nll'])[:2]
@@ -122,9 +140,15 @@ def main():
         'splits': {name: base['splits'][name] for name in ('train', 'validation')},
         'validation_trials': [row for row, _ in checked], 'promote_to_encrypted': False,
     }
+    if refit_source is not None:
+        report['refit_source_sha256'] = original.sha256(args.refit_from)
+        report['refitted_blocks'] = [i for i in layout if i > selections[0][0]]
     if eligible:
         chosen, fit = min(eligible, key=lambda item: (-len(item[0]['parallel_blocks']), item[0]['validation']['nll']))
-        exclusion = sorted({start for data in earlier + [base['splits']] for start in data['test']['starts']})
+        prior_splits = earlier + [base['splits']]
+        if refit_source is not None and 'test' in refit_source['splits']:
+            prior_splits.append(refit_source['splits'])
+        exclusion = sorted({start for data in prior_splits for start in data['test']['starts']})
         test, labels, starts = affine.disjoint_windows(paths['test'], tokenizer, affine.TEST_WINDOWS, exclusion, 14623)
         test_rows = embed[test]
         test_base, test_teacher = original.evaluate(test_rows, labels, model, None, set(), [], head, gain)
