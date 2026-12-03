@@ -1,0 +1,87 @@
+{
+  "scope": "Single trained block on the five input positions from the public full-model continuation.",
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "block_index": 6,
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "adapter_sha256": "d65bdad168246cdf3c79398961b74b993afc4a1b74505846ca838596d5da7717",
+  "original_model_sha256": "780b06d422dc1fc5583b03e8adc183e502e1e9491f9dc7ec4eae0b0039470271",
+  "wider_model_sha256": "01bba78c376603b9b86725a05f6e3afbad1f03c8957f1ddefef4cd2b6918028f",
+  "fixture_sha256": "50552c904ed3011f15111ce31fec653e179ad431e5d8d88fecc045badd7c32f2",
+  "positions_checked": [
+    2,
+    3,
+    4,
+    5
+  ],
+  "checked_values_per_position": 1024,
+  "max_abs_errors": {
+    "original": [
+      8.606445843113708e-07,
+      1.0822062858910526e-06,
+      9.96110129868619e-07,
+      9695022605277049000
+    ],
+    "wider": [
+      1.2118227425139683e-06,
+      1.1906264007863644e-06,
+      1.1321653281964883e-06,
+      4.901191343349015e-07
+    ]
+  },
+  "checkpoint_saved_at_position": 4,
+  "checkpoint_level": 4,
+  "checkpoint_renewed_at_position": 5,
+  "radeon_key_switch_products_per_arm": 132,
+  "opencl_projection_groups_per_arm": 320,
+  "block_6_ranges": [
+    {
+      "site": "time",
+      "original_interval": [
+        4.229702121880275e-06,
+        0.00014325089547552531
+      ],
+      "original_levels": 7,
+      "wider_interval": [
+        1e-05,
+        0.00042975268642657594
+      ],
+      "wider_levels": 7
+    },
+    {
+      "site": "channel",
+      "original_interval": [
+        4.777246291089723e-06,
+        0.00014549352879246005
+      ],
+      "original_levels": 7,
+      "wider_interval": [
+        1e-05,
+        0.0004364805863773802
+      ],
+      "wider_levels": 7
+    }
+  ],
+  "full_plaintext_replay": {
+    "input_ids": [
+      510,
+      7773,
+      273,
+      611,
+      999
+    ],
+    "exact_replies": [
+      273,
+      611,
+      999,
+      556
+    ],
+    "wider_replies": [
+      273,
+      611,
+      999,
+      556
+    ],
+    "max_final_hidden_difference": 1.1431090485625184e-05
+  }
+}
