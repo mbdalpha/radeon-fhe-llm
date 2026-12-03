@@ -451,6 +451,18 @@ go -C ckks test -p 1 -v -count=1 \
 	-run '^TestEncryptedGeneration(RequestBounds|AcrossProcesses|FlushesBeforeFeedback)$' .
 ```
 
+#### Check full-model autonomous generation
+
+The two-reply verifier checks the recorded checkpoint, calibration fits, public prompt, and expected replies from the [client-selection control](tuned-radeon-fused-moddown.json). It expects one encrypted client request. The evaluator trace must show the prefix through all 24 blocks, vocabulary projection and selection, the encrypted feedback position through all 24 blocks, and the next projection and selection. It also checks GPU refresh activity and zero modulus-down fallbacks in the model refresh context.
+
+A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed. The complete autonomous Radeon run awaits device measurement.
+
+```bash
+python3 results/verify-radeon-autonomous.py \
+	--oracle "$oracle" --fits "$fits" \
+	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl"
+```
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
