@@ -758,6 +758,28 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	-run '^TestRadeonResidentGadgetForward$' .
 ```
 
+#### Time the shared buffer inside a complete refresh
+
+The factored layout used the shared buffer for three of its 22 Radeon key-switch products. The control used two CPU workers for all forward transforms and ran the same 22 key-switch products on the Radeon. Each pair used the same encrypted activation and evaluation keys. The test cycled through three activations from trained block 4 and alternated the leading path. Key setup and client checks ran outside the timer. [Paired refresh measurements](radeon-resident-refresh.json)
+
+| Complete refresh path | Median of six timed runs | Range |
+|---|---:|---:|
+| Two CPU workers for forward transforms | 15.613 s | 14.114–15.900 s |
+| GPU forward transforms with a shared digit buffer | 15.318 s | 13.571–16.183 s |
+
+The shared-buffer path finished sooner in four pairs. Its paired median reduction was 1.89%. The experiment required five of six wins and a reduction of at least 2% before testing the candidate in the split decoder. The complete-refresh result missed that threshold, so the decoder retains the existing CPU transform path. All 11,010,048 timed output residues matched between the paths. The largest decrypted error was 2.79 × 10⁻⁶ across 12,288 timed values.
+
+Apply the [complete-refresh test patch](radeon-resident-refresh-test.patch) after the shared-buffer patch. Use the same trained block-4 fixture, OpenCL setup, and heartbeat as the [factored refresh comparison](#factor-the-tuned-refresh-transforms).
+
+```bash
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=17GiB \
+	RADEON_TEST_GPU='RX 5700 XT' RADEON_TEST_FACTORED_BOOTSTRAP=1 \
+	RADEON_DFT_FIXTURE="$reference/pbd430a-block-04.bin" \
+	RADEON_RESIDENT_REFRESH_REPORT="$PWD/resident-refresh.json" \
+	go -C ckks test -p 2 -parallel 1 -v -count=1 -timeout 9m \
+	-run '^TestRadeonResidentForwardRefresh$' .
+```
+
 #### Factor the tuned refresh transforms
 
 The factored layout reduced the two transforms from 253 to 107 total diagonals and from 36 to 22 measured Radeon key-switch products per refresh. The tuned residual parameters stayed fixed at degree 65,536 with 14 modulus primes. Five 56-bit auxiliary primes kept the candidate's bootstrap modulus below the stock layout's value. An earlier run with seven 40-bit auxiliary primes failed the first decrypted comparison. [Matched measurements and rejected trial](radeon-tuned-refresh-layout.json)

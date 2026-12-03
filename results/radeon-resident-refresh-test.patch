@@ -1,0 +1,166 @@
+--- /dev/null
++++ b/ckks/resident_refresh_test.go
+@@ -0,0 +1,163 @@
++package main
++
++import (
++	"os"
++	"runtime"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonResidentForwardRefresh(t *testing.T) {
++	report, device := os.Getenv("RADEON_RESIDENT_REFRESH_REPORT"), os.Getenv("RADEON_TEST_GPU")
++	if report == "" {
++		t.Skip("set RADEON_RESIDENT_REFRESH_REPORT to measure selective GPU decomposition")
++	}
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	residual := ckks.NewEvaluator(params, nil)
++	inputValues := [][]float64{fixture.samples[0].timeNorm, fixture.samples[1].timeResidual, fixture.samples[1].output}
++	inputLevels := []int{0, 1, 1}
++	inputs := make([]*rlwe.Ciphertext, len(inputValues))
++	for i, values := range inputValues {
++		plain := ckks.NewPlaintext(params, inputLevels[i])
++		plain.LogDimensions.Cols = blockLogSlots
++		if i == 2 {
++			plain.Scale = plain.Scale.Mul(rlwe.NewScale(1.017))
++		}
++		if err := encoder.Encode(values, plain); err != nil {
++			t.Fatal(err)
++		}
++		inputs[i], err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
++		t.Fatal(err)
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	bootstrapParams := settings.BootstrappingParameters
++	shape := [2]int{bootstrapParams.MaxLevelQ(), bootstrapParams.MaxLevelP()}
++	productsPerRefresh := 36
++	if os.Getenv("RADEON_TEST_FACTORED_BOOTSTRAP") == "1" {
++		productsPerRefresh = 22
++	}
++	modes := [...]gadgetForwardMode{gadgetCPUForward, gadgetResidentForward}
++	var paths [len(modes)]*gadgetGPUEvaluator
++	var transforms [len(modes)]*ckkslintrans.Evaluator
++	for arm, mode := range modes {
++		paths[arm] = &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true,
++			forwardMode: mode, forwardShape: shape,
++		}
++		defer paths[arm].close()
++		transforms[arm] = ckkslintrans.NewEvaluator(paths[arm])
++	}
++
++	type result struct {
++		Seconds         float64 `json:"seconds"`
++		Decomposition   float64 `json:"decomposition_seconds"`
++		GPUGroup        float64 `json:"device_group_seconds"`
++		ForwardProducts int     `json:"products_with_forward_ntt_on_radeon"`
++		Products        int     `json:"radeon_products"`
++		AbsError        float64 `json:"max_abs_error"`
++	}
++	type comparison struct {
++		Activation          int    `json:"activation"`
++		InputLevel          int    `json:"input_level"`
++		RNSWordsChecked     int    `json:"rns_words_checked"`
++		CPUTransforms       result `json:"cpu_transforms"`
++		SelectiveForwardNTT result `json:"resident_radeon_ntt"`
++	}
++	var pairs []comparison
++	for round := range 7 {
++		activation := round % len(inputs)
++		var measurements [2]result
++		var outputs [2]*rlwe.Ciphertext
++		for offset := range outputs {
++			arm := (round + offset) % len(outputs)
++			refresh := paths[arm]
++			boot.DFTEvaluator.LTEvaluator = transforms[arm]
++			before := *refresh
++			start := time.Now()
++			output, err := refreshCiphertext(residual, boot, inputs[activation])
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if output.Level() != params.MaxLevel() || !output.Scale.Equal(params.DefaultScale()) {
++				t.Fatal("refresh changed the required level or scale")
++			}
++			gap, err := checkBlockValues(encoder, client, output, inputValues[activation], 2e-5, 5e-3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			products := refresh.calls - before.calls
++			forward := refresh.deviceForwardCalls - before.deviceForwardCalls
++			if products != productsPerRefresh || refresh.parallelCalls-before.parallelCalls != productsPerRefresh ||
++				(arm == 0 && forward != 0) || (arm == 1 && forward == 0) {
++				t.Fatalf("arm %d used %d products and %d GPU forward decompositions", arm, products, forward)
++			}
++			measurements[arm] = result{elapsed.Seconds(), (refresh.decomposition - before.decomposition).Seconds(),
++				(refresh.groupTime - before.groupTime).Seconds(), forward, products, gap.MaxAbsolute}
++			outputs[arm] = output.CopyNew()
++			t.Logf("round %d arm %d refresh %s, forward products %d, max absolute error %.6g",
++				round, arm, elapsed.Round(time.Millisecond), forward, gap.MaxAbsolute)
++		}
++		words := checkResidentRefreshResidues(t, outputs, params.Q())
++		if round > 0 {
++			pairs = append(pairs, comparison{activation, inputLevels[activation], words, measurements[0], measurements[1]})
++		}
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"fixture_sha256": fixture.digest, "ring_degree": params.N(), "checked_values_per_refresh": fixture.width,
++		"go_max_procs": runtime.GOMAXPROCS(0), "go_version": runtime.Version(), "timed_pairs": pairs,
++		"device": device, "offload_q_level": shape[0], "offload_p_level": shape[1],
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func checkResidentRefreshResidues(t *testing.T, outputs [2]*rlwe.Ciphertext, moduli []uint64) int {
++	t.Helper()
++	checked := 0
++	for i, polynomial := range outputs[0].Value {
++		for limb, row := range polynomial.Coeffs {
++			q := moduli[limb]
++			for j, expected := range row {
++				if expected%q != outputs[1].Value[i].Coeffs[limb][j]%q {
++					t.Fatalf("output mismatch at component %d, modulus %d, coefficient %d", i, q, j)
++				}
++				checked++
++			}
++		}
++	}
++	return checked
++}

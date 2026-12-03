@@ -1,0 +1,163 @@
+{
+  "bootstrap_layout": "factored",
+  "checked_values_per_refresh": 1024,
+  "device": "RX 5700 XT",
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "go_max_procs": 2,
+  "go_version": "go1.26.10",
+  "offload_p_level": 4,
+  "offload_q_level": 26,
+  "ring_degree": 65536,
+  "timed_pairs": [
+    {
+      "activation": 1,
+      "cpu_transforms": {
+        "decomposition_seconds": 1.89547347,
+        "device_group_seconds": 0.265890793,
+        "max_abs_error": 0.0000025568880448842857,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 22,
+        "seconds": 15.650516065
+      },
+      "input_level": 1,
+      "resident_radeon_ntt": {
+        "decomposition_seconds": 1.6202274559999998,
+        "device_group_seconds": 0.297974091,
+        "max_abs_error": 0.0000025568880448842857,
+        "products_with_forward_ntt_on_radeon": 3,
+        "radeon_products": 22,
+        "seconds": 15.108619929
+      },
+      "rns_words_checked": 1835008
+    },
+    {
+      "activation": 2,
+      "cpu_transforms": {
+        "decomposition_seconds": 1.7857443750000002,
+        "device_group_seconds": 0.585265279,
+        "max_abs_error": 0.0000027126808252058744,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 22,
+        "seconds": 15.575968215
+      },
+      "input_level": 1,
+      "resident_radeon_ntt": {
+        "decomposition_seconds": 1.714668056,
+        "device_group_seconds": 0.303003197,
+        "max_abs_error": 0.0000027126808252058744,
+        "products_with_forward_ntt_on_radeon": 3,
+        "radeon_products": 22,
+        "seconds": 15.528058601
+      },
+      "rns_words_checked": 1835008
+    },
+    {
+      "activation": 0,
+      "cpu_transforms": {
+        "decomposition_seconds": 1.9813175539999999,
+        "device_group_seconds": 0.262257651,
+        "max_abs_error": 0.000002793822829916248,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 22,
+        "seconds": 15.688011481
+      },
+      "input_level": 0,
+      "resident_radeon_ntt": {
+        "decomposition_seconds": 1.755718898,
+        "device_group_seconds": 0.299058563,
+        "max_abs_error": 0.000002793822829916248,
+        "products_with_forward_ntt_on_radeon": 3,
+        "radeon_products": 22,
+        "seconds": 15.688783605
+      },
+      "rns_words_checked": 1835008
+    },
+    {
+      "activation": 1,
+      "cpu_transforms": {
+        "decomposition_seconds": 1.942314514,
+        "device_group_seconds": 0.258165734,
+        "max_abs_error": 0.0000025568880448842857,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 22,
+        "seconds": 15.89995057
+      },
+      "input_level": 1,
+      "resident_radeon_ntt": {
+        "decomposition_seconds": 1.583949496,
+        "device_group_seconds": 0.294266398,
+        "max_abs_error": 0.0000025568880448842857,
+        "products_with_forward_ntt_on_radeon": 3,
+        "radeon_products": 22,
+        "seconds": 13.872772644
+      },
+      "rns_words_checked": 1835008
+    },
+    {
+      "activation": 2,
+      "cpu_transforms": {
+        "decomposition_seconds": 1.782205907,
+        "device_group_seconds": 0.271926782,
+        "max_abs_error": 0.0000027126808252058744,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 22,
+        "seconds": 14.114268854
+      },
+      "input_level": 1,
+      "resident_radeon_ntt": {
+        "decomposition_seconds": 1.505785677,
+        "device_group_seconds": 0.29812164,
+        "max_abs_error": 0.0000027126808252058744,
+        "products_with_forward_ntt_on_radeon": 3,
+        "radeon_products": 22,
+        "seconds": 13.571104346
+      },
+      "rns_words_checked": 1835008
+    },
+    {
+      "activation": 0,
+      "cpu_transforms": {
+        "decomposition_seconds": 1.8710793510000001,
+        "device_group_seconds": 0.26439437,
+        "max_abs_error": 0.000002793822829916248,
+        "products_with_forward_ntt_on_radeon": 0,
+        "radeon_products": 22,
+        "seconds": 14.734726522
+      },
+      "input_level": 0,
+      "resident_radeon_ntt": {
+        "decomposition_seconds": 1.8311111389999999,
+        "device_group_seconds": 0.296780529,
+        "max_abs_error": 0.000002793822829916248,
+        "products_with_forward_ntt_on_radeon": 3,
+        "radeon_products": 22,
+        "seconds": 16.182934599
+      },
+      "rns_words_checked": 1835008
+    }
+  ],
+  "timing_summary": {
+    "advance_to_trained_split_session": false,
+    "cpu_min_median_max_seconds": [
+      14.114268854,
+      15.61324214,
+      15.89995057
+    ],
+    "decrypted_values_compared": 12288,
+    "exact_output_residues_compared": 11010048,
+    "max_abs_error": 0.000002793822829916248,
+    "paired_median_reduction_percent": 1.8850338444319874,
+    "paired_median_seconds_saved": 0.294902875,
+    "resident_forward_products_per_refresh": [
+      3
+    ],
+    "resident_min_median_max_seconds": [
+      13.571104346,
+      15.318339264999999,
+      16.182934599
+    ],
+    "resident_wins": 4,
+    "timed_pairs": 6
+  },
+  "total_warmup_pairs": 1
+}
