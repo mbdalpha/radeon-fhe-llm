@@ -11,15 +11,18 @@ from unittest.mock import patch
 import numpy as np
 
 from perseus.client import Client, ClientSecret, Remote
-from perseus.serve import server
+from perseus.serve import ProtocolError, server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'transformer'))
-from serve_hybrid_generate import receive_stream
+from serve_hybrid_generate import receive_batch, receive_stream
 
 
 def check(mode, crypto, prompt, outputs, expected):
     seen, decoded = [], []
     first_decoded, evaluator_finished = Event(), Event()
+    batch = mode.startswith('batch')
+    expected_error = {'batch-local-error': ValueError, 'local-error': ValueError,
+                      'batch-count-error': ProtocolError}.get(mode)
     accept = server.accept
 
     def observe(listener):
@@ -50,8 +53,9 @@ def check(mode, crypto, prompt, outputs, expected):
             return {'has_secret': False}
 
         def run(self, header, frames):
-            assert mode == 'batch' and frames == [prompt]
-            return {'generated_tokens': len(outputs)}, outputs
+            assert batch and frames == [prompt]
+            count = len(outputs) - 1 if mode == 'batch-count-error' else len(outputs)
+            return {'generated_tokens': count}, outputs
 
         def run_stream(self, header, frames, emit):
             assert mode != 'batch' and frames == [prompt]
@@ -63,7 +67,9 @@ def check(mode, crypto, prompt, outputs, expected):
             return {'generated_tokens': len(outputs)}
 
     def consume(ciphertext, arrival=None):
-        if mode == 'local-error':
+        if batch:
+            assert remote.conn.sock.fileno() == -1, 'Batch decryption started before the connection closed'
+        if mode in ('local-error', 'batch-local-error'):
             raise ValueError('local consumer failed')
         vector = crypto.decrypt(ciphertext)[0]
         decoded.append(float(vector[0].real))
@@ -81,27 +87,22 @@ def check(mode, crypto, prompt, outputs, expected):
             assert remote.handshake('streaming-probe')['generation_stream'] is True
             remote.conn.send('bundle', (b'synthetic bundle',))
             assert remote.conn.recv('ready')[1]['has_secret'] is False
-            if mode == 'batch':
-                result, replies = remote.run([prompt])
-                for reply in replies:
-                    consume(reply)
-            elif mode == 'local-error':
-                try:
-                    receive_stream(remote, [prompt], len(outputs), consume)
-                except ValueError as exc:
-                    assert str(exc) == 'local consumer failed'
+            try:
+                if batch:
+                    result, replies, _ = receive_batch(remote, [prompt], len(outputs))
+                    for reply in replies:
+                        consume(reply)
                 else:
-                    raise AssertionError('The local error was lost')
+                    result, _ = receive_stream(remote, [prompt], len(outputs), consume)
+            except (ValueError, ProtocolError) as exc:
+                assert type(exc) is expected_error, exc
+                assert not decoded
             else:
-                result, _ = receive_stream(remote, [prompt], len(outputs), consume)
-            if mode != 'local-error':
+                assert expected_error is None, 'The expected error was lost'
                 assert result['generated_tokens'] == len(expected)
                 np.testing.assert_allclose(decoded, expected, rtol=0, atol=1e-4)
         finally:
-            if mode == 'batch':
-                remote.close()
-            else:
-                remote.conn.close()
+            remote.conn.close()
         evaluator.result(timeout=8)
     assert seen == ['hello', 'bundle', 'run', 'bye'], seen
     print(json.dumps({'mode': mode, 'client_messages': seen, 'decoded': len(decoded),
@@ -113,5 +114,5 @@ if __name__ == '__main__':
     values = (0.25, 0.5)
     prompt = crypto.encrypt(np.array([0.75]), 2, seeded=True)
     responses = [crypto.encrypt(np.array([value]), 2) for value in values]
-    for mode in ('batch', 'stream', 'local-error'):
+    for mode in ('batch', 'batch-local-error', 'batch-count-error', 'stream', 'local-error'):
         check(mode, crypto, prompt, responses, values)

@@ -44,6 +44,21 @@ def evaluate_request(run, rows, prompt_frames, tokens, import_frame, export_z, e
     return token_seconds
 
 
+def receive_batch(remote, frames, tokens):
+    from perseus.serve import ProtocolError
+
+    try:
+        stats, outputs = remote.run(frames)
+        finished = time.perf_counter()
+        count = stats.get('generated_tokens')
+        if type(count) is not int or count != tokens or len(outputs) != tokens or not all(outputs):
+            raise ProtocolError('The evaluator returned an invalid batch of encrypted replies')
+        return stats, outputs, finished
+    finally:
+        with suppress(OSError):
+            remote.close()
+
+
 def receive_stream(remote, frames, tokens, receive_token):
     from perseus.serve import ProtocolError
 
@@ -243,20 +258,18 @@ def client(args, cfg, reference):
         setup_seconds = time.perf_counter() - started
         frames = [crypto.encrypt(pack_token_rows([row], dims.N, dims.hid, dims.dim),
                                  manifest['level'], seeded=True) for row in rows]
-        start = time.perf_counter()
-        if args.stream:
-            stats, finished = receive_stream(remote, frames, args.tokens, receive_token)
-            request_seconds = finished - start
-        else:
-            stats, outputs = remote.run(frames)
-            request_seconds = time.perf_counter() - start
-            if len(outputs) != args.tokens:
-                raise RuntimeError(f'Expected {args.tokens} encrypted replies, received {len(outputs)}')
-            for frame in outputs:
-                receive_token(frame)
-    finally:
+    except BaseException:
         with suppress(OSError):
             remote.close()
+        raise
+    start = time.perf_counter()
+    if args.stream:
+        stats, finished = receive_stream(remote, frames, args.tokens, receive_token)
+    else:
+        stats, outputs, finished = receive_batch(remote, frames, args.tokens)
+        for frame in outputs:
+            receive_token(frame)
+    request_seconds = finished - start
     expected = next((case['greedy_ids'][:args.tokens] for case in reference['cases'].values()
                      if case['prompt_ids'] == ids and len(case['greedy_ids']) >= args.tokens), None)
     report = {

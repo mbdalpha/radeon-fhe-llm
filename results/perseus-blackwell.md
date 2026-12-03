@@ -639,13 +639,17 @@ CUDA_VISIBLE_DEVICES='' python -u "$driver" client \
   --tokens 4 --output "$client_work/report.json"
 ```
 
+### Close the batch connection before decryption
+
+The batch client checks the reported reply count and verifies that every encrypted frame is present. It sends `bye` and closes its socket before local decryption. Encrypted token selection and autoregressive feedback run on the evaluator. Evaluator integrity and other observable side channels still require separate review. [Lattigo application security guidance](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md#recommendation-for-applicative-countermeasures)
+
 ### Stream encrypted replies
 
 Apply the [encrypted reply patch](perseus-encrypted-reply-stream.patch) in the pinned Perseus checkout. Pass `--stream` to both generation commands. The client checks for streaming support before it generates the evaluation bundle.
 
 The evaluator sends a ciphertext after each token selection. A separate sender writes those frames while the model continues computing with encrypted feedback. The client receives the frames on a separate thread and decrypts them locally. It prints one JSON line per token and writes `reply_received_seconds` in the final report. The receive times start when the client sends the prompt. The client sends one generation request and closes the session after the final response.
 
-The [transport check](verify-encrypted-reply-stream.py) used real CPU-generated CKKS ciphertexts and a synthetic evaluator. It verified that the client decrypted the first reply before evaluation finished and observed the same four client messages in batch mode, streaming mode, and streaming mode with a local consumer error. GPU generation with streaming still needs a measured run.
+The [transport check](verify-encrypted-reply-stream.py) uses real CPU-generated CKKS ciphertexts and a synthetic evaluator. It checks that batch decryption starts after socket closure, including when the local consumer fails. It rejects a batch with a mismatched reply count before decryption. The streaming check decrypts the first reply while the evaluator keeps computing. All five cases produce the same four client messages. GPU generation with streaming still needs a measured run.
 
 ```bash
 git -C "$perseus" apply "$rad/results/perseus-encrypted-reply-stream.patch"
