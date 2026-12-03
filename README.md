@@ -15,6 +15,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Generate two tokens through all 24 blocks with encrypted recurrent state between requests, including with the tuned checkpoint. [Tuned results](results/radeon-5700xt.md#full-tuned-encrypted-generation)
 - [x] Run the 12-block normalization adaptation through the full checkpoint with 35 ciphertext refreshes per reply. [Measured comparison](results/radeon-5700xt.md#measure-the-full-12-block-adaptation)
 - [x] Generate both reference tokens through all 24 blocks with factored refresh on the RX 5700 XT. [Full factored measurements](results/radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint)
+- [ ] Match the plaintext reference through full-model state renewal. On the two-token public prompt, the first three replies matched. The fourth returned 3645 after the first recurrent renewal. The reference selected 556. [Observed replies and GPU operation counts](results/tuned-radeon-factored-prefill-divergence.json)
 - [x] Reproduce the pinned modulus checks from the evaluator's parameter report. [Parameter check](results/radeon-5700xt.md#reproduce-the-modulus-check)
 - [ ] Complete the security estimates and independently review the private-prompt protocol.
 

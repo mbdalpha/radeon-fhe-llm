@@ -127,9 +127,18 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         evaluator_log = "\n".join(phases)
         startup_bytes = 4_626_932_477
     if exact_time:
-        checkpoints = [tuple(map(int, row)) for row in records(evaluator_log, "Saved windowed scan checkpoint ",
-                       r"Saved windowed scan checkpoint in block (\d+) for sample (\d+)/(\d+) at level (\d+)")]
-        expected_checkpoints = [(*entry[:3], 4) for entry in evaluations if entry.position % SCAN_WINDOW == 0]
+        checkpoints = []
+        block_index = -1
+        checkpoint_pattern = re.compile(r"Saved windowed scan checkpoint in block (\d+) for sample (\d+)/(\d+) at level (\d+)")
+        for line in evaluator_log.splitlines():
+            if line.startswith("Evaluated encrypted block "):
+                block_index += 1
+            elif line.startswith("Saved windowed scan checkpoint "):
+                match = checkpoint_pattern.fullmatch(line)
+                require(match is not None, "invalid saved checkpoint record")
+                checkpoints.append((block_index, *map(int, match.groups())))
+        expected_checkpoints = [(index, *entry[:3], 4) for index, entry in enumerate(evaluations)
+                                if entry.position % SCAN_WINDOW == 0]
         require(checkpoints == expected_checkpoints, "windowed checkpoints differ from the renewal schedule")
     if packed_channel:
         startup_bytes += PACKED_ROTATION_BYTES
