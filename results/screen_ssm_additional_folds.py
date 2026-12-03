@@ -27,7 +27,7 @@ def load_affine_maps(path, layers):
         return {i: (archive[f'block_{i}'], archive[f'block_{i}_bias']) for i in layers}
 
 
-def fit_additions(rows, model, base_maps, additions, refit_suffix=False):
+def fit_additions(rows, model, base_maps, additions, refit_suffix=False, fit_new=None):
     maps = dict(base_maps)
     train_layers = set(additions)
     if refit_suffix:
@@ -41,7 +41,8 @@ def fit_additions(rows, model, base_maps, additions, refit_suffix=False):
             continue
         unit = original.normalize(rows, 1)
         if i in train_layers:
-            maps[i] = affine.fit_affine(unit, target)
+            initial = affine.fit_affine(unit, target)
+            maps[i] = fit_new(unit, target, cm, initial) if fit_new is not None else initial
             if i == last:
                 return maps
         mapped = original.mapped(unit, maps[i][0].astype(unit.dtype, copy=False))
@@ -56,7 +57,9 @@ def main():
     for name in ('checkpoint', 'tokenizer', 'train', 'validation', 'test', 'previous', 'previous-maps',
                  'base', 'base-maps', 'out', 'maps'):
         parser.add_argument(f'--{name}', type=Path, required=True)
-    parser.add_argument('--refit-from', type=Path, help='refit the suffix after the best rejected single fold')
+    variation = parser.add_mutually_exclusive_group()
+    variation.add_argument('--refit-from', type=Path, help='refit the suffix after the best rejected single fold')
+    variation.add_argument('--channel-fit-from', type=Path, help='fit the best rejected single fold to channel outputs')
     args = parser.parse_args()
     base = json.loads(args.base.read_text())
     previous = json.loads(args.previous.read_text())
@@ -89,15 +92,16 @@ def main():
     val, labels, starts = affine.disjoint_windows(paths['validation'], tokenizer, affine.VALIDATION_WINDOWS, excluded, 14621)
     require(starts == base['splits']['validation']['starts'], 'validation windows differ from the published comparison')
     selections = [[i] for i in additions]
-    refit_source = None
-    if args.refit_from is not None:
-        refit_source = json.loads(args.refit_from.read_text())
-        require(refit_source['promote_to_encrypted'] is False
-                and refit_source['checkpoint_sha256'] == checkpoint
-                and refit_source['base_adapter_sha256'] == base_maps_digest
-                and refit_source['splits']['validation'] == base['splits']['validation'],
-                'the refit needs a rejected screen from the same model and validation windows')
-        singles = [row for row in refit_source['validation_trials'] if len(row['added_blocks']) == 1]
+    selection_source_path = args.refit_from or args.channel_fit_from
+    selection_source = None
+    if selection_source_path is not None:
+        selection_source = json.loads(selection_source_path.read_text())
+        require(selection_source['promote_to_encrypted'] is False
+                and selection_source['checkpoint_sha256'] == checkpoint
+                and selection_source['base_adapter_sha256'] == base_maps_digest
+                and selection_source['splits']['validation'] == base['splits']['validation'],
+                'the alternate fit needs a rejected screen from the same model and validation windows')
+        singles = [row for row in selection_source['validation_trials'] if len(row['added_blocks']) == 1]
         require([row['added_blocks'] for row in singles] == selections,
                 'the previous screen did not score the same single folds')
         best = min(singles, key=lambda row: (-row['validation']['teacher_top1_matches'], row['validation']['nll']))
@@ -117,10 +121,22 @@ def main():
             'the 12-block control did not reproduce its validation result')
 
     def evaluate_additions(extra):
-        fit = fit_additions(train_rows, model, maps, extra, refit_suffix=refit_source is not None)
+        fit_new = None
+        fit_metrics = {}
+        if args.channel_fit_from is not None:
+            from channel_fit import refine
+
+            def fit_new(unit, target, cm, initial):
+                result, metrics = refine(unit, target, cm, initial, affine.FIT_WINDOWS, original.WARMUP)
+                fit_metrics.update(metrics)
+                return result
+
+        fit = fit_additions(train_rows, model, maps, extra, refit_suffix=args.refit_from is not None, fit_new=fit_new)
         metrics = affine.score_affine(val_rows, labels, model, fit, head, gain, teacher)
         row = {'added_blocks': extra, 'parallel_blocks': sorted(fit), 'method': 'affine', 'validation': metrics,
                'meets_validation_margin': affine.passes_validation(metrics, val_base)}
+        if fit_metrics:
+            row['channel_fit'] = fit_metrics
         print(json.dumps(row, allow_nan=False), flush=True)
         return row, fit
 
@@ -140,14 +156,16 @@ def main():
         'splits': {name: base['splits'][name] for name in ('train', 'validation')},
         'validation_trials': [row for row, _ in checked], 'promote_to_encrypted': False,
     }
-    if refit_source is not None:
+    if args.refit_from is not None:
         report['refit_source_sha256'] = original.sha256(args.refit_from)
         report['refitted_blocks'] = [i for i in layout if i > selections[0][0]]
+    if args.channel_fit_from is not None:
+        report['channel_fit_source_sha256'] = original.sha256(args.channel_fit_from)
     if eligible:
         chosen, fit = min(eligible, key=lambda item: (-len(item[0]['parallel_blocks']), item[0]['validation']['nll']))
         prior_splits = earlier + [base['splits']]
-        if refit_source is not None and 'test' in refit_source['splits']:
-            prior_splits.append(refit_source['splits'])
+        if selection_source is not None and 'test' in selection_source['splits']:
+            prior_splits.append(selection_source['splits'])
         exclusion = sorted({start for data in prior_splits for start in data['test']['starts']})
         test, labels, starts = affine.disjoint_windows(paths['test'], tokenizer, affine.TEST_WINDOWS, exclusion, 14623)
         test_rows = embed[test]

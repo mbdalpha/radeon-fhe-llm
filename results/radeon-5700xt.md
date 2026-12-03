@@ -949,6 +949,10 @@ Block 9 was selected for a second fit because it had the highest next-token agre
 
 To repeat the suffix refit, add `--refit-from "$run/extra-folds.json"` to the same command and use different output paths.
 
+A third fit adjusted block 9's affine map to match the channel output. The optimization used the existing training windows and chose the update by channel error on 1,280 separate ranking tokens from the training split. The map still folds into the same projections. Ranking mean squared error fell from 2.389 × 10⁻⁷ to 2.372 × 10⁻⁷. On WikiText-2 validation, perplexity was 33.686 and agreement was 2,351 of 2,560 tokens. Both values missed the existing thresholds. [Channel-output fit measurements](radeon-ssm-channel-output-fit.json)
+
+To repeat the channel-output fit, add `--channel-fit-from "$run/extra-folds.json"` to the screening command and use different output paths.
+
 #### Measure factored refresh over the full adapted checkpoint
 
 The RX 5700 XT evaluated all 24 blocks for each reply. The client selected token IDs 806 and 369, matching the plaintext oracle. The evaluator carried encrypted recurrent state between replies. Each reply used 35 ciphertext refreshes. The two replies ran 3,072 OpenCL projection groups. The factored layout used 22 GPU key-switch products per refresh, for 1,540 products in total. The initial request sent 4.563 GB of encrypted input and evaluation keys. The Radeon reported active in all 1,024 power samples. [Full factored run](tuned-radeon-factored-full.json)
