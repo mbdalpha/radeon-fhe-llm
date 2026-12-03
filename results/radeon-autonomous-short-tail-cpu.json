@@ -1,0 +1,55 @@
+{
+  "scope": "CPU CKKS check of folds 11 through 15 on two held-out trained score vectors. Earlier folds ran in float64 and their mask factors were replaced with encrypted unit values.",
+  "reference": "tuned-radeon-fused-moddown.json",
+  "measured_selector_profile": "radeon-short-comparisons-device.json",
+  "fixture_sha256": "d9117aca6cfc341eb925e442bcb09dd6a5fea368d756c5c88f9e397eb8102fcd",
+  "ring_degree": 1024,
+  "reference_ring_degree": 65536,
+  "residual_primes_and_scale": "Reference ring degree profile",
+  "active_input_slots": 32,
+  "bootstrap_slots": 128,
+  "refreshes_by_fold": [
+    2,
+    1,
+    2,
+    2,
+    2
+  ],
+  "acceptance": {
+    "mask_l1_error_below": 0.0002,
+    "max_abs_score_error_below": 2e-05
+  },
+  "unperturbed_cases": [
+    {
+      "token": 273,
+      "winner_group": 17,
+      "refreshes": 9,
+      "mask_level": 1,
+      "mask_l1_error": 9.70993604e-09,
+      "max_abs_score_error": 1.46261763e-06,
+      "passed": true
+    },
+    {
+      "token": 611,
+      "winner_group": 3,
+      "refreshes": 9,
+      "mask_level": 1,
+      "mask_l1_error": 1.07696028e-08,
+      "max_abs_score_error": 2.59783128e-06,
+      "passed": true
+    }
+  ],
+  "perturbed_cases": {
+    "winner_decrease_and_other_scores_increase": 6e-06,
+    "checks": [
+      {
+        "token": 273,
+        "result": "timed out"
+      },
+      {
+        "token": 611,
+        "result": "pending"
+      }
+    ]
+  }
+}

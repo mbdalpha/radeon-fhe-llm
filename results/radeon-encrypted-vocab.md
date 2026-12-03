@@ -500,14 +500,19 @@ go -C ckks test -p 1 -v -count=1 \
 
 The two-reply verifier checks the recorded checkpoint, calibration fits, public prompt, and expected replies from the [client-selection control](tuned-radeon-fused-moddown.json). It expects one encrypted client request. The evaluator trace must show the prefix through all 24 blocks, vocabulary projection and selection, the encrypted feedback position through all 24 blocks, and the next projection and selection. It also checks GPU refresh activity and zero modulus-down fallbacks in the model refresh context.
 
+A CPU check ran the final five folds of the shorter selector on two held-out score vectors from the public prompt. Each fold operated on CKKS ciphertexts at ring degree 1,024 using the full evaluator's residual primes and scale. The check used floating point for the earlier folds and encrypted unit values for their mask factors. Both cases matched the expected group, completed nine refreshes, and left one level in the mask for feedback. The attempts with perturbed margins reached their time limit. [Held-out tail results](radeon-autonomous-short-tail-cpu.json)
+
 A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed. The complete autonomous Radeon run awaits device measurement.
 
 For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifier checks that the selected embedding reaches the refresh and that the refreshed ciphertext reaches block zero. The CPU control used real CKKS ciphertexts with a substitute model. The verifier rejected substituted inputs, missing records, and a skipped refresh.
 
+For the [shorter selector](#verify-the-shorter-comparisons-on-the-radeon), require its measured 11 wide and 17 sparse refreshes on every reply.
+
 ```bash
 python3 results/verify-radeon-autonomous.py \
 	--oracle "$oracle" --fits "$fits" \
-	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl"
+	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl" \
+	--require-feedback --selector-refreshes 11 17
 ```
 
 ## Repeat the plaintext check

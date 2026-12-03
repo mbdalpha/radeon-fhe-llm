@@ -24,7 +24,7 @@ TRACE_PATTERNS = (
 )
 
 
-def verify_trace(log, prefix_count, reply_count, *, require_feedback=False):
+def verify_trace(log, prefix_count, reply_count, *, require_feedback=False, selector_refreshes=None):
     events = []
     errors = []
     for line in log.splitlines():
@@ -84,6 +84,10 @@ def verify_trace(log, prefix_count, reply_count, *, require_feedback=False):
         errors.append("expected one nonempty encrypted client request")
     if len(selections) != reply_count or any(wide <= 0 or sparse <= 0 for wide, sparse in selections):
         errors.append("both selector refresh contexts must run for each reply")
+    if selector_refreshes is not None:
+        wide, sparse = selector_refreshes
+        if selections != [(wide, sparse)] * reply_count:
+            errors.append(f"expected {wide} wide and {sparse} sparse selector refreshes for every reply")
     if len(conversions) != 1 or conversions[0][0] <= 0 or conversions[0][1] != 0:
         errors.append("the model refresh context must run GPU modulus-down without fallback")
     return {
@@ -131,7 +135,13 @@ def main():
         "--require-feedback", action="store_true",
         help="require ciphertext fingerprints for each encrypted feedback handoff",
     )
+    parser.add_argument(
+        "--selector-refreshes", type=int, nargs=2, metavar=("WIDE", "SPARSE"),
+        help="require these refresh counts for each reply",
+    )
     args = parser.parse_args()
+    if args.selector_refreshes and any(count < 1 for count in args.selector_refreshes):
+        parser.error("selector refresh counts must be positive")
     plan = json.loads(args.oracle.read_text())
     baseline = json.loads((RESULTS_DIR / "tuned-radeon-fused-moddown.json").read_text())
     fits_sha256 = hashlib.sha256(args.fits.read_bytes()).hexdigest()
@@ -142,6 +152,7 @@ def main():
     trace = verify_trace(
         args.trace.read_text(), len(plan["prompt_token_ids"]), len(expected),
         require_feedback=args.require_feedback,
+        selector_refreshes=args.selector_refreshes,
     )
     observed = verify_replies(args.replies.read_text(), expected, trace)
     print(json.dumps({
