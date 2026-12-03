@@ -1,0 +1,45 @@
+{
+  "block_index": 0,
+  "source_weights_sha256": "163a68716ceda37edf44a1cc4a1c57b6210a21001b3c3146156d24b2b523ad4a",
+  "cases": [
+    {
+      "token_ids": [
+        510,
+        806
+      ]
+    }
+  ],
+  "state_reset_error": {
+    "max_absolute_scan": 0.06834152979399094,
+    "max_absolute_output": 0.013230910865684842
+  },
+  "fixture_sha256": "2f4b571ed74b85ad8101e2a1a5a424ae2d725c7b247aec7509e72992f99c7a00",
+  "norms": [
+    {
+      "site": "time_mix",
+      "mean_square_plus_epsilon_interval": [
+        9.244088517134828e-05,
+        0.0019814856089505188
+      ],
+      "degree": 31,
+      "max_calibration_grid_relative_error": 3.277836512216581e-07,
+      "held_out_mean_square_plus_epsilon": [
+        0.00028898409013171475,
+        0.00022228755909139798
+      ]
+    },
+    {
+      "site": "channel_mix",
+      "mean_square_plus_epsilon_interval": [
+        1.581994223821841e-05,
+        0.0002311882622448587
+      ],
+      "degree": 31,
+      "max_calibration_grid_relative_error": 1.3574859347720292e-08,
+      "held_out_mean_square_plus_epsilon": [
+        0.0001300478871749656,
+        0.00018914766041094918
+      ]
+    }
+  ]
+}

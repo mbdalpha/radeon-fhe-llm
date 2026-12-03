@@ -97,6 +97,19 @@ In the single diagnostic, projection and selection on the CPU took 62.15 seconds
 
 Starting from the base checkout, apply the [vocabulary patch](radeon-vocabulary-device.patch), the [feedback patch](radeon-embedding-feedback-device.patch), and the [trained-activation test patch](radeon-candidate-feedback-test.patch). The last patch already includes its comparison routine. Set `RADEON_VOCABULARY_HEAD` and `RADEON_VOCABULARY_FIXTURE` to the same public checkpoint head and final-block fixture. Set `RADEON_CANDIDATE_REPORT` for JSON output and run `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonFeedbackFromEncryptedScores$' .` with Radeon OpenCL enabled.
 
+### Prepare the recurrent reference
+
+The plaintext reference runs trained block 0 on prefix token 510 and then on feedback token 806. The first position matches all 6,144 archived values. Clearing the state before token 806 changes the scan by up to 0.06834 and the output by up to 0.01323. Both changes exceed the tolerances of the encrypted block check. [Reference digest and normalization ranges](radeon-feedback-block-reference.json)
+
+Use the weights-only block 0 and the tied head from the [adapted export](radeon-5700xt.md#measure-the-full-12-block-adaptation). Generate an RCB1 fixture with the [reference exporter](export-radeon-feedback-block.py).
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=pretrained \
+	python results/export-radeon-feedback-block.py \
+	--weights "$adapted/model/pbd430a-block.bin" \
+	--head "$adapted/reference/client-head.bin" --out "$run/feedback-first-block.bin"
+```
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
