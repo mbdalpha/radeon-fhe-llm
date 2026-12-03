@@ -1,0 +1,47 @@
+{
+  "ring_degree": 65536,
+  "repeated_digits_before": 27,
+  "distinct_transforms_after": 1,
+  "activations": 3,
+  "compared_rns_words_per_pair": 3538944,
+  "combined_key_setup_seconds": 0.052904727,
+  "sparse_to_dense_gadget_digits_before": 6,
+  "timed_pairs": [
+    {
+      "activation": 1,
+      "stock_seconds": 2.804366274,
+      "reused_transform_seconds": 2.180281272,
+      "combined_key_seconds": 2.004139276
+    },
+    {
+      "activation": 2,
+      "stock_seconds": 3.148409954,
+      "reused_transform_seconds": 2.2401511259999998,
+      "combined_key_seconds": 2.122460481
+    },
+    {
+      "activation": 0,
+      "stock_seconds": 3.146772663,
+      "reused_transform_seconds": 2.029954355,
+      "combined_key_seconds": 2.226445707
+    },
+    {
+      "activation": 1,
+      "stock_seconds": 3.162367581,
+      "reused_transform_seconds": 2.273557486,
+      "combined_key_seconds": 2.157035971
+    },
+    {
+      "activation": 2,
+      "stock_seconds": 3.184474223,
+      "reused_transform_seconds": 2.1806781060000002,
+      "combined_key_seconds": 2.110386476
+    },
+    {
+      "activation": 0,
+      "stock_seconds": 3.356372815,
+      "reused_transform_seconds": 2.253296073,
+      "combined_key_seconds": 2.000713131
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+diff --git a/circuits/ckks/bootstrapping/evaluator.go b/circuits/ckks/bootstrapping/evaluator.go
+--- a/circuits/ckks/bootstrapping/evaluator.go
++++ b/circuits/ckks/bootstrapping/evaluator.go
+@@ -11,6 +11,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ 	"github.com/tuneinsight/lattigo/v6/utils"
+ 	"github.com/tuneinsight/lattigo/v6/utils/bignum"
+@@ -43,7 +44,8 @@
+ 
+ 	SkDebug *rlwe.SecretKey
+ 
+-	pool *rlwe.BufferPool
++	pool                 *rlwe.BufferPool
++	combinedSparseSwitch *[2]ringqp.Poly
+ }
+ 
+ // NewEvaluator creates a new [Evaluator].
+@@ -670,8 +672,8 @@
+ 
+ 		ks := eval.Evaluator.Evaluator
+ 
+-		buffDecompQP := poolQP.GetBuffDecompQP(eval.ResidualParameters.Parameters, eval.BootstrappingParameters.MaxLevelQ(), 0)
+-		defer eval.pool.RecycleBuffDecompQP(buffDecompQP)
++		expanded := poolQP.GetBuffPolyQP()
++		defer poolQP.RecycleBuffPolyQP(expanded)
+ 
+ 		// ModUp q->QP for ctIn[1] centered around q
+ 		for j := 0; j < N; j++ {
+@@ -685,23 +687,18 @@
+ 
+ 			for i := 0; i < levelQ+1; i++ {
+ 				tmp = ring.BRedAdd(coeff, Q[i], BRCQ[i])
+-				buffDecompQP[0].Q.Coeffs[i][j] = tmp*pos + (Q[i]-tmp)*neg
++				expanded.Q.Coeffs[i][j] = tmp*pos + (Q[i]-tmp)*neg
+ 
+ 			}
+ 
+ 			for i := 0; i < levelP+1; i++ {
+ 				tmp = ring.BRedAdd(coeff, P[i], BRCP[i])
+-				buffDecompQP[0].P.Coeffs[i][j] = tmp*pos + (P[i]-tmp)*neg
++				expanded.P.Coeffs[i][j] = tmp*pos + (P[i]-tmp)*neg
+ 			}
+ 		}
+ 
+-		for i := len(buffDecompQP) - 1; i >= 0; i-- {
+-			ringQ.NTT(buffDecompQP[0].Q, buffDecompQP[i].Q)
+-		}
+-
+-		for i := len(buffDecompQP) - 1; i >= 0; i-- {
+-			ringP.NTT(buffDecompQP[0].P, buffDecompQP[i].P)
+-		}
++		ringQ.NTT(expanded.Q, expanded.Q)
++		ringP.NTT(expanded.P, expanded.P)
+ 
+ 		ringQ.NTT(ctIn.Value[0], ctIn.Value[0])
+ 
+@@ -710,13 +707,8 @@
+ 
+ 			scalar := uint64(math.Round(scale))
+ 
+-			for i := len(buffDecompQP) - 1; i >= 0; i-- {
+-				ringQ.MulScalar(buffDecompQP[0].Q, scalar, buffDecompQP[i].Q)
+-			}
+-
+-			for i := len(buffDecompQP) - 1; i >= 0; i-- {
+-				ringP.MulScalar(buffDecompQP[0].P, scalar, buffDecompQP[i].P)
+-			}
++			ringQ.MulScalar(expanded.Q, scalar, expanded.Q)
++			ringP.MulScalar(expanded.P, scalar, expanded.P)
+ 
+ 			ringQ.MulScalar(ctIn.Value[0], scalar, ctIn.Value[0])
+ 
+@@ -731,7 +723,28 @@
+ 		ctTmp.MetaData = ctIn.MetaData
+ 
+ 		// Switch back to the dense key
+-		ks.GadgetProductHoisted(levelQ, buffDecompQP, &eval.EvkSparseToDense.GadgetCiphertext, ctTmp)
++		gadget := &eval.EvkSparseToDense.GadgetCiphertext
++		if eval.combinedSparseSwitch == nil {
++			digits := make([]ringqp.Poly, ks.GetRLWEParameters().BaseRNSDecompositionVectorSize(levelQ, gadget.LevelP()))
++			for i := range digits {
++				digits[i] = *expanded
++			}
++			ks.GadgetProductHoisted(levelQ, digits, gadget, ctTmp)
++		} else {
++			levelP := gadget.LevelP()
++			ringQP := params.RingQP().AtLevel(levelQ, levelP)
++			poolP := poolQP.PoolP.AtLevel(levelP)
++			p0, p1 := poolP.GetBuffPoly(), poolP.GetBuffPoly()
++			defer poolP.RecycleBuffPoly(p0)
++			defer poolP.RecycleBuffPoly(p1)
++			product := &rlwe.Element[ringqp.Poly]{MetaData: ctTmp.MetaData, Value: []ringqp.Poly{
++				{Q: ctTmp.Value[0], P: *p0}, {Q: ctTmp.Value[1], P: *p1},
++			}}
++			for component, sum := range eval.combinedSparseSwitch {
++				ringQP.MulCoeffsMontgomery(sum, *expanded, product.Value[component])
++			}
++			ks.ModDown(levelQ, levelP, product, ctTmp)
++		}
+ 		ringQ.Add(ctIn.Value[0], ctTmp.Value[0], ctIn.Value[0])
+ 
+ 	} else {
+diff --git a/circuits/ckks/bootstrapping/modup_sparse_switch.go b/circuits/ckks/bootstrapping/modup_sparse_switch.go
+new file mode 100644
+--- /dev/null
++++ b/circuits/ckks/bootstrapping/modup_sparse_switch.go
+@@ -0,0 +1,32 @@
++package bootstrapping
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++)
++
++// CombineSparseSwitchKey prepares a read-only sum of the public encapsulation key digits.
++func (eval *Evaluator) CombineSparseSwitchKey() error {
++	key := eval.EvkSparseToDense
++	if key == nil || key.IsCompressed() || key.BaseTwoDecomposition != 0 || key.Degree() != 1 {
++		return fmt.Errorf("sparse-to-dense key must be expanded and use RNS decomposition")
++	}
++	params := eval.BootstrappingParameters
++	levelQ, levelP := params.MaxLevelQ(), key.LevelP()
++	if key.LevelQ() != levelQ || len(key.Value) != params.BaseRNSDecompositionVectorSize(levelQ, levelP) {
++		return fmt.Errorf("sparse-to-dense key has an unexpected level or digit count")
++	}
++	ringQP := params.RingQP().AtLevel(levelQ, levelP)
++	sum := &[2]ringqp.Poly{ringQP.NewPoly(), ringQP.NewPoly()}
++	for _, digit := range key.Value {
++		if len(digit) != 1 {
++			return fmt.Errorf("sparse-to-dense key digit has an unexpected decomposition")
++		}
++		for component, poly := range digit[0] {
++			ringQP.Add(sum[component], poly, sum[component])
++		}
++	}
++	eval.combinedSparseSwitch = sum
++	return nil
++}

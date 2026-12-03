@@ -1,0 +1,128 @@
+diff --git a/ckks/modup_trained_radeon_test.go b/ckks/modup_trained_radeon_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/modup_trained_radeon_test.go
+@@ -0,0 +1,123 @@
++package main
++
++import (
++	"encoding/json"
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestTrainedModUpReuse(t *testing.T) {
++	report := os.Getenv("RADEON_MODUP_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_MODUP_REPORT")
++	}
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err = expandSeededKeySet(keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
++		t.Fatal(err)
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if keys.EvkSparseToDense == nil {
++		t.Fatal("expected sparse encapsulation")
++	}
++	combined := *boot
++	startSetup := time.Now()
++	if err := combined.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	combineSeconds := time.Since(startSetup).Seconds()
++	activations := [][]float64{fixture.samples[0].timeNorm, fixture.samples[1].timeResidual, fixture.samples[1].output}
++	inputs := make([]*rlwe.Ciphertext, len(activations))
++	for i, values := range activations {
++		plain := ckks.NewPlaintext(params, min(i, 1))
++		plain.LogDimensions.Cols = blockLogSlots
++		if i == 2 {
++			plain.Scale = plain.Scale.Mul(rlwe.NewScale(1.017))
++		}
++		if err := encoder.Encode(values, plain); err != nil {
++			t.Fatal(err)
++		}
++		ct, err := encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if inputs[i], _, err = boot.ScaleDown(ct); err != nil {
++			t.Fatal(err)
++		}
++	}
++	type timingPair struct {
++		Activation int     `json:"activation"`
++		Stock      float64 `json:"stock_seconds"`
++		Reused     float64 `json:"reused_transform_seconds"`
++		Combined   float64 `json:"combined_key_seconds"`
++	}
++	modUp := []func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error){boot.ModUpControl, boot.ModUp, combined.ModUp}
++	orders := [][3]int{{0, 1, 2}, {0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}}
++	pairs := make([]timingPair, 0, len(orders)-1)
++	for round, order := range orders {
++		activation := round % len(inputs)
++		var durations [3]float64
++		var output [3]*rlwe.Ciphertext
++		for _, arm := range order {
++			input := inputs[activation].CopyNew()
++			start := time.Now()
++			output[arm], err = modUp[arm](input)
++			durations[arm] = time.Since(start).Seconds()
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++		if output[0].Level() != settings.BootstrappingParameters.MaxLevel() ||
++			!output[0].Equal(output[1]) || !output[0].Equal(output[2]) {
++			t.Fatalf("modulus-raise output differs in round %d", round)
++		}
++		if round > 0 {
++			pairs = append(pairs, timingPair{activation, durations[0], durations[1], durations[2]})
++		}
++	}
++	bootParams := settings.BootstrappingParameters
++	data := struct {
++		RingDegree              int          `json:"ring_degree"`
++		RepeatedDigitsBefore    int          `json:"repeated_digits_before"`
++		DistinctTransformsAfter int          `json:"distinct_transforms_after"`
++		Variations              int          `json:"activations"`
++		ComparedWordsPerPair    int          `json:"compared_rns_words_per_pair"`
++		PreparedKeySeconds      float64      `json:"combined_key_setup_seconds"`
++		GadgetDigitsBefore      int          `json:"sparse_to_dense_gadget_digits_before"`
++		Pairs                   []timingPair `json:"timed_pairs"`
++	}{params.N(), bootParams.QCount(), 1, len(inputs), 2 * bootParams.QCount() * params.N(),
++		combineSeconds, len(keys.EvkSparseToDense.Value), pairs}
++	encoded, err := json.MarshalIndent(data, "", "  ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(report, append(encoded, '\n'), 0o644); err != nil {
++		t.Fatal(err)
++	}
++}
