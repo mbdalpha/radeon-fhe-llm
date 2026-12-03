@@ -1,0 +1,85 @@
+{
+  "full_context_bytes": 8003780608,
+  "full_rotation_keys": 39,
+  "full_slots": 32768,
+  "rejected_contexts": {
+    "2": "field CoeffsToSlotsFactorizationDepthAndLogScales cannot contain parameters for a depth \u003e LogSlots",
+    "4": "field CoeffsToSlotsFactorizationDepthAndLogScales cannot contain parameters for a depth \u003e LogSlots"
+  },
+  "ring_degree": 65536,
+  "scope": "Coefficient mapping size calculated from initialized refresh key plans. The union assumes both contexts share the same secret and reuse generated keys.",
+  "sparse_contexts": [
+    {
+      "slots": 16384,
+      "rotation_keys": 42,
+      "context_bytes": 7928283136,
+      "combined_bytes_with_separate_keys": 15932063744,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 24,
+      "combined_bytes_with_shared_keys": 11514413056
+    },
+    {
+      "slots": 4096,
+      "rotation_keys": 36,
+      "context_bytes": 6720323584,
+      "combined_bytes_with_separate_keys": 14724104192,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 23,
+      "combined_bytes_with_shared_keys": 10281287680
+    },
+    {
+      "slots": 1024,
+      "rotation_keys": 27,
+      "context_bytes": 5248122880,
+      "combined_bytes_with_separate_keys": 13251903488,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 20,
+      "combined_bytes_with_shared_keys": 9073328128
+    },
+    {
+      "slots": 256,
+      "rotation_keys": 28,
+      "context_bytes": 5109710848,
+      "combined_bytes_with_separate_keys": 13113491456,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 22,
+      "combined_bytes_with_shared_keys": 8985247744
+    },
+    {
+      "slots": 64,
+      "rotation_keys": 25,
+      "context_bytes": 4618977280,
+      "combined_bytes_with_separate_keys": 12622757888,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 20,
+      "combined_bytes_with_shared_keys": 8897167360
+    },
+    {
+      "slots": 32,
+      "rotation_keys": 20,
+      "context_bytes": 4065329152,
+      "combined_bytes_with_separate_keys": 12069109760,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 18,
+      "combined_bytes_with_shared_keys": 8293187584
+    },
+    {
+      "slots": 16,
+      "rotation_keys": 20,
+      "context_bytes": 4065329152,
+      "combined_bytes_with_separate_keys": 12069109760,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 18,
+      "combined_bytes_with_shared_keys": 8293187584
+    },
+    {
+      "slots": 8,
+      "rotation_keys": 19,
+      "context_bytes": 3864002560,
+      "combined_bytes_with_separate_keys": 11867783168,
+      "same_bootstrap_moduli": true,
+      "overlapping_rotation_keys": 18,
+      "combined_bytes_with_shared_keys": 8205107200
+    }
+  ]
+}

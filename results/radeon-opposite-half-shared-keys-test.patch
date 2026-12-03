@@ -1,0 +1,109 @@
+diff --git a/ckks/selector_halve_test.go b/ckks/selector_halve_test.go
+--- a/ckks/selector_halve_test.go
++++ b/ckks/selector_halve_test.go
+@@ -1,11 +1,14 @@
+ package main
+ 
+ import (
++	"fmt"
+ 	"math"
+ 	"math/big"
+ 	"os"
++	"slices"
+ 	"testing"
+ 
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/ring"
+@@ -38,18 +41,20 @@
+ 	}
+ 	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(kgen.GenRelinearizationKeyNew(secret),
+ 		kgen.GenGaloisKeysNew(elements, secret)...))
+-	boot, wideKeyBytes, err := newBootstrapper(params, logSlots, secret)
++	const sparseLogSlots = 5
++	var boot, sparseBoot *bootstrapping.Evaluator
++	var wideKeyBytes, sparseKeyBytes, sharedKeyBytes int
++	refreshMode := os.Getenv("RADEON_OPPOSITE_HALF_SPARSE")
++	if refreshMode == "shared" {
++		boot, sparseBoot, wideKeyBytes, sharedKeyBytes, err = sharedTournamentRefreshContexts(params, secret, logSlots, sparseLogSlots)
++	} else {
++		boot, wideKeyBytes, err = newBootstrapper(params, logSlots, secret)
++		if err == nil && refreshMode == "1" {
++			sparseBoot, sparseKeyBytes, err = newBootstrapper(params, sparseLogSlots, secret)
++		}
++	}
+ 	if err != nil {
+ 		t.Fatal(err)
+-	}
+-	const sparseLogSlots = 5
+-	sparseKeyBytes := 0
+-	sparseBoot := boot
+-	if os.Getenv("RADEON_OPPOSITE_HALF_SPARSE") == "1" {
+-		sparseBoot, sparseKeyBytes, err = newBootstrapper(params, sparseLogSlots, secret)
+-		if err != nil {
+-			t.Fatal(err)
+-		}
+ 	}
+ 	encoder := ckks.NewEncoder(params)
+ 	client := rlwe.NewEncryptor(params, secret)
+@@ -105,7 +110,7 @@
+ 	refreshContexts := map[int]int{}
+ 	refresh := func(ct *rlwe.Ciphertext) *rlwe.Ciphertext {
+ 		context, contextLogSlots := boot, logSlots
+-		if sparseKeyBytes != 0 && ct.LogDimensions.Cols <= sparseLogSlots {
++		if sparseBoot != nil && ct.LogDimensions.Cols <= sparseLogSlots {
+ 			context, contextLogSlots = sparseBoot, sparseLogSlots
+ 		}
+ 		periodic := ct.CopyNew()
+@@ -246,7 +251,7 @@
+ 			"mask_level": outputLevel, "forward_refreshes": foldRefreshes,
+ 			"mask_refreshes": refreshes - foldRefreshes, "refresh_input_widths": refreshWidths,
+ 			"refreshes_by_context_slots": refreshContexts, "full_context_key_bytes": wideKeyBytes,
+-			"sparse_context_key_bytes": sparseKeyBytes, "passed": passed,
++			"sparse_context_key_bytes": sparseKeyBytes, "shared_context_key_bytes": sharedKeyBytes, "passed": passed,
+ 		}); err != nil {
+ 			t.Fatal(err)
+ 		}
+@@ -257,3 +262,41 @@
+ 		t.Fatal("the opposite-half tournament missed the packed precision gate")
+ 	}
+ }
++
++func sharedTournamentRefreshContexts(params ckks.Parameters, secret *rlwe.SecretKey, wideSlots, sparseSlots int) (
++	wide, sparse *bootstrapping.Evaluator, wideBytes, sharedBytes int, err error,
++) {
++	full, err := bootstrapParameters(params, wideSlots)
++	if err != nil {
++		return nil, nil, 0, 0, err
++	}
++	small, err := bootstrapParameters(params, sparseSlots)
++	if err != nil {
++		return nil, nil, 0, 0, err
++	}
++	fullParams, smallParams := full.BootstrappingParameters, small.BootstrappingParameters
++	if fullParams.N() != smallParams.N() || !slices.Equal(fullParams.Q(), smallParams.Q()) ||
++		!slices.Equal(fullParams.P(), smallParams.P()) || full.EphemeralSecretWeight != small.EphemeralSecretWeight {
++		return nil, nil, 0, 0, fmt.Errorf("bootstrap contexts need the same rings and encapsulation settings to share keys")
++	}
++	keys, expanded, err := full.GenEvaluationKeys(secret)
++	if err != nil {
++		return nil, nil, 0, 0, err
++	}
++	wideBytes = keys.BinarySize()
++	keygen := rlwe.NewKeyGenerator(fullParams)
++	for _, rotation := range small.GaloisElements(smallParams) {
++		if keys.GaloisKeys[rotation] == nil {
++			keys.GaloisKeys[rotation] = keygen.GenGaloisKeyNew(rotation, expanded)
++		}
++	}
++	wide, err = bootstrapping.NewEvaluator(full, keys)
++	if err != nil {
++		return nil, nil, 0, 0, err
++	}
++	sparse, err = bootstrapping.NewEvaluator(small, keys)
++	if err != nil {
++		return nil, nil, 0, 0, err
++	}
++	return wide, sparse, wideBytes, keys.BinarySize(), nil
++}

@@ -1,0 +1,108 @@
+diff --git a/ckks/selector_sparse_plan_test.go b/ckks/selector_sparse_plan_test.go
+new file mode 100644
+index 0000000..9fc8ceb
+--- /dev/null
++++ b/ckks/selector_sparse_plan_test.go
+@@ -0,0 +1,102 @@
++package main
++
++import (
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func mappedRefreshPlanBytes(params ckks.Parameters, plan seededKeyPlan) int64 {
++	keyBytes := func(level int) int64 {
++		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
++		return int64(digits) * int64(level+1+params.PCount()) * int64(params.N()) * 16
++	}
++	total := keyBytes(plan.relinearization)
++	for _, level := range plan.rotations {
++		total += keyBytes(level)
++	}
++	return total
++}
++
++func TestSparseRefreshPlanStorage(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	full, err := bootstrapParameters(params, 15)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fullPlan := bootstrapSeededKeyPlan(full, true)
++	fullBytes := mappedRefreshPlanBytes(full.BootstrappingParameters, fullPlan)
++	const denseMappingBytes = 8003780608
++	if fullBytes != denseMappingBytes {
++		t.Fatalf("full plan has %d bytes, device experiment mapped %d", fullBytes, denseMappingBytes)
++	}
++	type row struct {
++		Slots              int   `json:"slots"`
++		RotationKeys       int   `json:"rotation_keys"`
++		ContextBytes       int64 `json:"context_bytes"`
++		SeparateBytes      int64 `json:"combined_bytes_with_separate_keys"`
++		ModuliCompatible   bool  `json:"same_bootstrap_moduli"`
++		SharedRotationKeys int   `json:"overlapping_rotation_keys"`
++		UnionBytes         int64 `json:"combined_bytes_with_shared_keys,omitempty"`
++	}
++	var rows []row
++	for _, logSlots := range []int{14, 12, 10, 8, 6, 5, 4, 3} {
++		sparse, err := bootstrapParameters(params, logSlots)
++		if err != nil {
++			t.Fatal(err)
++		}
++		sparsePlan := bootstrapSeededKeyPlan(sparse, true)
++		contextBytes := mappedRefreshPlanBytes(sparse.BootstrappingParameters, sparsePlan)
++		report := row{
++			Slots: 1 << logSlots, RotationKeys: len(sparsePlan.rotations), ContextBytes: contextBytes,
++			SeparateBytes: fullBytes + contextBytes, ModuliCompatible: sameBootstrapModuli(full, sparse),
++		}
++		if report.ModuliCompatible {
++			union := seededKeyPlan{
++				relinearization: max(fullPlan.relinearization, sparsePlan.relinearization),
++				rotations:       make(map[uint64]int, len(fullPlan.rotations)+len(sparsePlan.rotations)),
++			}
++			for key, level := range fullPlan.rotations {
++				union.rotations[key] = level
++			}
++			for key, level := range sparsePlan.rotations {
++				if existing, ok := union.rotations[key]; ok {
++					level = max(level, existing)
++					report.SharedRotationKeys++
++				}
++				union.rotations[key] = level
++			}
++			report.UnionBytes = mappedRefreshPlanBytes(full.BootstrappingParameters, union)
++		}
++		rows = append(rows, report)
++		t.Logf("%d slots, %d rotations, context %d bytes, separate total %d, union %d",
++			report.Slots, report.RotationKeys, report.ContextBytes, report.SeparateBytes, report.UnionBytes)
++	}
++	unsupported := make(map[int]string)
++	for _, logSlots := range []int{2, 1} {
++		if _, err := bootstrapParameters(params, logSlots); err != nil {
++			unsupported[1<<logSlots] = err.Error()
++		}
++	}
++	if path := os.Getenv("RADEON_SPARSE_REFRESH_PLAN_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":       "Coefficient mapping size calculated from initialized refresh key plans. The union assumes both contexts share the same secret and reuse generated keys.",
++			"ring_degree": params.N(), "full_slots": 32768, "full_context_bytes": fullBytes,
++			"full_rotation_keys": len(fullPlan.rotations), "sparse_contexts": rows, "rejected_contexts": unsupported,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
++
++func sameBootstrapModuli(left, right bootstrapping.Parameters) bool {
++	a, b := left.BootstrappingParameters, right.BootstrappingParameters
++	return a.N() == b.N() && slices.Equal(a.Q(), b.Q()) && slices.Equal(a.P(), b.P())
++}

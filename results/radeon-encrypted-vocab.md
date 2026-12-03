@@ -158,6 +158,14 @@ The mixed-context run used a 32-slot refresh context for the last ten refreshes.
 
 Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [opposite-half test patch](radeon-opposite-half-test.patch). Set `RADEON_OPPOSITE_HALF_REPORT` and run `TestOppositeHalfEncryptedTournament`. Set `RADEON_OPPOSITE_HALF_SPARSE=1` to exercise the mixed contexts.
 
+#### Share evaluation keys across refresh contexts
+
+The CPU tournament used a single set of evaluation keys for the 512-slot and 32-slot refresh contexts. The two contexts had identical bootstrap moduli and used the same secret. Setup generated the small context's missing rotation keys before either evaluator started. The encrypted tournament still returned token 723, and the final mask L1 error was 1.79 × 10⁻⁸. The shared serialized key set occupied 73.84 MB. The two separate sets occupied 56.62 MB and 49.24 MB in the earlier mixed-context run. [Shared CPU keys](radeon-opposite-half-shared-keys.json) · [Separate CPU keys](radeon-opposite-half.json)
+
+The factored degree-65,536 planner reproduced the measured 8.00 GB full-width coefficient mapping. The 1,024-slot context used the same bootstrap moduli and shared 20 rotation keys with the full-width plan. Its estimated combined mapping is 9.07 GB with reuse and 13.25 GB with separate keys. These are coefficient mapping sizes. Full-degree shared key expansion, evaluator memory, and refresh timing remain open. [Full-degree key plans](radeon-sparse-refresh-plan.json)
+
+Apply the [shared keys test patch](radeon-opposite-half-shared-keys-test.patch) after the opposite-half patch and set `RADEON_OPPOSITE_HALF_SPARSE=shared` for the CPU check. To calculate the full-degree plan, use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys) and the [key plan test patch](radeon-sparse-refresh-plan-test.patch). Run `TestSparseRefreshPlanStorage` with `RADEON_SPARSE_REFRESH_PLAN_REPORT` set.
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.

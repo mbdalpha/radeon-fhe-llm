@@ -1,0 +1,44 @@
+{
+  "active_slots": [
+    512,
+    256,
+    128,
+    64,
+    32,
+    16,
+    8,
+    4,
+    2,
+    1
+  ],
+  "expected_token": 723,
+  "forward_refreshes": 19,
+  "found_token": 723,
+  "full_context_key_bytes": 56619269,
+  "mask_l1_error": 1.7910667214177645e-8,
+  "mask_level": 1,
+  "mask_refreshes": 0,
+  "max_group_score_error": 2.9664965640451707e-7,
+  "nearest_score_gap": 0.000023,
+  "passed": true,
+  "refresh_input_widths": {
+    "128": 2,
+    "16": 2,
+    "2": 2,
+    "256": 2,
+    "32": 2,
+    "4": 2,
+    "512": 3,
+    "64": 2,
+    "8": 2
+  },
+  "refreshes_by_context_slots": {
+    "32": 10,
+    "512": 9
+  },
+  "ring_degree": 1024,
+  "scope": "A CPU CKKS tournament with opposite-half groups, synthetic scores, and fixed full-width and optional sparse refresh contexts.",
+  "shared_context_key_bytes": 73841229,
+  "sparse_context_key_bytes": 0,
+  "valid_tokens": 786
+}
