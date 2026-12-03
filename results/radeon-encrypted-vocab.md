@@ -88,6 +88,10 @@ Use the same combined setup and score fixture. Apply the [league test patch](rad
 
 The [rounded plaintext screen](radeon-lane-gain-screen.json) compared the 17,509 valid pairs and passed the remaining 15,259 left-lane scores through. With comparison gain 128 and two amplification stages, the winner stayed the same in all four cases. The stress cases placed the runner-up in the opposite lane of the winning column and applied opposing perturbations of up to 4.80 × 10⁻⁶ to the top two scores. The largest gained comparison input stayed in the polynomial's domain. Run `python3 results/screen-radeon-lane-gain.py --fixture "$scores"` with the exported score fixture and NumPy installed.
 
+The gained Radeon circuit bypassed the unpaired slots, amplified the pairwise differences by 128, and used the medium polynomial composition. On the same trained score fixture it identified token 247 and passed the precision gate. The maximum absolute output error was 4.66 × 10⁻⁶ over valid pairs and 4.51 × 10⁻⁶ over unpaired slots. The remaining margin was 2.51 × 10⁻⁵. This run took 82.46 seconds after setup and used the same three refreshes as the earlier circuit. Each circuit ran once. The measurement combines the changed padding, gain, and polynomial composition. [Gained lane reduction measurements](radeon-wide-lane-gained.json)
+
+Use the same combined setup, league patch, and score fixture with the [gained lane test patch](radeon-wide-lane-gained-test.patch). Set `RADEON_SELECTOR_WIDE_LANE_GAINED_REPORT` and run `TestRadeonGainedVocabularyLaneSelection`.
+
 ### Group the vocabulary scores
 
 The [grouped screen](screen-radeon-grouped-cutmax.py) used eight synthetic 50,277-score arrays, a 35-fractional-bit grid, and exact square root and division. With groups of 128, the four-round local and four-round final configuration picked 6 of 8 winners. Supplying the exact maximum from each group to the final stage picked the correct group in all eight cases. Twelve local rounds still picked 6 of 8 winners because residual weight on other tokens shifted the weighted finalist scores.
