@@ -210,6 +210,14 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-short-comparisons.py \
 	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
 ```
 
+#### Verify the shorter comparisons on the Radeon
+
+The shorter schedule selected token 247 from the same 50,277 encrypted scores as the [trained recurrent feedback control](#connect-the-encrypted-vocabulary-to-the-recurrent-block). The RX 5700 XT ran 28 selector refreshes, down from 33. Selector time fell from 770.57 to 658.29 seconds in one sequential run per schedule. Both timers include mask construction and exclude key setup, vocabulary projection, and feedback. The timing difference describes this pair of runs. [Control measurements](radeon-projected-recurrent-feedback.json) · [Shorter schedule measurements](radeon-short-comparisons-device.json)
+
+The worst absolute score error was 1.19 × 10⁻⁵. The final mask L1 error was 1.26 × 10⁻⁶. The compact reply and encrypted embedding passed their checks. The first recurrent block matched all 20,480 checked values within their tolerances, and its final output retained one level for the next vocabulary projection.
+
+Prepare the trained recurrent feedback control and apply the [shorter comparison patch](radeon-short-comparisons-device-test.patch). Keep the same fixtures, patched Lattigo module, and OpenCL settings. Run `TestRadeonProjectedShortComparisons`.
+
 #### Compare four candidates in one packed wave
 
 Each group of four splits into two pairs. The circuit evaluates all six comparisons together. It weights each candidate by its probability of winning its pair and its weighted probability of beating either candidate from the other pair. The four weights sum to one. Four equal scores receive weights of one quarter each. Multiplying the three comparison weights for each candidate gives a total group weight of one half in the same tie control.

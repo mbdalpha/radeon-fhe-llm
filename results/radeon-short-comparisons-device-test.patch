@@ -1,0 +1,95 @@
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+index 6516b32..7fffff4 100644
+--- a/ckks/selector_wide_refresh_test.go
++++ b/ckks/selector_wide_refresh_test.go
+@@ -22,14 +22,18 @@ import (
+ )
+ 
+ func TestRadeonMixedContextFullVocabulary(t *testing.T) {
+-	runRadeonVocabularyTournament(t, false)
++	runRadeonVocabularyTournament(t, false, false)
+ }
+ 
+ func TestRadeonProjectedFullVocabulary(t *testing.T) {
+-	runRadeonVocabularyTournament(t, true)
++	runRadeonVocabularyTournament(t, true, false)
+ }
+ 
+-func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
++func TestRadeonProjectedShortComparisons(t *testing.T) {
++	runRadeonVocabularyTournament(t, true, true)
++}
++
++func runRadeonVocabularyTournament(t *testing.T, projectHidden, shortComparisons bool) {
+ 	t.Helper()
+ 	report := os.Getenv("RADEON_SELECTOR_WIDE_MIXED_REPORT")
+ 	if report == "" {
+@@ -277,15 +281,23 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 	}
+ 	// The right lane is absent in the final columns. Zero their comparison
+ 	// inputs and give those columns a fixed left weight after the polynomial.
+-	const comparisonGain = 128
++	var gains, boosts [16]int
++	for stage := range gains {
++		gains[stage], boosts[stage] = 128, 2
++	}
++	if shortComparisons {
++		// Use the schedule checked across six public trained score rows.
++		gains = [16]int{128, 128, 128, 128, 128, 128, 128, 128, 256, 256, 256, 256, 512, 512, 512, 128}
++		boosts = [16]int{1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2}
++	}
+ 	validPairs := headVocabulary - len(lanes)
+ 	comparisonWeights := make([]float64, len(lanes))
+ 	for i := 0; i < validPairs; i++ {
+ 		score := lanes[i]
+-		if math.Abs(real(score)-imag(score))*comparisonGain > 1 {
++		if math.Abs(real(score)-imag(score))*float64(gains[0]) > 1 {
+ 			t.Fatal("paired score difference lies outside the gained comparison interval")
+ 		}
+-		comparisonWeights[i] = comparisonGain
++		comparisonWeights[i] = float64(gains[0])
+ 	}
+ 	project := func(ct *rlwe.Ciphertext, weights []float64) *rlwe.Ciphertext {
+ 		pt := ckks.NewPlaintext(params, ct.Level())
+@@ -313,10 +325,11 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 	composition[len(composition)-1] = last
+ 	poly := polynomial.NewEvaluator(params, eval)
+ 	target := params.DefaultScale().Div(rlwe.NewScale(2))
+-	compare := func(input *rlwe.Ciphertext, reserve int) *rlwe.Ciphertext {
+-		for i, polynomial := range composition {
++	compare := func(input *rlwe.Ciphertext, reserve, stage int) *rlwe.Ciphertext {
++		polynomials := composition[2-boosts[stage]:]
++		for i, polynomial := range polynomials {
+ 			needed := polynomial.Depth()
+-			if i == len(composition)-1 {
++			if i == len(polynomials)-1 {
+ 				needed += reserve
+ 			}
+ 			if input.Level() < needed {
+@@ -328,7 +341,7 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 		}
+ 		return input
+ 	}
+-	stepInput = compare(stepInput, 6)
++	stepInput = compare(stepInput, 6, 0)
+ 	validMask, paddingMask := make([]float64, len(lanes)), make([]float64, len(lanes))
+ 	for i := range validMask {
+ 		if i < validPairs {
+@@ -355,7 +368,8 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 		half := value.Slots() / 2
+ 		peer := must(eval.RotateNew(value, half))
+ 		difference := must(eval.SubNew(value, peer))
+-		weight := compare(must(eval.MulNew(difference, comparisonGain)), 5)
++		stage := len(local) + 1
++		weight := compare(must(eval.MulNew(difference, gains[stage])), 5, stage)
+ 		local = append(local, weight)
+ 		mixed := must(eval.AddNew(peer, must(multiplyRescale(eval, weight, difference))))
+ 		mirror := must(eval.RotateNew(mixed, half))
+@@ -615,6 +629,7 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 		"scope":          "Full-width GPU-assisted CKKS tournament through all groups of one trained public score vector. One shared key mapping serves full-width and sparse refresh contexts.",
+ 		"fixture_sha256": fixtureDigest, "input_kind": inputKind,
+ 		"projection_seconds": projectionSeconds, "projection_gpu_groups": projectionGroups,
++		"comparison_gains_by_stage": gains, "comparison_boosts_by_stage": boosts,
+ 		"expected_token": winner, "selected_token": found, "nearest_score_gap": margin,
+ 		"ring_degree": params.N(), "active_slots": shapes, "valid_tokens": headVocabulary,
+ 		"max_score_error": worstScoreError, "score_errors_by_stage": scoreErrors,
