@@ -166,9 +166,22 @@ Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-compon
 
 The CPU tournament used a single set of evaluation keys for the 512-slot and 32-slot refresh contexts. The two contexts had identical bootstrap moduli and used the same secret. Setup generated the small context's missing rotation keys before either evaluator started. The encrypted tournament still returned token 723, and the final mask L1 error was 1.79 × 10⁻⁸. The shared serialized key set occupied 73.84 MB. The two separate sets occupied 56.62 MB and 49.24 MB in the earlier mixed-context run. [Shared CPU keys](radeon-opposite-half-shared-keys.json) · [Separate CPU keys](radeon-opposite-half.json)
 
-The factored degree-65,536 planner reproduced the measured 8.00 GB full-width coefficient mapping. The 1,024-slot context used the same bootstrap moduli and shared 20 rotation keys with the full-width plan. Its estimated combined mapping is 9.07 GB with reuse and 13.25 GB with separate keys. These are coefficient mapping sizes. Full-degree shared key expansion, evaluator memory, and refresh timing remain open. [Full-degree key plans](radeon-sparse-refresh-plan.json)
+The factored degree-65,536 planner reproduced the measured 8.00 GB full-width coefficient mapping. The 1,024-slot context used the same bootstrap moduli and shared 20 rotation keys with the full-width plan. Its calculated combined mapping is 9.07 GB with reuse and 13.25 GB with separate keys. The following test verifies the combined mapping. [Full-degree key plans](radeon-sparse-refresh-plan.json)
 
 Apply the [shared keys test patch](radeon-opposite-half-shared-keys-test.patch) after the opposite-half patch and set `RADEON_OPPOSITE_HALF_SPARSE=shared` for the CPU check. To calculate the full-degree plan, use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys) and the [key plan test patch](radeon-sparse-refresh-plan-test.patch). Run `TestSparseRefreshPlanStorage` with `RADEON_SPARSE_REFRESH_PLAN_REPORT` set.
+
+#### Time the sparse refresh on the Radeon
+
+The two degree-65,536 evaluators shared one 9.07 GB coefficient mapping and refreshed the same encrypted periodic vector of 1,024 trained group scores. The test excluded the first warm-up pair and alternated which context ran first. The timer covered gain, refresh, and restoration of the input scale. Key setup and client checks ran outside it. [Matched Radeon measurements](radeon-shared-sparse-refresh.json)
+
+| Refresh context | Median of five timed samples | Range | GPU key switches | GPU modulus-down conversions |
+|---|---:|---:|---:|---:|
+| 32,768 slots | 24.43 s | 23.88–25.85 s | 42 | 54 |
+| 1,024 slots | 15.52 s | 15.38–16.19 s | 22 | 34 |
+
+The sparse context finished sooner in all five timed pairs. The median paired reduction was 36.6%. The maximum absolute score error was 1.68 × 10⁻⁷ in the full-width context and 3.16 × 10⁻⁸ in the sparse context. The timing covers one refresh of folded scores. Speed and precision inside the full tournament remain to be measured with the sparse context.
+
+Use the combined refresh and key mapping setup and apply the [Radeon sparse refresh test patch](radeon-shared-sparse-refresh-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_MATCHED_SPARSE_GPU_REPORT` to a report path. Run `TestRadeonSharedSparseRefresh`.
 
 ## Pack the embedding feedback
 

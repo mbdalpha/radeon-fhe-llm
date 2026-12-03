@@ -1,0 +1,212 @@
+diff --git a/ckks/selector_sparse_gpu_test.go b/ckks/selector_sparse_gpu_test.go
+new file mode 100644
+index 0000000..3fe1151
+--- /dev/null
++++ b/ckks/selector_sparse_gpu_test.go
+@@ -0,0 +1,206 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"math"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonSharedSparseRefresh(t *testing.T) {
++	report := os.Getenv("RADEON_MATCHED_SPARSE_GPU_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_MATCHED_SPARSE_GPU_REPORT for the matched refresh test")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	const sparseLogSlots = 10
++	const device = "RX 5700 XT"
++	const gain = 128
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fullLogSlots := params.LogN() - 1
++	full, err := bootstrapParameters(params, fullLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	sparse, err := bootstrapParameters(params, sparseLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	fp, sp := full.BootstrappingParameters, sparse.BootstrappingParameters
++	if fp.N() != sp.N() || !slices.Equal(fp.Q(), sp.Q()) || !slices.Equal(fp.P(), sp.P()) ||
++		full.EphemeralSecretWeight != sparse.EphemeralSecretWeight {
++		t.Fatal("the matched contexts have incompatible evaluation key shapes")
++	}
++	plan, sparsePlan := bootstrapSeededKeyPlan(full, true), bootstrapSeededKeyPlan(sparse, true)
++	plan.relinearization = max(plan.relinearization, sparsePlan.relinearization)
++	for rotation, level := range sparsePlan.rotations {
++		if existing, exists := plan.rotations[rotation]; exists {
++			level = max(level, existing)
++		}
++		plan.rotations[rotation] = level
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keys, err := seededBootstrapKeys(full, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, fp, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	})
++	debug.FreeOSMemory()
++	t.Logf("shared evaluator key mapping ready, %d bytes", len(mapping))
++
++	type refreshArm struct {
++		logSlots int
++		boot     *bootstrapping.Evaluator
++		gadget   *gadgetGPUEvaluator
++		moddown  *gpuModDown
++	}
++	makeArm := func(settings bootstrapping.Parameters, logSlots int) refreshArm {
++		t.Helper()
++		boot, err := bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++		t.Cleanup(gadget.close)
++		resident, err := openModDown(device, settings.BootstrappingParameters, false)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(resident.close)
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
++			gadgetGPUEvaluator: gadget, moddown: resident,
++		})
++		boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++		if err := boot.CombineSparseSwitchKey(); err != nil {
++			t.Fatal(err)
++		}
++		return refreshArm{logSlots, boot, gadget, resident}
++	}
++	arms := [2]refreshArm{makeArm(full, fullLogSlots), makeArm(sparse, sparseLogSlots)}
++	t.Log("both GPU refresh contexts ready")
++
++	raw, err := os.ReadFile(os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != 8+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:8]) != headVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	scores := make([]float64, headVocabulary)
++	for i := range scores {
++		scores[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[8+8*i:]))
++	}
++	reference := append([]float64(nil), scores[:params.MaxSlots()]...)
++	for i, score := range scores[params.MaxSlots():] {
++		reference[i] = math.Max(reference[i], score)
++	}
++	for len(reference) > 1<<sparseLogSlots {
++		half := len(reference) / 2
++		for i := range half {
++			reference[i] = math.Max(reference[i], reference[i+half])
++		}
++		reference = reference[:half]
++	}
++	encoder := ckks.NewEncoder(params)
++	pt := ckks.NewPlaintext(params, 0)
++	pt.LogDimensions.Cols = sparseLogSlots
++	if err := encoder.Encode(reference, pt); err != nil {
++		t.Fatal(err)
++	}
++	input, err := rlwe.NewEncryptor(params, secret).EncryptNew(pt)
++	if err != nil {
++		t.Fatal(err)
++	}
++	eval := ckks.NewEvaluator(params, nil)
++	verifier := rlwe.NewDecryptor(params, secret)
++	type sample struct {
++		Seconds        float64 `json:"seconds"`
++		MaxError       float64 `json:"max_score_error"`
++		GPUKeySwitches int     `json:"gpu_key_switches"`
++		GPUModDowns    int     `json:"gpu_mod_downs"`
++	}
++	type measuredPair struct {
++		Full   sample `json:"full_width"`
++		Sparse sample `json:"sparse"`
++	}
++	var pairs []measuredPair
++	passed := true
++	for round := 0; round < 6; round++ {
++		var results [2]sample
++		for step := 0; step < len(arms); step++ {
++			armIndex := (round + step) % len(arms)
++			arm := &arms[armIndex]
++			switches, downs, ups := arm.gadget.calls, arm.moddown.calls, arm.boot.ModUpMeasurement.Calls
++			start := time.Now()
++			amplified, err := eval.MulNew(input, gain)
++			if err != nil {
++				t.Fatal(err)
++			}
++			amplified.LogDimensions.Cols = arm.logSlots
++			output, err := refreshCiphertext(eval, arm.boot, amplified)
++			if err != nil {
++				t.Fatal(err)
++			}
++			output.LogDimensions.Cols = sparseLogSlots
++			output.Scale = output.Scale.Mul(rlwe.NewScale(gain))
++			if err := eval.SetScale(output, params.DefaultScale()); err != nil {
++				t.Fatal(err)
++			}
++			elapsed := time.Since(start)
++			if arm.moddown.failure != nil || arm.moddown.fallbacks != 0 ||
++				arm.moddown.calls == downs || arm.gadget.calls == switches ||
++				arm.boot.ModUpMeasurement.Calls != ups+1 {
++				t.Fatal("refresh did not complete its expected GPU steps")
++			}
++			decoded := make([]float64, len(reference))
++			if err := encoder.Decode(verifier.DecryptNew(output), decoded); err != nil {
++				t.Fatal(err)
++			}
++			maxError := 0.0
++			for i, score := range decoded {
++				maxError = math.Max(maxError, math.Abs(score-reference[i]))
++			}
++			passed = passed && maxError < 2e-5
++			results[armIndex] = sample{elapsed.Seconds(), maxError,
++				int(arm.gadget.calls - switches), int(arm.moddown.calls - downs)}
++			t.Logf("round %d with %d context slots: %.2f s, max error %.9g",
++				round, 1<<arm.logSlots, elapsed.Seconds(), maxError)
++		}
++		pairs = append(pairs, measuredPair{results[0], results[1]})
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"scope":          "Matched GPU refresh of a periodic trained-score group vector with shared keys.",
++		"fixture_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)),
++		"ring_degree":    params.N(), "context_slots": []int{1 << fullLogSlots, 1 << sparseLogSlots},
++		"shared_key_mapping_bytes": len(mapping), "pairs_warmup_first": pairs, "passed": passed,
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if !passed {
++		t.Fatal("a refresh exceeded the score error gate")
++	}
++}
