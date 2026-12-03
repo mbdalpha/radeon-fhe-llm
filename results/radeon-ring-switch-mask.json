@@ -1,0 +1,214 @@
+{
+  "down_key_bytes": 25166368,
+  "expected_token": 247,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "input_ring_degree": 65536,
+  "passed": true,
+  "profiles": [
+    {
+      "mask_l1_error": 0.00011378913691956647,
+      "mask_level": 1,
+      "max_subtree_error": 5.606402009306066e-9,
+      "profile": "original_ring",
+      "winner": 247
+    },
+    {
+      "mask_l1_error": 0.00011375811281067738,
+      "mask_level": 1,
+      "max_subtree_error": 5.6921211077920475e-9,
+      "profile": "four_down_switches",
+      "winner": 247
+    },
+    {
+      "mask_l1_error": 0.00011361073849170902,
+      "mask_level": 1,
+      "max_subtree_error": 6.8765113603319605e-9,
+      "profile": "two_packed_down_switches",
+      "winner": 247
+    }
+  ],
+  "result_ring_degree": 65536,
+  "rounds_warmup_first": [
+    {
+      "four_down_switches": {
+        "phases": {
+          "down_seconds": 0.251313642,
+          "prepare_seconds": 0.016946517,
+          "small_product_seconds": 0.044926678,
+          "unpack_seconds": 1.3e-7,
+          "up_seconds": 0.029951365
+        },
+        "seconds": 0.343142532
+      },
+      "original_ring": {
+        "phases": null,
+        "seconds": 0.223470559
+      },
+      "two_packed_down_switches": {
+        "phases": {
+          "down_seconds": 0.119539434,
+          "prepare_seconds": 0.013888551,
+          "small_product_seconds": 0.040667161,
+          "unpack_seconds": 0.02812229,
+          "up_seconds": 0.030041645
+        },
+        "seconds": 0.232266531
+      }
+    },
+    {
+      "four_down_switches": {
+        "phases": {
+          "down_seconds": 0.263813833,
+          "prepare_seconds": 0.013672053,
+          "small_product_seconds": 0.046786843,
+          "unpack_seconds": 1.4e-7,
+          "up_seconds": 0.035066756
+        },
+        "seconds": 0.359345705
+      },
+      "original_ring": {
+        "phases": null,
+        "seconds": 0.238528903
+      },
+      "two_packed_down_switches": {
+        "phases": {
+          "down_seconds": 0.13412662,
+          "prepare_seconds": 0.00887277,
+          "small_product_seconds": 0.037401337,
+          "unpack_seconds": 0.021889269,
+          "up_seconds": 0.026751881
+        },
+        "seconds": 0.229047407
+      }
+    },
+    {
+      "four_down_switches": {
+        "phases": {
+          "down_seconds": 0.249855826,
+          "prepare_seconds": 0.014350578,
+          "small_product_seconds": 0.040559372,
+          "unpack_seconds": 1.3e-7,
+          "up_seconds": 0.028876064
+        },
+        "seconds": 0.3336464
+      },
+      "original_ring": {
+        "phases": null,
+        "seconds": 0.193177608
+      },
+      "two_packed_down_switches": {
+        "phases": {
+          "down_seconds": 0.158665678,
+          "prepare_seconds": 0.005417427,
+          "small_product_seconds": 0.041599814,
+          "unpack_seconds": 0.021536182,
+          "up_seconds": 0.026753861
+        },
+        "seconds": 0.253977381
+      }
+    },
+    {
+      "four_down_switches": {
+        "phases": {
+          "down_seconds": 0.239235399,
+          "prepare_seconds": 0.005670496,
+          "small_product_seconds": 0.039232963,
+          "unpack_seconds": 2.6e-7,
+          "up_seconds": 0.028561606
+        },
+        "seconds": 0.312704064
+      },
+      "original_ring": {
+        "phases": null,
+        "seconds": 0.182713891
+      },
+      "two_packed_down_switches": {
+        "phases": {
+          "down_seconds": 0.11885016,
+          "prepare_seconds": 0.005511707,
+          "small_product_seconds": 0.039374692,
+          "unpack_seconds": 0.02309971,
+          "up_seconds": 0.028357428
+        },
+        "seconds": 0.215199947
+      }
+    },
+    {
+      "four_down_switches": {
+        "phases": {
+          "down_seconds": 0.240989516,
+          "prepare_seconds": 0.005730556,
+          "small_product_seconds": 0.039201004,
+          "unpack_seconds": 1.3e-7,
+          "up_seconds": 0.029772577
+        },
+        "seconds": 0.315699443
+      },
+      "original_ring": {
+        "phases": null,
+        "seconds": 0.179889224
+      },
+      "two_packed_down_switches": {
+        "phases": {
+          "down_seconds": 0.121176543,
+          "prepare_seconds": 0.006971835,
+          "small_product_seconds": 0.041070329,
+          "unpack_seconds": 0.029187332,
+          "up_seconds": 0.028540997
+        },
+        "seconds": 0.226953026
+      }
+    },
+    {
+      "four_down_switches": {
+        "phases": {
+          "down_seconds": 0.282785101,
+          "prepare_seconds": 0.006084342,
+          "small_product_seconds": 0.051019232,
+          "unpack_seconds": 5e-8,
+          "up_seconds": 0.037936384
+        },
+        "seconds": 0.377829609
+      },
+      "original_ring": {
+        "phases": null,
+        "seconds": 0.242989821
+      },
+      "two_packed_down_switches": {
+        "phases": {
+          "down_seconds": 0.118853811,
+          "prepare_seconds": 0.005759335,
+          "small_product_seconds": 0.051185129,
+          "unpack_seconds": 0.02308631,
+          "up_seconds": 0.031427725
+        },
+        "seconds": 0.23031697
+      }
+    }
+  ],
+  "scope": "A CPU correctness check of four periodic encrypted Boolean gates built from the trained score fixture. The remaining selection weights stay in the original ring.",
+  "small_conjugation_key_bytes": 6292016,
+  "small_ring_exposure": {
+    "log_n": 14,
+    "secret_hamming_weight": 192,
+    "error_sigma": 3.2,
+    "q": [
+      "8796090007553",
+      "1125899908022273",
+      "34359214081",
+      "34362228737",
+      "34362359809",
+      "34357116929"
+    ],
+    "p": [
+      "2251799813554177",
+      "2251799815520257"
+    ],
+    "log_qp": 335.0000820476388
+  },
+  "subtree_factors": 4,
+  "subtree_output_level": 3,
+  "subtree_ring_degree": 16384,
+  "subtree_slots": 128,
+  "up_key_bytes": 12583216
+}

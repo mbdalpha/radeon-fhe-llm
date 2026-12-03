@@ -1,0 +1,335 @@
+diff --git a/ckks/selector_mask_ring_switch_test.go b/ckks/selector_mask_ring_switch_test.go
+new file mode 100644
+index 0000000..8515392
+--- /dev/null
++++ b/ckks/selector_mask_ring_switch_test.go
+@@ -0,0 +1,329 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"math"
++	"math/bits"
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++const maskSubtreeLogSlots = 7
++const maskSubtreeSlots = 1 << maskSubtreeLogSlots
++const maskSubtreeFactors = 4
++const maskSubtreeLevel = 5
++
++func readRingSwitchMaskFixture(t *testing.T, path string, slots int) ([][]float64, [2][]float64, int, string) {
++	t.Helper()
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != 8+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:8]) != headVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	groupBest := make([]float64, maskSubtreeSlots)
++	groupWinner := make([]int, len(groupBest))
++	for i := range groupBest {
++		groupBest[i] = math.Inf(-1)
++		groupWinner[i] = -1
++	}
++	winner, highest := -1, math.Inf(-1)
++	for token := range headVocabulary {
++		offset := 8 + 8*token
++		score := math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:]))
++		if !isFinite(score) {
++			t.Fatalf("nonfinite reference in vocabulary slot %d", token)
++		}
++		group := token % len(groupBest)
++		if score > groupBest[group] {
++			groupBest[group], groupWinner[group] = score, token
++		}
++		if score > highest {
++			winner, highest = token, score
++		}
++	}
++	factors := make([][]float64, 0, maskSubtreeFactors)
++	for range maskSubtreeFactors {
++		next := make([]float64, len(groupBest)/2)
++		gate := make([]float64, len(groupBest))
++		for i := range next {
++			peer := i + len(next)
++			if groupBest[i] >= groupBest[peer] {
++				next[i], gate[i] = groupBest[i], 1
++			} else {
++				next[i], gate[peer] = groupBest[peer], 1
++			}
++		}
++		factors = append(factors, gate)
++		groupBest = next
++	}
++	// The large-ring operand is the product of the other tournament
++	// gates. It retains one token from each remaining subtree for its class.
++	remaining := [2][]float64{make([]float64, slots), make([]float64, slots)}
++	for _, token := range groupWinner {
++		if token%len(groupBest) == winner%len(groupBest) {
++			remaining[token/slots][token%slots] = 1
++		}
++	}
++	return factors, remaining, winner, fmt.Sprintf("%x", sha256.Sum256(raw))
++}
++
++func TestRadeonMaskSubtreeRingSwitchCPU(t *testing.T) {
++	path := os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE")
++	if path == "" {
++		t.Skip("set the public trained score fixture")
++	}
++	large, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const smallLogN, switchLevelP = 14, 1
++	small, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: smallLogN, Q: large.Q()[:maskSubtreeLevel+1], P: large.P()[:switchLevelP+1],
++		LogDefaultScale: large.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	factors, rest, expected, digest := readRingSwitchMaskFixture(t, path, large.MaxSlots())
++	largeGen, smallGen := rlwe.NewKeyGenerator(large), rlwe.NewKeyGenerator(small)
++	largeSecret, smallSecret := largeGen.GenSecretKeyNew(), smallGen.GenSecretKeyNew()
++	keyShape := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(maskSubtreeLevel), LevelP: utils.Pointy(switchLevelP)}
++	down := largeGen.GenEvaluationKeyNew(largeSecret, smallSecret, keyShape)
++	upShape := keyShape
++	upShape.LevelQ = utils.Pointy(maskSubtreeLevel - 2)
++	up := largeGen.GenEvaluationKeyNew(smallSecret, largeSecret, upShape)
++	largeEval := ckks.NewEvaluator(large, rlwe.NewMemEvaluationKeySet(largeGen.GenRelinearizationKeyNew(largeSecret, keyShape)))
++	smallConjugation := smallGen.GenGaloisKeyNew(small.GaloisElementForComplexConjugation(), smallSecret, keyShape)
++	smallEval := ckks.NewEvaluator(small, rlwe.NewMemEvaluationKeySet(
++		smallGen.GenRelinearizationKeyNew(smallSecret, keyShape), smallConjugation))
++	largeEncoder := ckks.NewEncoder(large)
++	encrypt := rlwe.NewEncryptor(large, largeSecret)
++	decrypt := rlwe.NewDecryptor(large, largeSecret)
++
++	var rawLeaves [maskSubtreeFactors]*rlwe.Ciphertext
++	for i, values := range factors {
++		pt := ckks.NewPlaintext(large, maskSubtreeLevel)
++		pt.LogDimensions.Cols = bits.Len(uint(len(values))) - 1
++		if err := largeEncoder.Encode(values, pt); err != nil {
++			t.Fatal(err)
++		}
++		rawLeaves[i], err = encrypt.EncryptNew(pt)
++		if err != nil {
++			t.Fatal(err)
++		}
++		// Widen the metadata for arithmetic on the periodic leaves.
++		rawLeaves[i].LogDimensions.Cols = maskSubtreeLogSlots
++	}
++
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	lift := func() (leaves [maskSubtreeFactors]*rlwe.Ciphertext) {
++		for i, raw := range rawLeaves {
++			leaves[i] = must(largeEval.MulNew(raw, 2))
++			leaves[i].Scale = leaves[i].Scale.Mul(rlwe.NewScale(2))
++		}
++		return
++	}
++	multiply := func(eval *ckks.Evaluator, left, right *rlwe.Ciphertext) *rlwe.Ciphertext {
++		t.Helper()
++		return must(multiplyRescale(eval, left, right))
++	}
++	tree := func(eval *ckks.Evaluator, leaves [maskSubtreeFactors]*rlwe.Ciphertext) *rlwe.Ciphertext {
++		return multiply(eval, multiply(eval, leaves[0], leaves[1]), multiply(eval, leaves[2], leaves[3]))
++	}
++
++	switchTree := func(packPairs bool) (*rlwe.Ciphertext, map[string]float64) {
++		t.Helper()
++		start := time.Now()
++		var inputs []*rlwe.Ciphertext
++		if packPairs {
++			for i := 0; i < len(rawLeaves); i += 2 {
++				imaginary := must(largeEval.MulNew(rawLeaves[i+1], complex(0, 1)))
++				inputs = append(inputs, must(largeEval.AddNew(rawLeaves[i], imaginary)))
++			}
++		} else {
++			lifted := lift()
++			inputs = lifted[:]
++		}
++		prepareTime := time.Since(start)
++		start = time.Now()
++		var narrow [maskSubtreeFactors]*rlwe.Ciphertext
++		for i, input := range inputs {
++			narrow[i] = ckks.NewCiphertext(small, 1, maskSubtreeLevel)
++			if err := largeEval.ApplyEvaluationKey(input, down, narrow[i]); err != nil {
++				t.Fatal(err)
++			}
++		}
++		downTime := time.Since(start)
++		start = time.Now()
++		if packPairs {
++			var split [maskSubtreeFactors]*rlwe.Ciphertext
++			for i, packed := range narrow[:len(inputs)] {
++				conjugate := must(smallEval.ConjugateNew(packed))
++				realLane := must(smallEval.AddNew(packed, conjugate))
++				difference := must(smallEval.SubNew(packed, conjugate))
++				imaginaryLane := must(smallEval.MulNew(difference, complex(0, -1)))
++				for _, lane := range []*rlwe.Ciphertext{realLane, imaginaryLane} {
++					// Dividing the extracted lanes by two raises their
++					// scale to the same value as the lifted real leaves.
++					lane.Scale = lane.Scale.Mul(rlwe.NewScale(2))
++				}
++				split[2*i], split[2*i+1] = realLane, imaginaryLane
++			}
++			narrow = split
++		}
++		unpackTime := time.Since(start)
++		start = time.Now()
++		smaller := tree(smallEval, narrow)
++		productTime := time.Since(start)
++		start = time.Now()
++		returned := ckks.NewCiphertext(large, 1, smaller.Level())
++		if err := largeEval.ApplyEvaluationKey(smaller, up, returned); err != nil {
++			t.Fatal(err)
++		}
++		return returned, map[string]float64{
++			"prepare_seconds": prepareTime.Seconds(), "down_seconds": downTime.Seconds(),
++			"unpack_seconds": unpackTime.Seconds(), "small_product_seconds": productTime.Seconds(),
++			"up_seconds": time.Since(start).Seconds(),
++		}
++	}
++
++	type arm struct {
++		name       string
++		execute    func() (*rlwe.Ciphertext, map[string]float64)
++		mask, warm *rlwe.Ciphertext
++	}
++	arms := []arm{
++		{name: "original_ring", execute: func() (*rlwe.Ciphertext, map[string]float64) {
++			return tree(largeEval, lift()), nil
++		}},
++		{name: "four_down_switches", execute: func() (*rlwe.Ciphertext, map[string]float64) {
++			return switchTree(false)
++		}},
++		{name: "two_packed_down_switches", execute: func() (*rlwe.Ciphertext, map[string]float64) {
++			return switchTree(true)
++		}},
++	}
++	var rounds []map[string]any
++	for round := range 6 {
++		record := make(map[string]any, len(arms))
++		for step := range arms {
++			arm := &arms[(round+step)%len(arms)]
++			start := time.Now()
++			mask, phases := arm.execute()
++			elapsed := time.Since(start)
++			if round == 0 {
++				arm.warm = mask
++			} else if !arm.warm.Equal(mask) {
++				t.Fatal("a timed arm changed its ciphertext output")
++			}
++			arm.mask = mask
++			record[arm.name] = map[string]any{"seconds": elapsed.Seconds(), "phases": phases}
++		}
++		rounds = append(rounds, record)
++	}
++	baseline := arms[0].mask
++	const subtreeLevel = maskSubtreeLevel - 2
++	for _, arm := range arms {
++		if arm.mask.Level() != subtreeLevel || arm.mask.Slots() != maskSubtreeSlots ||
++			!arm.mask.Scale.Equal(baseline.Scale) {
++			t.Fatal("ring switch changed the mask subtree level, slots, or scale")
++		}
++	}
++	var complements [2]*rlwe.Ciphertext
++	for lane := range complements {
++		pt := ckks.NewPlaintext(large, 2)
++		if err := largeEncoder.Encode(rest[lane], pt); err != nil {
++			t.Fatal(err)
++		}
++		complements[lane], err = encrypt.EncryptNew(pt)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	var results []map[string]any
++	for _, arm := range arms {
++		subtree := make([]float64, maskSubtreeSlots)
++		if err := largeEncoder.Decode(decrypt.DecryptNew(arm.mask), subtree); err != nil {
++			t.Fatal(err)
++		}
++		var subtreeError float64
++		for i, value := range subtree {
++			ideal := 1.0
++			for _, factor := range factors {
++				ideal *= factor[i%len(factor)]
++			}
++			subtreeError = max(subtreeError, math.Abs(value-ideal))
++		}
++		if !(subtreeError < 2e-6) {
++			t.Fatalf("periodic subtree does not match the plaintext gates: %.9g", subtreeError)
++		}
++		arm.mask.LogDimensions.Cols = large.LogMaxSlots()
++		winner, largest, l1 := -1, math.Inf(-1), 0.0
++		for lane, other := range complements {
++			output := multiply(largeEval, arm.mask, other)
++			if output.Level() != 1 || output.Slots() != large.MaxSlots() {
++				t.Fatal("combined mask cannot enter the one-rescale feedback projection")
++			}
++			values := make([]float64, output.Slots())
++			if err := largeEncoder.Decode(decrypt.DecryptNew(output), values); err != nil {
++				t.Fatal(err)
++			}
++			for i, value := range values {
++				token := lane*len(values) + i
++				if !isFinite(value) {
++					t.Fatalf("nonfinite weight for token %d", token)
++				}
++				ideal := 0.0
++				if token == expected {
++					ideal = 1
++				}
++				l1 += math.Abs(value - ideal)
++				if value > largest {
++					winner, largest = token, value
++				}
++			}
++		}
++		t.Logf("%s: selected token %d, full mask L1 error %.9g", arm.name, winner, l1)
++		if winner != expected || l1 >= 2e-4 {
++			t.Fatal("the full mask missed its selection or precision gate")
++		}
++		results = append(results, map[string]any{
++			"profile": arm.name, "winner": winner, "mask_l1_error": l1, "mask_level": 1,
++			"max_subtree_error": subtreeError,
++		})
++	}
++	if report := os.Getenv("RADEON_SELECTOR_MASK_RING_REPORT"); report != "" {
++		exposure, err := describeExposure(small.GetRLWEParameters(), small.XsHammingWeight(), small.Q(), small.P())
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := writeJSONReport(report, map[string]any{
++			"scope":          "A CPU correctness check of four periodic encrypted Boolean gates built from the trained score fixture. The remaining selection weights stay in the original ring.",
++			"fixture_sha256": digest, "input_ring_degree": large.N(), "subtree_ring_degree": small.N(),
++			"result_ring_degree": large.N(), "subtree_factors": len(factors), "subtree_slots": maskSubtreeSlots,
++			"subtree_output_level": subtreeLevel, "expected_token": expected, "profiles": results,
++			"small_ring_exposure": exposure, "rounds_warmup_first": rounds,
++			"down_key_bytes": down.BinarySize(), "up_key_bytes": up.BinarySize(),
++			"small_conjugation_key_bytes": smallConjugation.BinarySize(), "passed": true,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

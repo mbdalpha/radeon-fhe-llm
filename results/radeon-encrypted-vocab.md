@@ -178,6 +178,22 @@ A second CPU check combined 16 exact encrypted Boolean factors using the full tw
 
 Use the combined refresh and key mapping setup. Apply the [last product test patch](radeon-mask-root-scale-test.patch) or the [matched full-mask test patch](radeon-matched-full-mask-scale-test.patch). Run `TestMaskRootScale` or `TestMatchedFullWidthMaskProduct` using the patched Lattigo module. Set `RADEON_MASK_ROOT_SCALE_REPORT` or `RADEON_MASK_PRECISION_REPORT` to save a report.
 
+#### Switch a periodic mask subtree to a smaller ring
+
+The CPU test built four exact Boolean gates from the trained score fixture. The gates repeat with at most 128 slots. It evaluated their product at degree 65,536 or switched the gates to degree 16,384, multiplied them there, and switched the product back. The packed variant put two real gates in each complex ciphertext, then recovered them with conjugation in the smaller ring. All three arms selected token 247. The final masks retained one level for the embedding projection and had L1 error below 1.14 × 10⁻⁴. [Timings and decrypted checks](radeon-ring-switch-mask.json)
+
+| CPU mask subtree | Warm median | Range across five rounds |
+|---|---:|---:|
+| Degree 65,536 throughout | 193.2 ms | 179.9–243.0 ms |
+| Four down-switches and one up-switch | 333.6 ms | 312.7–377.8 ms |
+| Two packed down-switches and one up-switch | 229.0 ms | 215.2–254.0 ms |
+
+The timer covers preparation, multiplication, and any switches. The test uses one CPU worker, rotates the arm order, and verifies identical ciphertext outputs across repeated measurements within each arm. Packing reduced the median down-switch phase from 249.9 to 121.2 ms. The packed arm finished sooner than the original ring in two of five rounds, and its median was 35.9 ms higher. [Raw timing records](radeon-ring-switch-mask.json)
+
+The smaller ring uses an independent weight-192 secret and a QP modulus of about 335 bits. The pinned ordinary-RLWE table lists a 353-bit bound at that degree and secret weight. The joint security of the bidirectional switching keys needs separate analysis. [Pinned parameter table](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md)
+
+Apply the [mask subtree test patch](radeon-ring-switch-mask-test.patch) to the base checkout. Set `RADEON_SELECTOR_GAIN_FIXTURE` to the trained score fixture and `RADEON_SELECTOR_MASK_RING_REPORT` to an output path. Run `TestRadeonMaskSubtreeRingSwitchCPU` with one Go worker.
+
 #### Share evaluation keys across refresh contexts
 
 The CPU tournament used a single set of evaluation keys for the 512-slot and 32-slot refresh contexts. The two contexts had identical bootstrap moduli and used the same secret. Setup generated the small context's missing rotation keys before either evaluator started. The encrypted tournament still returned token 723, and the final mask L1 error was 1.79 × 10⁻⁸. The shared serialized key set occupied 73.84 MB. The two separate sets occupied 56.62 MB and 49.24 MB in the earlier mixed-context run. [Shared CPU keys](radeon-opposite-half-shared-keys.json) · [Separate CPU keys](radeon-opposite-half.json)
