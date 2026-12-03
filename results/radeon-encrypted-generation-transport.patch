@@ -1,9 +1,9 @@
 diff --git a/ckks/encrypted_generation.go b/ckks/encrypted_generation.go
 new file mode 100644
-index 0000000..ad66ae7
+index 0000000..d38bf8f
 --- /dev/null
 +++ b/ckks/encrypted_generation.go
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,107 @@
 +package main
 +
 +import (
@@ -85,40 +85,38 @@ index 0000000..ad66ae7
 +	return nil
 +}
 +
-+func readEncryptedReplies(r *bufio.Reader, params ckks.Parameters, count int,
-+	reap func() error, receive func(*rlwe.Ciphertext) error,
-+) error {
-+	for step := 1; step <= count; step++ {
++func readEncryptedReplyBatch(r *bufio.Reader, params ckks.Parameters, count int, reap func() error) ([]*rlwe.Ciphertext, error) {
++	if count < 1 || count > maxEncryptedReplies {
++		return nil, fmt.Errorf("encrypted reply count must be between 1 and %d", maxEncryptedReplies)
++	}
++	replies := make([]*rlwe.Ciphertext, count)
++	for i := range replies {
 +		reply, err := readBoundedCiphertext(r, params, 0)
 +		if err != nil {
-+			return fmt.Errorf("read encrypted reply %d: %w", step, err)
++			return nil, fmt.Errorf("read encrypted reply %d: %w", i+1, err)
 +		}
 +		if reply.Level() != 0 || !reply.Scale.Equal(params.DefaultScale()) {
-+			return fmt.Errorf("encrypted reply %d has the wrong level or scale", step)
++			return nil, fmt.Errorf("encrypted reply %d has the wrong level or scale", i+1)
 +		}
-+		if step == count {
-+			if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
-+				if err != nil {
-+					return fmt.Errorf("read encrypted reply stream end: %w", err)
-+				}
-+				return fmt.Errorf("unexpected trailing data after encrypted replies")
-+			}
-+			if err := reap(); err != nil {
-+				return fmt.Errorf("encrypted evaluator process: %w", err)
-+			}
-+		}
-+		if err := receive(reply); err != nil {
-+			return fmt.Errorf("deliver encrypted reply %d: %w", step, err)
-+		}
++		replies[i] = reply
 +	}
-+	return nil
++	if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
++		if err != nil {
++			return nil, fmt.Errorf("read encrypted reply stream end: %w", err)
++		}
++		return nil, fmt.Errorf("unexpected trailing data after encrypted replies")
++	}
++	if err := reap(); err != nil {
++		return nil, fmt.Errorf("encrypted evaluator process: %w", err)
++	}
++	return replies, nil
 +}
 diff --git a/ckks/encrypted_generation_test.go b/ckks/encrypted_generation_test.go
 new file mode 100644
-index 0000000..37bcae2
+index 0000000..fbc44c5
 --- /dev/null
 +++ b/ckks/encrypted_generation_test.go
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,307 @@
 +package main
 +
 +import (
@@ -180,6 +178,22 @@ index 0000000..37bcae2
 +				t.Fatal("accepted out-of-contract request")
 +			}
 +		})
++	}
++}
++
++func TestEncryptedReplyBatchBounds(t *testing.T) {
++	_, params, err := streamTestParameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, count := range []int{0, -1, maxEncryptedReplies + 1} {
++		batch, err := readEncryptedReplyBatch(bufio.NewReader(bytes.NewReader(nil)), params, count, func() error {
++			t.Fatal("an invalid reply count reached the evaluator exit check")
++			return nil
++		})
++		if err == nil || batch != nil {
++			t.Fatalf("accepted invalid reply count %d", count)
++		}
 +	}
 +}
 +
@@ -253,32 +267,35 @@ index 0000000..37bcae2
 +			if err := input.Close(); err != nil {
 +				t.Fatal(err)
 +			}
-+			var received []int
-+			err = readEncryptedReplies(bufio.NewReader(output), reply, int(r.ReplyTokens), cmd.Wait, func(ct *rlwe.Ciphertext) error {
-+				value := make([]float64, 1)
-+				if err := replyEncoder.Decode(client.DecryptNew(ct), value); err != nil {
-+					return err
-+				}
-+				rounded := math.Round(value[0])
-+				if math.IsNaN(rounded) || math.IsInf(rounded, 0) || math.Abs(value[0]-rounded) > 1e-4 {
-+					return fmt.Errorf("reply is not within the token rounding interval: %g", value[0])
-+				}
-+				received = append(received, int(rounded))
-+				return nil
-+			})
++			encrypted, err := readEncryptedReplyBatch(bufio.NewReader(output), reply, int(r.ReplyTokens), cmd.Wait)
 +			switch mode {
 +			case "complete":
-+				if err != nil || !slices.Equal(received, []int{9, 20, 42}) {
-+					t.Fatalf("autonomous replies %v, error %v", received, err)
++				if err != nil || cmd.ProcessState == nil || !cmd.ProcessState.Success() {
++					t.Fatalf("batch returned before successful evaluator exit: %v", err)
++				}
++				var received []int
++				for _, ct := range encrypted {
++					var value [1]float64
++					if err := replyEncoder.Decode(client.DecryptNew(ct), value[:]); err != nil {
++						t.Fatal(err)
++					}
++					rounded := math.Round(value[0])
++					if math.IsNaN(rounded) || math.IsInf(rounded, 0) || math.Abs(value[0]-rounded) > 1e-4 {
++						t.Fatal("reply is not within the token rounding interval")
++					}
++					received = append(received, int(rounded))
++				}
++				if !slices.Equal(received, []int{9, 20, 42}) {
++					t.Fatalf("autonomous replies %v", received)
 +				}
 +			case "failed-exit":
 +				var exit *exec.ExitError
-+				if !errors.As(err, &exit) || exit.ExitCode() != 8 || !slices.Equal(received, []int{9, 20}) {
-+					t.Fatalf("failed evaluator released a final reply: %v, error %v", received, err)
++				if !errors.As(err, &exit) || exit.ExitCode() != 8 || encrypted != nil {
++					t.Fatalf("failed evaluator made replies available: %d ciphertexts, error %v", len(encrypted), err)
 +				}
 +			default:
-+				if err == nil || !slices.Equal(received, []int{9, 20}) {
-+					t.Fatalf("accepted a partial or overlong token stream: %v, error %v", received, err)
++				if err == nil || encrypted != nil {
++					t.Fatalf("accepted a partial or overlong token stream: %d ciphertexts, error %v", len(encrypted), err)
 +				}
 +			}
 +			if ctx.Err() != nil {
@@ -393,19 +410,18 @@ index 0000000..37bcae2
 +		done <- err
 +	}()
 +
-+	var count int
-+	if err := readEncryptedReplies(bufio.NewReader(reader), params, 2, func() error { return <-done },
-+		func(*rlwe.Ciphertext) error {
-+			count++
-+			if count == 1 {
-+				close(firstReceived)
-+			}
-+			return nil
-+		}); err != nil {
++	stream := bufio.NewReader(reader)
++	first, err := readBoundedCiphertext(stream, params, 0)
++	if err != nil {
 +		t.Fatal(err)
 +	}
-+	if count != 2 {
-+		t.Fatalf("received %d replies, want 2", count)
++	if first.Level() != 0 || !first.Scale.Equal(params.DefaultScale()) {
++		t.Fatal("invalid encrypted reply before feedback")
++	}
++	close(firstReceived)
++	final, err := readEncryptedReplyBatch(stream, params, 1, func() error { return <-done })
++	if err != nil || len(final) != 1 {
++		t.Fatalf("received %d remaining encrypted replies: %v", len(final), err)
 +	}
 +}
 diff --git a/ckks/encrypted_model_generation.go b/ckks/encrypted_model_generation.go

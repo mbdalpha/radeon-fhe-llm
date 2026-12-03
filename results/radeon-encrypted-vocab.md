@@ -481,15 +481,15 @@ Apply the [seeded split test patch](radeon-split-selector-seeded-test.patch) aft
 
 ### Stream compact replies from one encrypted request
 
-The client sends a fixed reply count, evaluation key material, and encrypted prefix frames. It closes the request pipe before evaluation. The evaluator writes each compact reply before advancing with the selected token’s encrypted embedding. The client delivers the last reply after the evaluator closes the stream and exits successfully.
+The client sends a fixed reply count, evaluation key material, and encrypted prefix frames. It closes the request pipe before evaluation. The evaluator writes each compact reply before advancing with the selected token’s encrypted embedding. The reader returns the complete ciphertext batch after checking the reply count, the end of the stream, and the evaluator’s successful exit. The client then decrypts the batch.
 
-The CPU transport test uses real CKKS ciphertexts and a separate evaluator process with a public ring-switching key. The client retains both secret keys. A synthetic arithmetic circuit accepts two encrypted inputs and produces three replies that decrypt to 9, 20, and 42. The test rejects a missing reply, extra reply data, and an unsuccessful evaluator exit. A separate pipe test checks that the first reply arrives before the evaluator advances with feedback.
+The CPU transport test uses real CKKS ciphertexts and a separate evaluator process with a public ring-switching key. The client retains both secret keys. A synthetic arithmetic circuit accepts two encrypted inputs and produces three replies that decrypt to 9, 20, and 42. A missing reply, extra reply data, or an unsuccessful evaluator exit causes the reader to reject the whole batch. A separate pipe test checks that the first ciphertext arrives before the evaluator advances with feedback.
 
 Apply the [encrypted generation transport patch](radeon-encrypted-generation-transport.patch) to the base checkout. It includes an adapter for the trained recurrent model. The adapter needs a full-vocabulary selection callback. The CPU test supplies the synthetic circuit.
 
 ```bash
 go -C ckks test -p 1 -v -count=1 \
-	-run '^TestEncryptedGeneration(RequestBounds|AcrossProcesses|FlushesBeforeFeedback)$' .
+	-run '^Test(EncryptedGeneration(RequestBounds|AcrossProcesses|FlushesBeforeFeedback)|EncryptedReplyBatchBounds)$' .
 ```
 
 #### Check full-model autonomous generation
