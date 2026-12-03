@@ -1,0 +1,110 @@
+{
+  "runs_per_arm": 1,
+  "evaluator_binary_sha256": "60ffd28392c3d80b734cdccdea49347629c7b9239d48fed12d26fad5027b2a4b",
+  "stock": {
+    "layout": "stock",
+    "checkpoint_blocks": [
+      4,
+      5,
+      6
+    ],
+    "shared_normalization": [
+      5
+    ],
+    "encrypted_replies": 2,
+    "checked_output_values": 2048,
+    "max_absolute_output_error": 1.28e-06,
+    "refreshes_per_reply": [
+      4,
+      4
+    ],
+    "radeon_key_switch_products": 288,
+    "refresh_seconds_per_reply": [
+      63.79,
+      65.3
+    ],
+    "block_evaluation_seconds_per_reply": [
+      114.638,
+      116.62
+    ],
+    "modulus_conversion": "stock",
+    "eligible_modulus_conversions": 2640,
+    "packed_projection_groups": 384,
+    "session_test_wall_seconds": 324.64
+  },
+  "parallel": {
+    "layout": "stock",
+    "checkpoint_blocks": [
+      4,
+      5,
+      6
+    ],
+    "shared_normalization": [
+      5
+    ],
+    "encrypted_replies": 2,
+    "checked_output_values": 2048,
+    "max_absolute_output_error": 1.42e-06,
+    "refreshes_per_reply": [
+      4,
+      4
+    ],
+    "radeon_key_switch_products": 288,
+    "refresh_seconds_per_reply": [
+      70.574,
+      60.815
+    ],
+    "block_evaluation_seconds_per_reply": [
+      122.289,
+      105.99
+    ],
+    "modulus_conversion": "parallel",
+    "eligible_modulus_conversions": 2640,
+    "packed_projection_groups": 384,
+    "session_test_wall_seconds": 350.6
+  },
+  "refresh_comparison": [
+    {
+      "stock_seconds": 63.79,
+      "parallel_seconds": 70.574,
+      "reduction_percent": -10.635
+    },
+    {
+      "stock_seconds": 65.3,
+      "parallel_seconds": 60.815,
+      "reduction_percent": 6.868
+    }
+  ],
+  "evaluation_comparison": [
+    {
+      "stock_seconds": 114.638,
+      "parallel_seconds": 122.289,
+      "reduction_percent": -6.674
+    },
+    {
+      "stock_seconds": 116.62,
+      "parallel_seconds": 105.99,
+      "reduction_percent": 9.115
+    }
+  ],
+  "device": "AMD Radeon RX 5700 XT",
+  "processor": "AMD Ryzen 9 3900X",
+  "go_version": "1.26.10",
+  "lattigo_version": "v6.2.0",
+  "gomaxprocs": 2,
+  "evaluation_order": [
+    "parallel",
+    "stock"
+  ],
+  "parameter_scope": {
+    "ring_degree": 65536,
+    "min_q_primes_for_parallel": 7,
+    "min_p_primes_for_parallel": 4
+  },
+  "full_checkpoint_reference": "tuned-radeon-affine-normalization-full.json",
+  "timing_scope": {
+    "block_evaluation_seconds_per_reply": "Sum of the logged block evaluation intervals. This sum includes refresh and excludes block preparation, key setup, and client work.",
+    "refresh_seconds_per_reply": "Sum of the logged refresh intervals inside block evaluation.",
+    "session_test_wall_seconds": "Go test elapsed time, including setup and client verification."
+  }
+}

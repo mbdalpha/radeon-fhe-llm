@@ -703,6 +703,17 @@ Lattigo's `ModDownQPtoQNTT` converts key-switch results from the extended modulu
 
 The two-worker variant finished sooner in all six timed groups for each shape. These timings cover one polynomial at a time.
 
+A three-block split session measured the same operation inside encrypted generation. The test binary selected the stock or two-worker routine at launch. Both runs processed trained blocks 4 through 6, carried encrypted recurrent state across two replies, and passed all 2,048 output comparisons. The maximum absolute error was 1.28 × 10⁻⁶ for stock and 1.42 × 10⁻⁶ for two workers. Each run recorded 2,640 eligible conversions, 288 Radeon refresh key switches, and 384 OpenCL projection groups. [Split-session measurements](radeon-basis-live.json)
+
+| Interval | Stock | Two workers |
+|---|---:|---:|
+| First reply, block evaluation | 114.638 s | 122.289 s |
+| Follow-up, block evaluation | 116.620 s | 105.990 s |
+| Follow-up, just refresh | 65.300 s | 60.815 s |
+| Complete session test, including setup | 324.640 s | 350.600 s |
+
+The two-worker session ran first. Its follow-up block evaluation was 9.1% shorter, and the complete session test was 8.0% longer. These observations come from one session per version. Repeat the warm comparison before selecting the two-worker routine for a full-model benchmark.
+
 A separate RX 5700 XT test measured a synthetic projection group at degree 65,536 with seven 30-bit primes and 32 baby rotations. Both kernels used the same 64-bit buffers and transfer sizes. The warm median fell from 4.777 ms with 64-bit arithmetic to 2.492 ms with 32-bit arithmetic. The ranges were 4.383 to 4.834 ms and 2.320 to 2.660 ms across six alternating pairs. Every result agreed with an independent modular dot product. The screen covers a 30-bit projection group. The tuned decoder uses a different modulus chain. [OpenCL measurements](radeon-arithmetic-screen.json)
 
 #### Factor the tuned refresh transforms
