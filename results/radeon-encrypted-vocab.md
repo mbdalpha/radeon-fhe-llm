@@ -71,7 +71,9 @@ The CPU circuit tests eight candidates in one ciphertext. It packs every pairwis
 
 The test uses ring degree 1,024 and evaluates eight degree-15 polynomials with two CKKS refreshes per case. Among the three synthetic rows with top-two margins between 0.00147 and 0.25, the worst selection-weight error against the one-hot target was 1.46 × 10⁻¹⁰ in total absolute distance. The worst error across the eight embedding channels was 2.66 × 10⁻¹¹. The 10⁻⁵ margin control ranked the correct token first but spread weight across tokens, causing an embedding error of 0.164. The experimental parameters cover public fixtures. [Results and parameters](radeon-encrypted-selector-league.json)
 
-Apply the [CPU test patch](radeon-encrypted-selector-league-test.patch) to the base checkout and run `go -C ckks test -p 1 -v -count=1 -run '^TestEncryptedLeagueFeedback$' .`. Set `RADEON_LEAGUE_REPORT` to write the measurements to a JSON file.
+A matched CPU test used a Fejér approximation to amplify small differences before the degree-15 stages. Two degree-63 stages and two degree-15 stages cut comparison depth from 32 to 20 and halved the refresh count to one. This profile passed the three rows with margins of at least 0.00147. Four degree-63 stages and two degree-15 stages used two refreshes and passed all four rows, including the 10⁻⁵ control. Its worst embedding error was 1.95 × 10⁻¹¹. The comparison reused the evaluation keys and measures precision and refresh counts on eight candidates. [Matched composition results](radeon-encrypted-selector-compositions.json)
+
+Apply the [CPU test patch](radeon-encrypted-selector-league-test.patch) to the base checkout and run `go -C ckks test -p 1 -v -count=1 -run '^TestEncryptedLeagueFeedback$' .` to compare all three profiles. Set `RADEON_LEAGUE_REPORT` to write the measurements to a JSON file.
 
 ## Pack the embedding feedback
 

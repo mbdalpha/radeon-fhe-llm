@@ -1,0 +1,179 @@
+{
+  "bootstrap_key_bytes": 46778149,
+  "candidates": 8,
+  "cases": [
+    {
+      "name": "wide",
+      "composition": "baseline",
+      "sign_depth": 32,
+      "margin": 0.25,
+      "reference_winner": 1,
+      "decoded_winner": 1,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 4.960438230160597e-11,
+      "max_embedding_error": 9.112210985762204e-12,
+      "passed": true
+    },
+    {
+      "name": "wide",
+      "composition": "medium",
+      "sign_depth": 20,
+      "margin": 0.25,
+      "reference_winner": 1,
+      "decoded_winner": 1,
+      "refreshes": 1,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 3.915462799366652e-11,
+      "max_embedding_error": 5.029997252048446e-12,
+      "passed": true
+    },
+    {
+      "name": "wide",
+      "composition": "tight",
+      "sign_depth": 32,
+      "margin": 0.25,
+      "reference_winner": 1,
+      "decoded_winner": 1,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 9.987590638077317e-11,
+      "max_embedding_error": 1.95101712563428e-11,
+      "passed": true
+    },
+    {
+      "name": "medium",
+      "composition": "tight",
+      "sign_depth": 32,
+      "margin": 0.010000000000000009,
+      "reference_winner": 3,
+      "decoded_winner": 3,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 4.8495517788179555e-11,
+      "max_embedding_error": 7.898237619485826e-12,
+      "passed": true
+    },
+    {
+      "name": "medium",
+      "composition": "medium",
+      "sign_depth": 20,
+      "margin": 0.010000000000000009,
+      "reference_winner": 3,
+      "decoded_winner": 3,
+      "refreshes": 1,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 1.1582573170291214e-10,
+      "max_embedding_error": 1.6763201937664007e-11,
+      "passed": true
+    },
+    {
+      "name": "medium",
+      "composition": "baseline",
+      "sign_depth": 32,
+      "margin": 0.010000000000000009,
+      "reference_winner": 3,
+      "decoded_winner": 3,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 5.4560238785035714e-11,
+      "max_embedding_error": 5.3903270735844444e-12,
+      "passed": true
+    },
+    {
+      "name": "trained-margin",
+      "composition": "baseline",
+      "sign_depth": 32,
+      "margin": 0.00147019395940845,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 9.894580350035498e-11,
+      "max_embedding_error": 1.4920703561571713e-11,
+      "passed": true
+    },
+    {
+      "name": "trained-margin",
+      "composition": "medium",
+      "sign_depth": 20,
+      "margin": 0.00147019395940845,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 1,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 7.235391538438781e-11,
+      "max_embedding_error": 1.3339551685476181e-11,
+      "passed": true
+    },
+    {
+      "name": "trained-margin",
+      "composition": "tight",
+      "sign_depth": 32,
+      "margin": 0.00147019395940845,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 6.408980589297839e-11,
+      "max_embedding_error": 7.449985073293419e-12,
+      "passed": true
+    },
+    {
+      "name": "below-margin",
+      "composition": "tight",
+      "sign_depth": 32,
+      "margin": 1.0000000000010001e-05,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 7.053737380538513e-11,
+      "max_embedding_error": 1.3017531497183654e-11,
+      "passed": true
+    },
+    {
+      "name": "below-margin",
+      "composition": "medium",
+      "sign_depth": 20,
+      "margin": 1.0000000000010001e-05,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 1,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 0.9590634837962314,
+      "max_embedding_error": 0.17367463911356495,
+      "passed": false
+    },
+    {
+      "name": "below-margin",
+      "composition": "baseline",
+      "sign_depth": 32,
+      "margin": 1.0000000000010001e-05,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 0.9058207573367075,
+      "max_embedding_error": 0.1640262690494798,
+      "passed": false
+    }
+  ],
+  "log_slots": 6,
+  "ring_degree": 1024,
+  "scope": "One matched CPU correctness comparison with the same evaluation keys for three sign compositions on four synthetic eight-candidate score rows.",
+  "compositions": {
+    "baseline": {
+      "degree_15_stages": 8,
+      "degree_63_stages": 0
+    },
+    "medium": {
+      "degree_15_stages": 2,
+      "degree_63_stages": 2
+    },
+    "tight": {
+      "degree_15_stages": 2,
+      "degree_63_stages": 4
+    }
+  }
+}
