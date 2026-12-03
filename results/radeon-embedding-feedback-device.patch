@@ -1,0 +1,226 @@
+diff --git a/ckks/vocabulary_feedback.go b/ckks/vocabulary_feedback.go
+new file mode 100644
+index 0000000..231c948
+--- /dev/null
++++ b/ckks/vocabulary_feedback.go
+@@ -0,0 +1,75 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func prepareEmbeddingFeedback(params ckks.Parameters, head clientHead) (*projection, error) {
++	p, err := packedVocabularyProjection(params, head)
++	if err != nil {
++		return nil, err
++	}
++	const feedbackLevel = 2
++	if params.MaxLevel() < feedbackLevel {
++		return nil, fmt.Errorf("embedding feedback requires at least two active rescale levels")
++	}
++	p.level = feedbackLevel
++	p.weightScale = rlwe.NewScale(params.Q()[feedbackLevel]).Mul(rlwe.NewScale(8))
++	p.streamedWeights = func(row, sourceSlot int) complex128 {
++		channel := row & (blockWidth - 1)
++		left, right := sourceSlot, sourceSlot+p.slots
++		var imaginary float64
++		if right < headVocabulary {
++			imaginary = -float64(head.weights[right*blockWidth+channel])
++		}
++		return complex(float64(head.weights[left*blockWidth+channel]), imaginary) / 2
++	}
++	return p, nil
++}
++
++// embeddingFeedback accepts real selection weights in vocabulary token order,
++// split across two ciphertexts. It returns the weighted tied embeddings.
++func (p *projection) embeddingFeedback(eval *ckks.Evaluator, masks [2]*rlwe.Ciphertext, gpu *gpuProjection, check bool) (*rlwe.Ciphertext, projectionStats, error) {
++	left, right := masks[0], masks[1]
++	if left.Slots() != p.slots || right.Slots() != p.slots ||
++		left.Level() < p.level || right.Level() < p.level || !left.Scale.Equal(right.Scale) {
++		return nil, projectionStats{}, fmt.Errorf("embedding selection lanes have incompatible slots, levels, or scales")
++	}
++	right = eval.DropLevelNew(right, right.Level()-p.level)
++	if err := eval.Mul(right, complex(0, 1), right); err != nil {
++		return nil, projectionStats{}, err
++	}
++	joint, err := eval.AddNew(eval.DropLevelNew(left, left.Level()-p.level), right)
++	if err != nil {
++		return nil, projectionStats{}, err
++	}
++	tiles, stats, err := p.apply(joint, eval, gpu, check)
++	if err != nil {
++		return nil, stats, err
++	}
++	conjugate, err := eval.ConjugateNew(tiles)
++	if err != nil {
++		return nil, stats, err
++	}
++	if err := eval.Add(tiles, conjugate, tiles); err != nil {
++		return nil, stats, err
++	}
++	// Cyclic doubling replicates the channel sums in every tile.
++	for shift := blockWidth; shift < p.slots; shift *= 2 {
++		rotated, err := eval.RotateNew(tiles, shift)
++		if err != nil {
++			return nil, stats, err
++		}
++		if err := eval.Add(tiles, rotated, tiles); err != nil {
++			return nil, stats, err
++		}
++	}
++	if err := eval.SetScale(tiles, p.params.DefaultScale()); err != nil {
++		return nil, stats, fmt.Errorf("rescale embedding feedback: %w", err)
++	}
++	tiles.LogDimensions.Cols = blockLogSlots
++	return tiles, stats, nil
++}
+diff --git a/ckks/vocabulary_feedback_test.go b/ckks/vocabulary_feedback_test.go
+new file mode 100644
+index 0000000..e5c0b24
+--- /dev/null
++++ b/ckks/vocabulary_feedback_test.go
+@@ -0,0 +1,139 @@
++package main
++
++import (
++	"math"
++	"math/bits"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestRadeonEmbeddingFeedback(t *testing.T) {
++	path := os.Getenv("RADEON_VOCABULARY_HEAD")
++	if path == "" {
++		t.Skip("set RADEON_VOCABULARY_HEAD")
++	}
++	head, err := readClientHead(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	p, err := prepareEmbeddingFeedback(params, head)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer gpu.close()
++	elements := append(p.galoisElements(), params.GaloisElementForComplexConjugation())
++	for shift := blockWidth; shift < p.slots; shift *= 2 {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	slices.Sort(elements)
++	kgen := rlwe.NewKeyGenerator(params)
++	sk := kgen.GenSecretKeyNew()
++	keys := kgen.GenGaloisKeysNew(slices.Compact(elements), sk, rlwe.EvaluationKeyParameters{
++		LevelQ: utils.Pointy(p.level), LevelP: utils.Pointy(params.MaxLevelP()),
++	})
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, keys...))
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewEncryptor(params, sk)
++	decrypter := rlwe.NewDecryptor(params, sk)
++	type entry struct {
++		token int
++		mass  float64
++	}
++	tests := []struct {
++		name string
++		mass []entry
++	}{
++		{"second-lane-winner", []entry{{headVocabulary - 1, 1}}},
++		{"paired", []entry{{1023, 0.875}, {p.slots + 1023, 0.125}}},
++		{"paired-and-padding", []entry{{1023, 0.875}, {p.slots + 1023, 0.125}, {headVocabulary, 1}}},
++	}
++	for _, sample := range tests {
++		t.Run(sample.name, func(t *testing.T) {
++			plain := ckks.NewPlaintext(params, p.level)
++			plain.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
++			values := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
++			expected := make([]float64, blockWidth)
++			for _, e := range sample.mass {
++				values[e.token/p.slots][e.token%p.slots] = e.mass
++				if e.token < headVocabulary {
++					for i, value := range head.embed(e.token) {
++						expected[i] += value * e.mass
++					}
++				}
++			}
++			var encrypted [2]*rlwe.Ciphertext
++			actualMasks := [2][]float64{make([]float64, p.slots), make([]float64, p.slots)}
++			for i := range encrypted {
++				if err := encoder.Encode(values[i], plain); err != nil {
++					t.Fatal(err)
++				}
++				encrypted[i], err = client.EncryptNew(plain)
++				if err != nil {
++					t.Fatal(err)
++				}
++				if err := encoder.Decode(decrypter.DecryptNew(encrypted[i]), actualMasks[i]); err != nil {
++					t.Fatal(err)
++				}
++			}
++			out, stats, err := p.embeddingFeedback(eval, encrypted, gpu, true)
++			if err != nil {
++				t.Fatal(err)
++			}
++			groups := p.inputs / p.baby
++			if out.Level() != 0 || !out.Scale.InDelta(plain.Scale, 35) || out.Slots() != blockWidth ||
++				len(stats.GroupSeconds) != groups || stats.Coefficients != groups*2*params.N()*(p.level+1) {
++				t.Fatalf("unexpected output layout or projection counts")
++			}
++			actual := make([]float64, blockWidth)
++			if err := encoder.Decode(decrypter.DecryptNew(out), actual); err != nil {
++				t.Fatal(err)
++			}
++			denseDecoded, maskError := projectDecodedMask(head, actualMasks, values)
++			inputEffect, err := checkValues(denseDecoded, expected, math.Inf(1), math.Inf(1))
++			if err != nil {
++				t.Fatal(err)
++			}
++			circuitEffect, err := checkValues(actual, denseDecoded, math.Inf(1), math.Inf(1))
++			if err != nil {
++				t.Fatal(err)
++			}
++			totalEffect, err := checkValues(actual, expected, math.Inf(1), math.Inf(1))
++			if err != nil {
++				t.Fatal(err)
++			}
++			t.Logf("%s degree %d: %d groups, %d exact residues, %d feedback channels, mask error %.9g, input effect %.9g, circuit effect %.9g, total effect %.9g",
++				gpu.name, params.N(), groups, stats.Coefficients, blockWidth, maskError, inputEffect.MaxAbsolute, circuitEffect.MaxAbsolute, totalEffect.MaxAbsolute)
++			if _, err := checkValues(actual, expected, 2e-6, 2e-5); err != nil {
++				t.Fatal(err)
++			}
++		})
++	}
++}
++
++func projectDecodedMask(head clientHead, decoded, ideal [2][]float64) ([]float64, float64) {
++	slots := len(decoded[0])
++	output := make([]float64, blockWidth)
++	var maskError float64
++	for token := range headVocabulary {
++		lane, slot := token/slots, token%slots
++		mass := decoded[lane][slot]
++		maskError = max(maskError, math.Abs(mass-ideal[lane][slot]))
++		for channel, embedding := range head.weights[token*blockWidth : (token+1)*blockWidth] {
++			output[channel] += mass * float64(embedding)
++		}
++	}
++	return output, maskError
++}

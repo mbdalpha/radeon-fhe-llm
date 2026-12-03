@@ -1,0 +1,38 @@
+{
+  "scope": "Encrypted selection-weight fixtures evaluated against the trained tied embedding on one AMD Radeon RX 5700 XT.",
+  "ring_degree": 65536,
+  "input_level": 2,
+  "input_scale_factor_relative_to_default": 1,
+  "weight_scale_factor_relative_to_q2": 8,
+  "output_level": 0,
+  "opencl_groups_per_case": 32,
+  "exact_residues_per_case": 12582912,
+  "channels_per_case": 1024,
+  "acceptance_max_absolute_error": 2e-06,
+  "acceptance_relative_rms_error": 2e-05,
+  "input_effect": "Plaintext projection of locally decrypted mask minus plaintext projection of ideal mask.",
+  "circuit_effect": "Locally decrypted ciphertext output minus plaintext projection of locally decrypted mask.",
+  "cases": {
+    "second-lane-winner": {
+      "mask_max_absolute_error": 8.64736592e-08,
+      "input_effect_max_absolute_error": 2.72139246e-06,
+      "circuit_effect_max_absolute_error": 4.77038258e-06,
+      "total_max_absolute_error": 2.04899012e-06,
+      "passed": false
+    },
+    "paired": {
+      "mask_max_absolute_error": 7.89137682e-08,
+      "input_effect_max_absolute_error": 3.37742284e-06,
+      "circuit_effect_max_absolute_error": 2.32991503e-06,
+      "total_max_absolute_error": 2.73542688e-06,
+      "passed": false
+    },
+    "paired-and-padding": {
+      "mask_max_absolute_error": 7.14762743e-08,
+      "input_effect_max_absolute_error": 1.95966625e-06,
+      "circuit_effect_max_absolute_error": 2.02411724e-06,
+      "total_max_absolute_error": 9.68957366e-07,
+      "passed": true
+    }
+  }
+}

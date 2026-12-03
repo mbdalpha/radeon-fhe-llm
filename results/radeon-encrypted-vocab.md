@@ -69,6 +69,10 @@ Each shift feeds the token at the shifted slot into the output channel at the de
 
 The plaintext replay checked 7,168 channels from the tied embedding table. The cases include both lane boundaries, weights in both lanes at the same slot, and mass in padding slots. The largest error against direct table multiplication was 6.94 × 10⁻¹⁸. The modeled feedback path uses 32 diagonal groups and one conjugation before the tile sum. Ciphertext accuracy and feedback into the next model block require separate checks. [Replay results](radeon-embedding-feedback-layout.json)
 
+The RX 5700 XT evaluated three encrypted weight fixtures through the trained tied embedding. Each case matched all 12,582,912 modular residues against the CPU arithmetic. Two cases exceeded the 2 × 10⁻⁶ decrypted error limit. Projecting the decrypted input weights in plaintext showed that input encryption alone could shift the embedding by up to 3.38 × 10⁻⁶. The ciphertext projection could add up to 4.77 × 10⁻⁶ of further error relative to that plaintext calculation. These are maximum errors across channels, so they can occur at different positions and can partly cancel. [Device measurements](radeon-embedding-feedback-device.json)
+
+Apply the [feedback patch](radeon-embedding-feedback-device.patch) after the [vocabulary patch](radeon-vocabulary-device.patch). Use the same public checkpoint head and OpenCL setup with `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonEmbeddingFeedback$' .`. The inputs are test weights encrypted by the client. A selector and the next model block still need to be connected and verified.
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
