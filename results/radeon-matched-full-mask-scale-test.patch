@@ -1,0 +1,152 @@
+diff --git a/ckks/selector_mask_precision_test.go b/ckks/selector_mask_precision_test.go
+new file mode 100644
+index 0000000..a6efb40
+--- /dev/null
++++ b/ckks/selector_mask_precision_test.go
+@@ -0,0 +1,146 @@
++package main
++
++import (
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestMatchedFullWidthMaskProduct(t *testing.T) {
++	const inputLevel = 5
++	const winner = 247
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	generator := rlwe.NewKeyGenerator(params)
++	secret := generator.GenSecretKeyNew()
++	key := generator.GenRelinearizationKeyNew(secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(inputLevel)})
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(key))
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewEncryptor(params, secret)
++	verifier := rlwe.NewDecryptor(params, secret)
++	const logSlots = 15
++	const slots = 1 << logSlots
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	balanced := func(factors []*rlwe.Ciphertext) *rlwe.Ciphertext {
++		for len(factors) > 1 {
++			var next []*rlwe.Ciphertext
++			for i := 0; i < len(factors); i += 2 {
++				next = append(next, must(multiplyRescale(eval, factors[i], factors[i+1])))
++			}
++			factors = next
++		}
++		return factors[0]
++	}
++	type trial struct {
++		InputLogScale  int     `json:"input_log_scale"`
++		OutputLogScale float64 `json:"output_log_scale"`
++		OutputLevel    int     `json:"output_level"`
++		Token          int     `json:"token"`
++		L1Error        float64 `json:"mask_l1_error"`
++		WinnerError    float64 `json:"winner_weight_error"`
++		MaxNonWinner   float64 `json:"max_non_winner_weight"`
++	}
++	encryptMask := func(values []float64, logWidth int) *rlwe.Ciphertext {
++		pt := ckks.NewPlaintext(params, inputLevel)
++		pt.LogDimensions.Cols = logWidth
++		if err := encoder.Encode(values, pt); err != nil {
++			t.Fatal(err)
++		}
++		ct := must(client.EncryptNew(pt))
++		ct.LogDimensions.Cols = logSlots
++		return ct
++	}
++	var groups []*rlwe.Ciphertext
++	for width := logSlots; width > 0; width-- {
++		period := 1 << width
++		bit := period / 2
++		path := make([]float64, period)
++		for i := range path {
++			if i&bit == winner&bit {
++				path[i] = 1
++			}
++		}
++		groups = append(groups, encryptMask(path, width))
++	}
++	var laneMasks [2]*rlwe.Ciphertext
++	for lane := range laneMasks {
++		weights := make([]float64, slots)
++		for i := range weights {
++			if lane == (i+1)%2 && i+lane*slots < headVocabulary {
++				weights[i] = 1
++			}
++		}
++		laneMasks[lane] = encryptMask(weights, logSlots)
++	}
++	var report []trial
++	for _, lift := range []bool{false, true} {
++		prepare := func(input *rlwe.Ciphertext) *rlwe.Ciphertext {
++			if !lift {
++				return input
++			}
++			out := must(eval.MulNew(input, 2))
++			out.Scale = out.Scale.Mul(rlwe.NewScale(2))
++			return out
++		}
++		factors := make([]*rlwe.Ciphertext, len(groups))
++		for i, group := range groups {
++			factors[i] = prepare(group)
++		}
++		common := balanced(factors[:8])
++		var outputs []*rlwe.Ciphertext
++		for _, lane := range laneMasks {
++			tail := append(append([]*rlwe.Ciphertext(nil), factors[8:]...), prepare(lane))
++			outputs = append(outputs, must(multiplyRescale(eval, common, balanced(tail))))
++		}
++		logScale := int(math.Round(math.Log2(factors[0].Scale.Float64())))
++		result := trial{InputLogScale: logScale, OutputLevel: outputs[0].Level(),
++			OutputLogScale: math.Log2(outputs[0].Scale.Float64())}
++		best := math.Inf(-1)
++		for lane, output := range outputs {
++			decoded := make([]float64, slots)
++			if err := encoder.Decode(verifier.DecryptNew(output), decoded); err != nil {
++				t.Fatal(err)
++			}
++			for i, value := range decoded {
++				token := lane*slots + i
++				want := 0.0
++				if token == winner {
++					want = 1
++					result.WinnerError = math.Abs(value - want)
++				} else {
++					result.MaxNonWinner = math.Max(result.MaxNonWinner, math.Abs(value))
++				}
++				if value > best {
++					best, result.Token = value, token
++				}
++				result.L1Error += math.Abs(value - want)
++			}
++		}
++		if result.Token != winner || result.OutputLevel != 1 {
++			t.Fatalf("the known Boolean inputs did not preserve the winner or the final level: %+v", result)
++		}
++		report = append(report, result)
++		t.Logf("input scale 2^%d, output scale 2^%.2f, mask L1 %.9g", logScale, result.OutputLogScale, result.L1Error)
++	}
++	if path := os.Getenv("RADEON_MASK_PRECISION_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":       "Matched full-degree CPU mask products using identical encrypted Boolean path weights, with or without a factor-two integer scale lift.",
++			"ring_degree": params.N(), "factor_count": 16, "mask_slots": 2 * slots,
++			"drift_gate": 2e-4, "profiles": report,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

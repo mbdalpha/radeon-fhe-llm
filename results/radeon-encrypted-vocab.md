@@ -162,6 +162,14 @@ The full-width Radeon run carried all 50,277 trained logits through every fold a
 
 Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys), the league patch, and the [full-width opposite-half test patch](radeon-wide-opposite-half-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_SELECTOR_WIDE_HALF_REPORT` to a report path. Run `TestRadeonOppositeHalfFullVocabulary` with Radeon OpenCL and the patched Lattigo module.
 
+#### Retain precision through the mask product
+
+A degree-65,536 CPU check used the same two encrypted Boolean factors with and without an integer scale lift. Multiplying the encrypted coefficients and their scale by 256 preserved their decoded values. The added L1 error from the last ciphertext multiplication fell from 4.89 × 10⁻⁴ to 7.47 × 10⁻⁹. The factor error was 4.45 × 10⁻⁴ in both arms. [Final product measurements](radeon-mask-root-scale.json)
+
+A second CPU check combined 16 exact encrypted Boolean factors using the full two-lane mask layout. The original product's L1 error was 9.89 × 10⁻⁴. Doubling each ciphertext and its scale before the balanced product reduced the error to 4.59 × 10⁻⁷. The output retained level one and had scale near 2⁵¹. This reproduces the size of the full tournament's mask error using exact gates. The Radeon tournament will test the same change with the actual comparison outputs and measure the resulting embedding and compact reply. [Matched full-degree mask measurements](radeon-matched-full-mask-scale.json)
+
+Use the combined refresh and key mapping setup. Apply the [last product test patch](radeon-mask-root-scale-test.patch) or the [matched full-mask test patch](radeon-matched-full-mask-scale-test.patch). Run `TestMaskRootScale` or `TestMatchedFullWidthMaskProduct` using the patched Lattigo module. Set `RADEON_MASK_ROOT_SCALE_REPORT` or `RADEON_MASK_PRECISION_REPORT` to save a report.
+
 #### Share evaluation keys across refresh contexts
 
 The CPU tournament used a single set of evaluation keys for the 512-slot and 32-slot refresh contexts. The two contexts had identical bootstrap moduli and used the same secret. Setup generated the small context's missing rotation keys before either evaluator started. The encrypted tournament still returned token 723, and the final mask L1 error was 1.79 × 10⁻⁸. The shared serialized key set occupied 73.84 MB. The two separate sets occupied 56.62 MB and 49.24 MB in the earlier mixed-context run. [Shared CPU keys](radeon-opposite-half-shared-keys.json) · [Separate CPU keys](radeon-opposite-half.json)

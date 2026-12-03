@@ -1,0 +1,119 @@
+diff --git a/ckks/selector_mask_root_scale_test.go b/ckks/selector_mask_root_scale_test.go
+new file mode 100644
+index 0000000..528a6cd
+--- /dev/null
++++ b/ckks/selector_mask_root_scale_test.go
+@@ -0,0 +1,113 @@
++package main
++
++import (
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestMaskRootScale(t *testing.T) {
++	const inputLevel = 2
++	const activeLogSlots = 15
++	const winner = 247
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	generator := rlwe.NewKeyGenerator(params)
++	secret := generator.GenSecretKeyNew()
++	key := generator.GenRelinearizationKeyNew(secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(inputLevel)})
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(key))
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewEncryptor(params, secret)
++	verifier := rlwe.NewDecryptor(params, secret)
++
++	slots := 1 << activeLogSlots
++	weights := [2][]float64{make([]float64, slots), make([]float64, slots)}
++	for i := range slots {
++		weights[i%2][i] = 1
++	}
++	weights[0][winner] = 1
++	decode := func(ct *rlwe.Ciphertext) []float64 {
++		t.Helper()
++		decoded := make([]float64, slots)
++		if err := encoder.Decode(verifier.DecryptNew(ct), decoded); err != nil {
++			t.Fatal(err)
++		}
++		return decoded
++	}
++	type trial struct {
++		Name           string  `json:"name"`
++		InputLogScale  float64 `json:"input_log_scale"`
++		OutputLogScale float64 `json:"output_log_scale"`
++		OutputLevel    int     `json:"output_level"`
++		InputL1        float64 `json:"decoded_factor_product_error"`
++		AddedL1        float64 `json:"ciphertext_multiply_error"`
++		TotalL1        float64 `json:"mask_l1_error"`
++	}
++	encrypt := func(logScale int) [2]*rlwe.Ciphertext {
++		var factors [2]*rlwe.Ciphertext
++		for i, values := range weights {
++			pt := ckks.NewPlaintext(params, inputLevel)
++			pt.LogDimensions.Cols = activeLogSlots
++			pt.Scale = rlwe.NewScale(math.Exp2(float64(logScale)))
++			if err := encoder.Encode(values, pt); err != nil {
++				t.Fatal(err)
++			}
++			factors[i], err = client.EncryptNew(pt)
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++		return factors
++	}
++	ordinary := encrypt(params.LogDefaultScale())
++	var report []trial
++	for _, name := range []string{"default", "integer_lift", "fresh_high"} {
++		factors := ordinary
++		switch name {
++		case "fresh_high":
++			factors = encrypt(params.LogDefaultScale() + 8)
++		case "integer_lift":
++			for i := range factors {
++				factors[i], err = eval.MulNew(ordinary[i], 256)
++				if err != nil {
++					t.Fatal(err)
++				}
++				factors[i].Scale = factors[i].Scale.Mul(rlwe.NewScale(256))
++			}
++		}
++		output, err := multiplyRescale(eval, factors[0], factors[1])
++		if err != nil {
++			t.Fatal(err)
++		}
++		left, right, decoded := decode(factors[0]), decode(factors[1]), decode(output)
++		row := trial{Name: name, InputLogScale: math.Log2(factors[0].Scale.Float64()),
++			OutputLogScale: math.Log2(output.Scale.Float64()), OutputLevel: output.Level()}
++		for i, weight := range decoded {
++			want := weights[0][i] * weights[1][i]
++			decryptedProduct := left[i] * right[i]
++			row.InputL1 += math.Abs(decryptedProduct - want)
++			row.AddedL1 += math.Abs(weight - decryptedProduct)
++			row.TotalL1 += math.Abs(weight - want)
++		}
++		if output.Level() != inputLevel-1 || decoded[winner] <= 0.5 {
++			t.Fatal("mask did not preserve the selected token or level")
++		}
++		report = append(report, row)
++		t.Logf("%s: factor product error %.9g, added error %.9g, total %.9g", name, row.InputL1, row.AddedL1, row.TotalL1)
++	}
++	if path := os.Getenv("RADEON_MASK_ROOT_SCALE_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":       "Full-degree CPU diagnostic of the final multiplication with two known Boolean factors.",
++			"ring_degree": params.N(), "slots": slots, "profiles": report,
++			"matched_inputs": []string{"default", "integer_lift"},
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

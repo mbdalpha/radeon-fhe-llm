@@ -1,0 +1,38 @@
+{
+  "matched_inputs": [
+    "default",
+    "integer_lift"
+  ],
+  "profiles": [
+    {
+      "name": "default",
+      "input_log_scale": 35,
+      "output_log_scale": 35.00002201390527,
+      "output_level": 1,
+      "decoded_factor_product_error": 0.0004446245226690682,
+      "ciphertext_multiply_error": 0.0004889563396748226,
+      "mask_l1_error": 0.000682986100913868
+    },
+    {
+      "name": "integer_lift",
+      "input_log_scale": 43,
+      "output_log_scale": 51.00002201390527,
+      "output_level": 1,
+      "decoded_factor_product_error": 0.0004446245226690682,
+      "ciphertext_multiply_error": 7.471149651742162e-9,
+      "mask_l1_error": 0.0004446244818677113
+    },
+    {
+      "name": "fresh_high",
+      "input_log_scale": 43,
+      "output_log_scale": 51.00002201390527,
+      "output_level": 1,
+      "decoded_factor_product_error": 0.0000017455217666469507,
+      "ciphertext_multiply_error": 7.468427299030027e-9,
+      "mask_l1_error": 0.0000017455372395639375
+    }
+  ],
+  "ring_degree": 65536,
+  "scope": "Full-degree CPU diagnostic of the final multiplication with two known Boolean factors.",
+  "slots": 32768
+}

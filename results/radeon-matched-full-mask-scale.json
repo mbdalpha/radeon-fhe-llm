@@ -1,0 +1,27 @@
+{
+  "drift_gate": 0.0002,
+  "factor_count": 16,
+  "mask_slots": 65536,
+  "profiles": [
+    {
+      "input_log_scale": 35,
+      "output_log_scale": 35.00025321596505,
+      "output_level": 1,
+      "token": 247,
+      "mask_l1_error": 0.000988593739856189,
+      "winner_weight_error": 5.968157745783742e-8,
+      "max_non_winner_weight": 1.6296361514532368e-7
+    },
+    {
+      "input_log_scale": 36,
+      "output_log_scale": 51.00025321596505,
+      "output_level": 1,
+      "token": 247,
+      "mask_l1_error": 4.5877737662085524e-7,
+      "winner_weight_error": 8.112378369062867e-8,
+      "max_non_winner_weight": 3.013702831851198e-8
+    }
+  ],
+  "ring_degree": 65536,
+  "scope": "Matched full-degree CPU mask products using identical encrypted Boolean path weights, with or without a factor-two integer scale lift."
+}
