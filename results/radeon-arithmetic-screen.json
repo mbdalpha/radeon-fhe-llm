@@ -1,0 +1,317 @@
+{
+  "modulus_conversion": {
+    "processor": "AMD Ryzen 9 3900X",
+    "go_version": "1.26.10",
+    "lattigo_version": "v6.2.0",
+    "gomaxprocs": 2,
+    "warmup_groups": 1,
+    "timed_groups_per_shape": 6,
+    "inputs_per_group": 8,
+    "rotated_arm_order": true,
+    "timing_unit": "milliseconds per polynomial",
+    "parity": "Every output word compared modulo its Q prime for both alternatives.",
+    "shapes": [
+      {
+        "shape": "residual level 6",
+        "ring_degree": 65536,
+        "q_primes": 7,
+        "p_primes": 4,
+        "words_checked_including_warmup": 25690112,
+        "pairs": [
+          {
+            "stock_ms": 15.4060515,
+            "reused_scratch_serial_ms": 14.997312625,
+            "reused_scratch_two_worker_ms": 10.454683
+          },
+          {
+            "stock_ms": 13.18335675,
+            "reused_scratch_serial_ms": 13.11398,
+            "reused_scratch_two_worker_ms": 9.001373625
+          },
+          {
+            "stock_ms": 12.304239,
+            "reused_scratch_serial_ms": 12.0280355,
+            "reused_scratch_two_worker_ms": 8.616173375
+          },
+          {
+            "stock_ms": 16.393811,
+            "reused_scratch_serial_ms": 15.0980705,
+            "reused_scratch_two_worker_ms": 10.848772125
+          },
+          {
+            "stock_ms": 15.623154,
+            "reused_scratch_serial_ms": 15.239282,
+            "reused_scratch_two_worker_ms": 10.462297
+          },
+          {
+            "stock_ms": 12.703657125,
+            "reused_scratch_serial_ms": 12.804352875,
+            "reused_scratch_two_worker_ms": 8.508659
+          }
+        ],
+        "q_moduli": [
+          "8796090007553",
+          "1125899908022273",
+          "34359214081",
+          "34362228737",
+          "34362359809",
+          "34357116929",
+          "34356068353"
+        ],
+        "p_moduli": [
+          "2251799813554177",
+          "2251799815520257",
+          "2251799816568833",
+          "2251799810670593"
+        ]
+      },
+      {
+        "shape": "residual level 10",
+        "ring_degree": 65536,
+        "q_primes": 11,
+        "p_primes": 4,
+        "words_checked_including_warmup": 40370176,
+        "pairs": [
+          {
+            "stock_ms": 23.18550575,
+            "reused_scratch_serial_ms": 21.2716035,
+            "reused_scratch_two_worker_ms": 13.081026375
+          },
+          {
+            "stock_ms": 21.471816125,
+            "reused_scratch_serial_ms": 21.098345125,
+            "reused_scratch_two_worker_ms": 12.997040125
+          },
+          {
+            "stock_ms": 28.13287125,
+            "reused_scratch_serial_ms": 27.118495125,
+            "reused_scratch_two_worker_ms": 17.98178825
+          },
+          {
+            "stock_ms": 18.14145275,
+            "reused_scratch_serial_ms": 18.837381125,
+            "reused_scratch_two_worker_ms": 12.041445625
+          },
+          {
+            "stock_ms": 20.894777,
+            "reused_scratch_serial_ms": 21.721836875,
+            "reused_scratch_two_worker_ms": 16.188376
+          },
+          {
+            "stock_ms": 16.817228125,
+            "reused_scratch_serial_ms": 16.922504125,
+            "reused_scratch_two_worker_ms": 11.066063
+          }
+        ],
+        "q_moduli": [
+          "8796090007553",
+          "1125899908022273",
+          "34359214081",
+          "34362228737",
+          "34362359809",
+          "34357116929",
+          "34356068353",
+          "34353184769",
+          "34352398337",
+          "34367471617",
+          "34367733761"
+        ],
+        "p_moduli": [
+          "2251799813554177",
+          "2251799815520257",
+          "2251799816568833",
+          "2251799810670593"
+        ]
+      },
+      {
+        "shape": "bootstrap level 18",
+        "ring_degree": 65536,
+        "q_primes": 19,
+        "p_primes": 6,
+        "words_checked_including_warmup": 69730304,
+        "pairs": [
+          {
+            "stock_ms": 43.45662325,
+            "reused_scratch_serial_ms": 45.45811075,
+            "reused_scratch_two_worker_ms": 29.473597875
+          },
+          {
+            "stock_ms": 32.534557,
+            "reused_scratch_serial_ms": 31.226970375,
+            "reused_scratch_two_worker_ms": 21.552371625
+          },
+          {
+            "stock_ms": 30.407367125,
+            "reused_scratch_serial_ms": 31.372841125,
+            "reused_scratch_two_worker_ms": 21.28869975
+          },
+          {
+            "stock_ms": 36.288749375,
+            "reused_scratch_serial_ms": 34.067117375,
+            "reused_scratch_two_worker_ms": 26.9677615
+          },
+          {
+            "stock_ms": 30.864778375,
+            "reused_scratch_serial_ms": 29.477063875,
+            "reused_scratch_two_worker_ms": 23.33660825
+          },
+          {
+            "stock_ms": 31.389586125,
+            "reused_scratch_serial_ms": 29.959969875,
+            "reused_scratch_two_worker_ms": 26.36060075
+          }
+        ],
+        "q_moduli": [
+          "8796090007553",
+          "1125899908022273",
+          "34359214081",
+          "34362228737",
+          "34362359809",
+          "34357116929",
+          "34356068353",
+          "34353184769",
+          "34352398337",
+          "34367471617",
+          "34367733761",
+          "34367864833",
+          "34368258049",
+          "34351742977",
+          "1152921504606584833",
+          "1125899903827969",
+          "1125899911168001",
+          "1125899902124033",
+          "1125899913527297"
+        ],
+        "p_moduli": [
+          "72057594038321153",
+          "72057594036879361",
+          "72057594035306497",
+          "72057594040680449",
+          "72057594034913281",
+          "72057594042646529"
+        ]
+      },
+      {
+        "shape": "bootstrap level 24",
+        "ring_degree": 65536,
+        "q_primes": 25,
+        "p_primes": 6,
+        "words_checked_including_warmup": 91750400,
+        "pairs": [
+          {
+            "stock_ms": 36.195068875,
+            "reused_scratch_serial_ms": 45.788445125,
+            "reused_scratch_two_worker_ms": 30.04471575
+          },
+          {
+            "stock_ms": 41.246121,
+            "reused_scratch_serial_ms": 41.778677,
+            "reused_scratch_two_worker_ms": 28.333574375
+          },
+          {
+            "stock_ms": 40.324569875,
+            "reused_scratch_serial_ms": 42.596110375,
+            "reused_scratch_two_worker_ms": 28.7339945
+          },
+          {
+            "stock_ms": 43.69457325,
+            "reused_scratch_serial_ms": 43.178800875,
+            "reused_scratch_two_worker_ms": 32.571395625
+          },
+          {
+            "stock_ms": 41.9381705,
+            "reused_scratch_serial_ms": 42.368438,
+            "reused_scratch_two_worker_ms": 28.390831625
+          },
+          {
+            "stock_ms": 55.256767375,
+            "reused_scratch_serial_ms": 49.416065875,
+            "reused_scratch_two_worker_ms": 33.756748625
+          }
+        ],
+        "q_moduli": [
+          "8796090007553",
+          "1125899908022273",
+          "34359214081",
+          "34362228737",
+          "34362359809",
+          "34357116929",
+          "34356068353",
+          "34353184769",
+          "34352398337",
+          "34367471617",
+          "34367733761",
+          "34367864833",
+          "34368258049",
+          "34351742977",
+          "1152921504606584833",
+          "1125899903827969",
+          "1125899911168001",
+          "1125899902124033",
+          "1125899913527297",
+          "1125899915100161",
+          "1125899915231233",
+          "1125899915886593",
+          "1125899921391617",
+          "562949951979521",
+          "562949955125249"
+        ],
+        "p_moduli": [
+          "72057594038321153",
+          "72057594036879361",
+          "72057594035306497",
+          "72057594040680449",
+          "72057594034913281",
+          "72057594042646529"
+        ]
+      }
+    ]
+  },
+  "projection_arithmetic_width": {
+    "timed_region": "Host write of encoded diagonals, OpenCL projection kernel, and host readback. Rotations and kernel setup were prepared before timing.",
+    "parity": "Every output word from both variants compared with independent modular dot products.",
+    "warmup_pairs": 1,
+    "alternating_arm_order": true,
+    "device": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+    "ring_degree": 65536,
+    "moduli": [
+      1073479681,
+      1071513601,
+      1070727169,
+      1068236801,
+      1065484289,
+      1064697857,
+      1062862849
+    ],
+    "baby_rotations": 32,
+    "diagonal_degree": 1024,
+    "buffer_word_bits": 64,
+    "words_checked_per_arm_including_warmup": 6422528,
+    "timed_pairs": [
+      {
+        "ulong_arithmetic_ms": 4.772472,
+        "uint_arithmetic_ms": 2.660303
+      },
+      {
+        "ulong_arithmetic_ms": 4.636254,
+        "uint_arithmetic_ms": 2.467905
+      },
+      {
+        "ulong_arithmetic_ms": 4.834331,
+        "uint_arithmetic_ms": 2.596523
+      },
+      {
+        "ulong_arithmetic_ms": 4.382737,
+        "uint_arithmetic_ms": 2.320097
+      },
+      {
+        "ulong_arithmetic_ms": 4.796831,
+        "uint_arithmetic_ms": 2.459365
+      },
+      {
+        "ulong_arithmetic_ms": 4.781592,
+        "uint_arithmetic_ms": 2.516715
+      }
+    ]
+  }
+}

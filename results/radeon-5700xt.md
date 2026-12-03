@@ -690,6 +690,21 @@ exec "$binary" -evaluate -block-log-n 16 -gpu 'RX 5700 XT' \
 
 After the session exits, inspect the bootstrap samples with `go tool pprof -top -cum -tagfocus='phase=bootstrap' radeon-refresh.pprof`.
 
+#### Screen modulus conversion and projection arithmetic
+
+Lattigo's `ModDownQPtoQNTT` converts key-switch results from the extended modulus back to the ciphertext modulus. An isolated CPU benchmark used the degree-65,536 modulus chains from the tuned evaluator. It compared Lattigo v6.2.0 with a serial scratch-reuse variant and a two-worker variant. The workers split the forward and inverse transforms by prime. All three used the same basis extension between those transforms. The run warmed the three arms once, then timed six groups of eight inputs per shape and rotated the arm order. Both variants agreed with Lattigo on every checked output residue. [Raw pairs and primes](radeon-arithmetic-screen.json)
+
+| Shape | Stock median | Serial scratch reuse | Two workers | Paired median reduction with two workers |
+|---|---:|---:|---:|---:|
+| Residual level 6 | 14.29 ms | 14.06 ms | 9.73 ms | 32.6% |
+| Residual level 10 | 21.18 ms | 21.18 ms | 13.04 ms | 35.1% |
+| Bootstrap level 18 | 31.96 ms | 31.30 ms | 24.85 ms | 27.8% |
+| Bootstrap level 24 | 41.59 ms | 42.89 ms | 29.39 ms | 30.0% |
+
+The two-worker variant finished sooner in all six timed groups for each shape. These timings cover one polynomial at a time.
+
+A separate RX 5700 XT test measured a synthetic projection group at degree 65,536 with seven 30-bit primes and 32 baby rotations. Both kernels used the same 64-bit buffers and transfer sizes. The warm median fell from 4.777 ms with 64-bit arithmetic to 2.492 ms with 32-bit arithmetic. The ranges were 4.383 to 4.834 ms and 2.320 to 2.660 ms across six alternating pairs. Every result agreed with an independent modular dot product. The screen covers a 30-bit projection group. The tuned decoder uses a different modulus chain. [OpenCL measurements](radeon-arithmetic-screen.json)
+
 #### Factor the tuned refresh transforms
 
 The factored layout reduced the two transforms from 253 to 107 total diagonals and from 36 to 22 measured Radeon key-switch products per refresh. The tuned residual parameters stayed fixed at degree 65,536 with 14 modulus primes. Five 56-bit auxiliary primes kept the candidate's bootstrap modulus below the stock layout's value. An earlier run with seven 40-bit auxiliary primes failed the first decrypted comparison. [Matched measurements and rejected trial](radeon-tuned-refresh-layout.json)
@@ -781,7 +796,7 @@ Measure the first wall interval from client launch through receipt of the first 
 
 Fit an affine map from the shared normalized input to the channel features. Add the projected offset to the polynomial coefficients during export so the evaluator runs the same shared-normalization circuit. The fit for each selected block uses activations produced by the preceding adapted blocks.
 
-The validation sweep completed five layouts before its 20-minute limit. Both 12-block fits passed the preset validation thresholds. The completed 16- and 20-block fits missed them. Choose by block count and then validation loss. The selected 12-block fit reproduced its validation metrics during replay before scoring the test split.
+The validation sweep completed five layouts before its 20-minute limit. Both 12-block fits passed the preset validation thresholds. The completed 16- and 20-block fits missed them. Choose by block count and then validation loss. The replay command below reproduced the complete validation and test report and the fitted map archive byte for byte.
 
 The test used 5,120 scored WikiText-2 tokens in fresh windows. Perplexity was 30.33 for the original checkpoint, 30.79 for the verified eight-block adaptation, and 31.11 for the 12-block adaptation. The 12-block model matched 4,731 of the original model's top choices. Its perplexity was 1.0% higher than the eight-block model's. [Quality and encrypted results](radeon-ssm-affine-normalization.json)
 
