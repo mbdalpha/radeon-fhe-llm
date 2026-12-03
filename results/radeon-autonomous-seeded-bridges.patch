@@ -436,3 +436,81 @@ index a2f031d..8e6128e 100644
  		fmt.Fprintf(os.Stderr, "Seeded expansion: residual %s, refresh %s\n",
  			residualExpanded.Sub(started).Round(time.Millisecond), time.Since(residualExpanded).Round(time.Millisecond))
  	}
+diff --git a/ckks/seeded_bridge_wire_test.go b/ckks/seeded_bridge_wire_test.go
+new file mode 100644
+index 0000000..6a06e7d
+--- /dev/null
++++ b/ckks/seeded_bridge_wire_test.go
+@@ -0,0 +1,72 @@
++package main
++
++import (
++	"encoding/json"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++)
++
++type switchWireCounter int64
++
++func (c *switchWireCounter) Write(data []byte) (int, error) {
++	*c += switchWireCounter(len(data))
++	return len(data), nil
++}
++
++func TestSeededBootstrapSwitchWireSizes(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	sparse, err := sparseSwitchParameters(settings.BootstrappingParameters)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wireSize := func(params rlwe.ParameterProvider, compressed bool) int64 {
++		t.Helper()
++		key := rlwe.NewEvaluationKey(params, rlwe.EvaluationKeyParameters{Compressed: compressed})
++		if compressed {
++			key.Seed = &[32]byte{}
++		}
++		var wire switchWireCounter
++		n, err := key.WriteTo(&wire)
++		if err != nil || n != int64(wire) || n != int64(key.BinarySize()) {
++			t.Fatalf("switch-key serializer reported %d, wrote %d, expected %d: %v", n, wire, key.BinarySize(), err)
++		}
++		return int64(wire)
++	}
++	type keyBytes struct {
++		Expanded int64 `json:"expanded_bytes"`
++		Seeded   int64 `json:"seeded_bytes"`
++	}
++	denseToSparse := keyBytes{wireSize(sparse, false), wireSize(sparse, true)}
++	sparseToDense := keyBytes{wireSize(settings.BootstrappingParameters, false), wireSize(settings.BootstrappingParameters, true)}
++	saved := denseToSparse.Expanded - denseToSparse.Seeded + sparseToDense.Expanded - sparseToDense.Seeded
++	if saved != 101713472 {
++		t.Fatalf("measured wire saving = %d, want 101713472", saved)
++	}
++	report := struct {
++		Scope         string   `json:"scope"`
++		RingDegree    int      `json:"ring_degree"`
++		DenseToSparse keyBytes `json:"dense_to_sparse"`
++		SparseToDense keyBytes `json:"sparse_to_dense"`
++		BytesSaved    int64    `json:"serialized_bytes_saved"`
++	}{"Serialized key shapes at the production degree and moduli. The test allocates zero coefficient buffers and measures both wire encodings.", params.N(), denseToSparse, sparseToDense, saved}
++	data, err := json.MarshalIndent(report, "", "  ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("\n%s", data)
++	if path := os.Getenv("RADEON_BRIDGE_WIRE_REPORT"); path != "" {
++		if err := os.WriteFile(path, append(data, '\n'), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

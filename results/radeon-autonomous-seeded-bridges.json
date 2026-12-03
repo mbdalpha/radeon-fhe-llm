@@ -9,5 +9,18 @@
   "target_ring_degree": 65536,
   "target_wire_bytes_saved": 101713472,
   "expected_autonomous_request_bytes": 6538520707,
-  "expected_request_bytes_with_trimmed_rotations": 6444147171
+  "expected_request_bytes_with_trimmed_rotations": 6444147171,
+  "production_serialization": {
+    "scope": "Serialized key shapes at the production degree and moduli. The test allocates zero coefficient buffers and measures both wire encodings.",
+    "ring_degree": 65536,
+    "dense_to_sparse": {
+      "expanded_bytes": 2097248,
+      "seeded_bytes": 1048672
+    },
+    "sparse_to_dense": {
+      "expanded_bytes": 201329968,
+      "seeded_bytes": 100665072
+    },
+    "serialized_bytes_saved": 101713472
+  }
 }
