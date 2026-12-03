@@ -112,6 +112,8 @@ The 128-way layout returned the exact one-hot mask on all five synthetic 50,277-
 
 Run `python3 results/screen-radeon-hierarchical-selector.py` with NumPy installed to repeat the screen.
 
+With the adapted checkpoint's tied head and final-block fixture, the five-level hierarchy with four amplification stages reproduced the expected token on all six recorded activations in the rounded plaintext screen. The same layout with two amplification stages selected the expected token in five rows, and its worst mask L1 error was 1.61. The full-width screen evaluates the layout and comparison polynomials without ciphertext refresh or noise. Pass `--head` and `--fixture` to the same script to include these rows. [Trained score screen](radeon-hierarchical-selector-trained.json)
+
 #### Verify a packed merge in CKKS
 
 The CPU test packed two independent groups of sixteen scores into 512 slots. Ten peer transpose rotations placed the comparison inputs. The corrected circuit reproduced the winner masks with a maximum absolute error of 7.67 × 10⁻¹⁰ and the group maxima with an error of 3.63 × 10⁻¹⁰. The test used ring degree 1,024 and three refreshes. [Encrypted merge measurements](radeon-packed-hierarchical-merge.json)
@@ -121,6 +123,14 @@ The failing control marked the final comparison polynomial as even-only. The eva
 Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [packed merge test patch](radeon-packed-hierarchical-merge-test.patch). Run `go -C ckks test -p 1 -v -count=1 -run '^TestPackedHierarchicalMerge$' .`.
 
 The same layout also carried two encrypted group maxima into a second comparison. The circuit broadcast the winning group weight and multiplied it by the local winner weights. Across two fresh-key CPU runs on 32 synthetic candidates, both runs selected candidate 25 with a maximum final weight error of 1.96 × 10⁻⁹. The closest scores within a group differed by 1.00 × 10⁻⁵, and the two group winners differed by 1.25 × 10⁻⁵. The group stage and final stage used three refreshes each. Run `TestPackedHierarchyFeedsParentSelection` with the same patches and set `RADEON_PACKED_PARENT_REPORT` to save a JSON result. [Two-stage measurements](radeon-packed-hierarchy-parent.json)
+
+#### Carry a paired encrypted score vector through the hierarchy
+
+The CPU circuit split one encrypted complex vector into two real score lanes, compared each pair of scores, then reduced the packed slots through groups of 2, 2, 4, 16, and 2. A balanced product combined the local weights with the lane weights into two encrypted masks. The client verified all 1,024 mask slots, including padding. Both fresh-key trials selected token 723 from 786 synthetic candidates, with a top-two margin of 10⁻⁵ and a worst mask L1 error of 1.84 × 10⁻⁸. [Paired hierarchy measurements](radeon-paired-packed-hierarchy.json)
+
+The circuit applied a positive offset during weighted score reductions and removed it before refreshing a group maximum. Reserving extra levels and balancing the mask product eliminated refreshes during mask construction and left two levels for feedback. The forward selection still took 21 refreshes on this public, small-ring test. The full-width Radeon refresh measurements above cover one refresh at ring degree 65,536. Running this selector at full vocabulary width remains open.
+
+Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [paired hierarchy test patch](radeon-paired-packed-hierarchy-test.patch). Run `go -C ckks test -p 1 -v -count=1 -run '^TestPairedPackedVocabularyHierarchy$' .` and set `RADEON_PAIRED_PACKED_HIERARCHY_REPORT` to save a JSON report.
 
 ## Pack the embedding feedback
 
@@ -149,6 +159,14 @@ Starting from the base checkout, apply the [vocabulary patch](radeon-vocabulary-
 The medium sign composition used two CPU refreshes and returned the same token 806 from the same eight candidates. The normalized top-two margin was 0.00213. CPU projection and selection took 30.42 seconds with the medium composition and 62.15 seconds with the original four-refresh composition. The medium run's maximum embedding error was 7.21 × 10⁻⁸ across the 1,024 channels. Each arm ran once with fresh keys. The CPU timing excludes key setup, GPU feedback, and decryption. Keep the tighter profile for margins near 10⁻⁵, where the medium profile spread the encrypted weight across candidates in the matched CPU test above. [Medium composition measurements](radeon-candidate-feedback-medium.json)
 
 Apply the [medium composition test patch](radeon-candidate-feedback-medium-test.patch) after the three patches above and rerun `TestRadeonFeedbackFromEncryptedScores` with the same fixtures.
+
+#### Project an embedding directly from eight public candidates
+
+The encrypted candidate mask repeats every eight slots. Eight public diagonals can map that pattern directly to the 1,024 hidden channels in one rescale. The diagnostic compared that CPU projection with the Radeon full-width embedding using the same encrypted selection. The direct projection took 0.422 seconds and the full-width projection took 15.22 seconds. The latter timer excludes mask construction and the CPU residue check. The direct path retained three levels at the block scale and matched the reference embedding within 3.05 × 10⁻⁷. The full-width path matched within 3.13 × 10⁻⁸. Each path ran once. The direct path is specialized to the eight public candidates. [Direct and full-width measurements](radeon-candidate-direct-embedding.json)
+
+Apply the [direct embedding test patch](radeon-candidate-direct-embedding-test.patch) after the medium composition patch. Run `TestRadeonDirectEmbeddingFromEncryptedScores` with the same fixtures and OpenCL setup. `TestCandidateEmbeddingSlotLayout` exercises the slot layout with a synthetic mask on the CPU.
+
+A separate run started from the native 1,024-slot hidden layout. It selected token 806, but the projected scores exceeded the 2 × 10⁻⁶ error gate. The worst score error was 2.44 × 10⁻⁶. Reproduce the negative result with the [native input patch](radeon-candidate-native-input-test.patch) after the medium composition patch. [Native layout measurements](radeon-candidate-native-input.json)
 
 ### Prepare the recurrent reference
 

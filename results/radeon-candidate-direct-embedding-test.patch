@@ -1,0 +1,185 @@
+diff --git a/ckks/selector_radeon_feedback_test.go b/ckks/selector_radeon_feedback_test.go
+--- a/ckks/selector_radeon_feedback_test.go
++++ b/ckks/selector_radeon_feedback_test.go
+@@ -13,7 +13,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/utils"
+ )
+ 
+-func TestRadeonFeedbackFromEncryptedScores(t *testing.T) {
++func TestRadeonDirectEmbeddingFromEncryptedScores(t *testing.T) {
+ 	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
+ 	fixturePath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
+ 	if headPath == "" || fixturePath == "" {
+@@ -161,6 +161,19 @@
+ 	}
+ 	feedbackSeconds := time.Since(feedbackStarted).Seconds()
+ 
++	directStarted := time.Now()
++	direct, err := projectCandidateEmbedding(eval, encoder, selection, head, tokens)
++	if err != nil {
++		t.Fatal(err)
++	}
++	directSeconds := time.Since(directStarted).Seconds()
++	baselineStarted := time.Now()
++	baseline, _, err := p.embeddingFeedback(evalFeedback, masks, gpu, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	baselineSeconds := time.Since(baselineStarted).Seconds()
++
+ 	// Decrypt only after both parts of the evaluator have returned.
+ 	decodedScores := make([]float64, 1<<leagueLogSlots)
+ 	if err := encoder.Decode(decrypter.DecryptNew(scores), decodedScores); err != nil {
+@@ -196,6 +209,23 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	feedbackError := func(ct *rlwe.Ciphertext) valueError {
++		t.Helper()
++		if err := encoder.Decode(decrypter.DecryptNew(ct), values); err != nil {
++			t.Fatal(err)
++		}
++		gap, err := checkValues(values, head.embed(tokens[winner]), 2e-6, 2e-5)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return gap
++	}
++	directGap, baselineGap := feedbackError(direct), feedbackError(baseline)
++	if !direct.Scale.InDelta(params.DefaultScale(), 27) {
++		t.Fatal("direct embedding did not reach the block scale after one rescale")
++	}
++	t.Logf("direct embedding %.3f s, full-width embedding %.3f s, direct error %.9g",
++		directSeconds, baselineSeconds, directGap.MaxAbsolute)
+ 	groups := p.inputs / p.baby
+ 	passed := selected == tokens[winner] && maxScoreError < 2e-6 && maskL1 < 2e-4 &&
+ 		gap.MaxAbsolute < 2e-6 && gap.RelativeRMS < 2e-5 && feedback.Level() == 0 &&
+@@ -213,6 +243,9 @@
+ 			"opencl_groups": len(stats.GroupSeconds), "exact_opencl_residues": stats.Coefficients,
+ 			"cpu_projection_and_selection_seconds": selectorSeconds, "radeon_feedback_diagnostic_seconds": feedbackSeconds,
+ 			"bootstrap_key_bytes": keyBytes, "passed": passed,
++			"direct_embedding_seconds": directSeconds, "full_width_embedding_seconds": baselineSeconds,
++			"direct_embedding_level": direct.Level(), "direct_embedding_log_scale": math.Log2(direct.Scale.Float64()),
++			"direct_embedding_max_error": directGap.MaxAbsolute, "full_width_embedding_max_error": baselineGap.MaxAbsolute,
+ 		}); err != nil {
+ 			t.Fatal(err)
+ 		}
+@@ -222,3 +255,46 @@
+ 		t.Fatal("encrypted score projection, selection, or feedback missed its precision gate")
+ 	}
+ }
++
++// The selection repeats every eight slots. A public diagonal for each shift
++// gives each hidden channel one term from every candidate.
++func projectCandidateEmbedding(eval *ckks.Evaluator, encoder *ckks.Encoder, selection *rlwe.Ciphertext,
++	head clientHead, tokens [leagueWidth]int,
++) (*rlwe.Ciphertext, error) {
++	params := eval.GetParameters()
++	expanded := selection.CopyNew()
++	expanded.LogDimensions.Cols = blockLogSlots
++	weights := ckks.NewPlaintext(*params, expanded.Level())
++	weights.LogDimensions = expanded.LogDimensions
++	modulus := rlwe.NewScale(params.Q()[expanded.Level()])
++	weights.Scale = params.DefaultScale().Mul(modulus).Div(expanded.Scale)
++	diagonal := make([]float64, blockWidth)
++	var sum *rlwe.Ciphertext
++	for shift := range leagueWidth {
++		shifted := expanded
++		if shift != 0 {
++			var err error
++			shifted, err = eval.RotateNew(expanded, shift)
++			if err != nil {
++				return nil, err
++			}
++		}
++		for channel := range diagonal {
++			token := tokens[(channel+shift)%leagueWidth]
++			diagonal[channel] = float64(head.weights[token*blockWidth+channel])
++		}
++		if err := encoder.Encode(diagonal, weights); err != nil {
++			return nil, err
++		}
++		if sum == nil {
++			var err error
++			sum, err = eval.MulNew(shifted, weights)
++			if err != nil {
++				return nil, err
++			}
++		} else if err := eval.MulThenAdd(shifted, weights, sum); err != nil {
++			return nil, err
++		}
++	}
++	return sum, eval.Rescale(sum, sum)
++}
+diff --git a/ckks/selector_direct_layout_test.go b/ckks/selector_direct_layout_test.go
+new file mode 100644
+index 0000000..ac82f4a
+--- /dev/null
++++ b/ckks/selector_direct_layout_test.go
+@@ -0,0 +1,66 @@
++package main
++
++import (
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestCandidateEmbeddingSlotLayout(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 11, LogQ: []int{43, 50, 35}, LogP: []int{51}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	kgen := rlwe.NewKeyGenerator(params)
++	secret := kgen.GenSecretKeyNew()
++	var rotations []uint64
++	for shift := 1; shift < leagueWidth; shift++ {
++		rotations = append(rotations, params.GaloisElement(shift))
++	}
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, kgen.GenGaloisKeysNew(rotations, secret)...))
++	encoder := ckks.NewEncoder(params)
++	mask := ckks.NewPlaintext(params, params.MaxLevel())
++	mask.LogDimensions.Cols = leagueLogSlots
++	mask.Scale = rlwe.NewScale(1 << 43)
++	values := make([]float64, mask.Slots())
++	var tokens [leagueWidth]int
++	head := clientHead{weights: make([]float32, leagueWidth*blockWidth)}
++	for i := range values {
++		values[i] = float64(i%leagueWidth+1) / 64
++	}
++	expected := make([]float64, blockWidth)
++	for candidate := range leagueWidth {
++		tokens[candidate] = leagueWidth - 1 - candidate
++		for channel := range blockWidth {
++			weight := float32((candidate+3)*(channel%17-8)) / 256
++			head.weights[tokens[candidate]*blockWidth+channel] = weight
++			expected[channel] += values[candidate] * float64(weight)
++		}
++	}
++	if err := encoder.Encode(values, mask); err != nil {
++		t.Fatal(err)
++	}
++	encrypted, err := rlwe.NewEncryptor(params, secret).EncryptNew(mask)
++	if err != nil {
++		t.Fatal(err)
++	}
++	out, err := projectCandidateEmbedding(eval, encoder, encrypted, head, tokens)
++	if err != nil {
++		t.Fatal(err)
++	}
++	got := make([]float64, blockWidth)
++	if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(out), got); err != nil {
++		t.Fatal(err)
++	}
++	gap, err := checkValues(got, expected, 2e-6, 2e-5)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if out.Level() != encrypted.Level()-1 || !out.Scale.InDelta(params.DefaultScale(), 27) {
++		t.Fatal("embedding did not reach the block scale in one rescale")
++	}
++	t.Logf("maximum embedding error %.9g", gap.MaxAbsolute)
++}

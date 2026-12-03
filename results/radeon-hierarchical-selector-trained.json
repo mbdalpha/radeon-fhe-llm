@@ -1,0 +1,973 @@
+{
+  "scope": "Full-vocabulary plaintext screen with rounding at polynomial and reduction boundaries. No ciphertext noise or timing.",
+  "vocabulary": 50277,
+  "fractional_bits": 35,
+  "inputs": {
+    "head": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+    "fixture": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+    "public_logit_divisor": 64
+  },
+  "peer_layout_checks": {
+    "binary": [
+      {
+        "child_width": 1,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 2,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 4,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 8,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 16,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 32,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 64,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 128,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 256,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 512,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 1024,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 2048,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 4096,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 8192,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 16384,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      }
+    ],
+    "hierarchy_small_groups": [
+      {
+        "child_width": 1,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 2,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 4,
+        "arity": 4,
+        "direct_peer_rotations": 6,
+        "grouped_peer_rotations": 4
+      },
+      {
+        "child_width": 16,
+        "arity": 8,
+        "direct_peer_rotations": 14,
+        "grouped_peer_rotations": 6
+      },
+      {
+        "child_width": 128,
+        "arity": 16,
+        "direct_peer_rotations": 30,
+        "grouped_peer_rotations": 10
+      },
+      {
+        "child_width": 2048,
+        "arity": 16,
+        "direct_peer_rotations": 30,
+        "grouped_peer_rotations": 10
+      }
+    ],
+    "hierarchy_large_groups": [
+      {
+        "child_width": 1,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 2,
+        "arity": 2,
+        "direct_peer_rotations": 2,
+        "grouped_peer_rotations": 2
+      },
+      {
+        "child_width": 4,
+        "arity": 4,
+        "direct_peer_rotations": 6,
+        "grouped_peer_rotations": 4
+      },
+      {
+        "child_width": 16,
+        "arity": 16,
+        "direct_peer_rotations": 30,
+        "grouped_peer_rotations": 10
+      },
+      {
+        "child_width": 256,
+        "arity": 128,
+        "direct_peer_rotations": 254,
+        "grouped_peer_rotations": 30
+      }
+    ]
+  },
+  "comparison_waves_including_lane_pair": {
+    "binary": 16,
+    "hierarchy_small_groups": 7,
+    "hierarchy_large_groups": 6
+  },
+  "cases": [
+    {
+      "case": "margin_0.01",
+      "margin": 0.010000000000000009,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 1024,
+          "found": 1024,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 1024,
+          "found": 1024,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 1024,
+          "found": 1024,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 1024,
+          "found": 1024,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 1024,
+          "found": 1024,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 1024,
+          "found": 1024,
+          "smallest_group_weight_sum": 0.9474398508609738,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        }
+      ]
+    },
+    {
+      "case": "margin_0.00147",
+      "margin": 0.001469999999999999,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 0.8569288222061004,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        }
+      ]
+    },
+    {
+      "case": "margin_2.3e-05",
+      "margin": 2.2999999999995246e-05,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32768,
+          "found": 32768,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32768,
+          "found": 32768,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 32768,
+          "found": 32768,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32768,
+          "found": 32768,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 32768,
+          "found": 32768,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 32768,
+          "found": 32768,
+          "smallest_group_weight_sum": 0.7348596017982345,
+          "mask_l1_error": 0.9059818969108164,
+          "winner_weight": 0.5470090515445918,
+          "maximum_score_absolute_error": 1.0418802266931593e-05
+        }
+      ]
+    },
+    {
+      "case": "margin_1e-05",
+      "margin": 1.0000000000010001e-05,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 50276,
+          "found": 50276,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 50276,
+          "found": 50276,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 50276,
+          "found": 50276,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 50276,
+          "found": 50276,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 50276,
+          "found": 50276,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.313216864370588e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 50276,
+          "found": 50276,
+          "smallest_group_weight_sum": 0.7962808741140179,
+          "mask_l1_error": 0.959045167081058,
+          "winner_weight": 0.520477416459471,
+          "maximum_score_absolute_error": 4.79524373075968e-06
+        }
+      ]
+    },
+    {
+      "case": "negative_tied_losers",
+      "margin": 0.009999999999999981,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0477368972416912e-11
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 0.5,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0477368972416912e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 128,
+          "smallest_group_weight_sum": 0.5,
+          "mask_l1_error": 1.5,
+          "winner_weight": 0.0,
+          "maximum_score_absolute_error": 0.10500000000000001
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 0.5,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0477368972416912e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 0.5,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0477368972416912e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 32767,
+          "found": 32767,
+          "smallest_group_weight_sum": 0.5,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0477368972416912e-11
+        }
+      ]
+    },
+    {
+      "case": "trained_1",
+      "margin": 0.0004825010713704561,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 0.42000319669023156,
+          "mask_l1_error": 0.0002321581996511668,
+          "winner_weight": 0.9998402096389327,
+          "maximum_score_absolute_error": 4.372715630436607e-05
+        }
+      ]
+    },
+    {
+      "case": "trained_2",
+      "margin": 0.00021996410742078408,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 1774,
+          "found": 1774,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.7699322910069704e-12
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 1774,
+          "found": 1774,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.7699322910069704e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 1774,
+          "found": 1774,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.7699322910069704e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 1774,
+          "found": 1774,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.7699322910069704e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 1774,
+          "found": 1774,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.7699322910069704e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 1774,
+          "found": 1774,
+          "smallest_group_weight_sum": 0.3739925867994316,
+          "mask_l1_error": 0.30529753051814623,
+          "winner_weight": 0.7425891011080239,
+          "maximum_score_absolute_error": 0.10538998021916444
+        }
+      ]
+    },
+    {
+      "case": "trained_3",
+      "margin": 5.6785054236990935e-05,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.2562009592265166e-11
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.2562009592265166e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.2562009592265166e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.2562009592265166e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.2562009592265166e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 0.32179730010102503,
+          "mask_l1_error": 0.04912152097676881,
+          "winner_weight": 0.9667134281189647,
+          "maximum_score_absolute_error": 0.00875461909362268
+        }
+      ]
+    },
+    {
+      "case": "trained_4",
+      "margin": 0.0004825010713704561,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.0180675313192777e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 806,
+          "found": 806,
+          "smallest_group_weight_sum": 0.42000319669023156,
+          "mask_l1_error": 0.0002321581996511668,
+          "winner_weight": 0.9998402096389327,
+          "maximum_score_absolute_error": 4.372715630436607e-05
+        }
+      ]
+    },
+    {
+      "case": "trained_5",
+      "margin": 0.00013015070266033778,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.3028869649822639e-11
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.3028869649822639e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.3028869649822639e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.3028869649822639e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 273,
+          "found": 273,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 1.3028869649822639e-11
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 273,
+          "found": 1157,
+          "smallest_group_weight_sum": 0.5187621950753964,
+          "mask_l1_error": 1.606860710424371,
+          "winner_weight": 0.0,
+          "maximum_score_absolute_error": 0.19826243263225968
+        }
+      ]
+    },
+    {
+      "case": "trained_6",
+      "margin": 2.2971780615756165e-05,
+      "results": [
+        {
+          "layout": "binary",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 247,
+          "found": 247,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.720974025739793e-12
+        },
+        {
+          "layout": "hierarchy_small_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 247,
+          "found": 247,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.720974025739793e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "signed",
+          "boosts": 4,
+          "expected": 247,
+          "found": 247,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.720974025739793e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 4,
+          "expected": 247,
+          "found": 247,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.720974025739793e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "normalized",
+          "boosts": 4,
+          "expected": 247,
+          "found": 247,
+          "smallest_group_weight_sum": 1.0,
+          "mask_l1_error": 0.0,
+          "winner_weight": 1.0,
+          "maximum_score_absolute_error": 9.720974025739793e-12
+        },
+        {
+          "layout": "hierarchy_large_groups",
+          "strategy": "shifted",
+          "boosts": 2,
+          "expected": 247,
+          "found": 247,
+          "smallest_group_weight_sum": 0.3878047257603612,
+          "mask_l1_error": 0.5867778252577409,
+          "winner_weight": 0.4762033167062327,
+          "maximum_score_absolute_error": 0.23147096073563414
+        }
+      ]
+    }
+  ]
+}

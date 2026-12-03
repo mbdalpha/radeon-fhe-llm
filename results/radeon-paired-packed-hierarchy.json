@@ -1,0 +1,96 @@
+{
+  "fresh_key_trials": [
+    {
+      "expected": 723,
+      "forward_refreshes_by_stage": [
+        2,
+        3,
+        4,
+        4,
+        4,
+        4
+      ],
+      "found": 723,
+      "mask_l1_error": 1.7291034777048094e-08,
+      "mask_level": 2,
+      "mask_refreshes": 0,
+      "max_winner_score_error": 6.348904095787589e-07,
+      "maximum_padding_weight": 7.564927233359873e-11,
+      "nearest_score_gap": 1e-05,
+      "passed": true,
+      "ring_degree": 1024,
+      "scope": "A CPU CKKS hierarchy starting with two encrypted score lanes and returning two encrypted masks.",
+      "slots": 512,
+      "valid_tokens": 786,
+      "winner_error_by_stage": [
+        4.948108589530875e-11,
+        5.562844348494522e-07,
+        5.561681920562833e-07,
+        5.568016020474076e-07,
+        6.348904095787589e-07
+      ],
+      "winner_weight": 1.0000000000857134
+    },
+    {
+      "expected": 723,
+      "forward_refreshes_by_stage": [
+        2,
+        3,
+        4,
+        4,
+        4,
+        4
+      ],
+      "found": 723,
+      "mask_l1_error": 1.836776528491565e-08,
+      "mask_level": 2,
+      "mask_refreshes": 0,
+      "max_winner_score_error": 7.450366518169105e-07,
+      "maximum_padding_weight": 8.227829413461419e-11,
+      "nearest_score_gap": 1e-05,
+      "passed": true,
+      "ring_degree": 1024,
+      "scope": "A CPU CKKS hierarchy starting with two encrypted score lanes and returning two encrypted masks.",
+      "slots": 512,
+      "valid_tokens": 786,
+      "winner_error_by_stage": [
+        1.2286438533237742e-10,
+        7.031094075848898e-07,
+        7.031442443850011e-07,
+        7.03720778094663e-07,
+        7.450366518169105e-07
+      ],
+      "winner_weight": 1.0000000005784921
+    }
+  ],
+  "centered_serial_fold_control": {
+    "descend_refreshes": 1,
+    "expected": 723,
+    "forward_refreshes_by_stage": [
+      2,
+      3,
+      3,
+      4,
+      4,
+      3
+    ],
+    "found": 723,
+    "mask_l1_error": 1.2768639490697703e-05,
+    "max_winner_score_error": 1.3212306624321712e-06,
+    "maximum_padding_weight": 2.1308293678504356e-08,
+    "nearest_score_gap": 1e-05,
+    "output_refreshes": 0,
+    "passed": false,
+    "ring_degree": 1024,
+    "scope": "A CPU CKKS hierarchy starting with two encrypted score lanes and returning two encrypted masks.",
+    "slots": 512,
+    "valid_tokens": 786,
+    "winner_error_by_stage": [
+      2.147203526092767e-10,
+      6.938147265600492e-07,
+      1.2872130619179245e-06,
+      1.2877878712291846e-06,
+      1.3212306624321712e-06
+    ]
+  }
+}

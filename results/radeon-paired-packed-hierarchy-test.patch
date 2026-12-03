@@ -1,0 +1,367 @@
+diff --git a/ckks/selector_paired_hierarchy_test.go b/ckks/selector_paired_hierarchy_test.go
+new file mode 100644
+index 0000000..704d705
+--- /dev/null
++++ b/ckks/selector_paired_hierarchy_test.go
+@@ -0,0 +1,361 @@
++package main
++
++import (
++	"math"
++	"math/big"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type packedSelectorDiagonal struct{ offset, baby, giant int }
++
++type packedSelectorLayer struct {
++	width, arity int
++	diagonals    []packedSelectorDiagonal
++}
++
++func newPackedSelectorLayer(width, arity int) packedSelectorLayer {
++	layer := packedSelectorLayer{width: width, arity: arity}
++	if width == 1 {
++		return layer
++	}
++	babyCount := int(math.Ceil(math.Sqrt(float64(2*arity - 1))))
++	for offset := 1 - arity; offset < arity; offset++ {
++		baby := (offset%babyCount + babyCount) % babyCount
++		layer.diagonals = append(layer.diagonals, packedSelectorDiagonal{
++			offset, baby * (width - 1), (offset - baby) * (width - 1),
++		})
++	}
++	return layer
++}
++
++func (layer packedSelectorLayer) rotations() []int {
++	if layer.width == 1 {
++		return []int{-1, 1}
++	}
++	var rotations []int
++	for _, d := range layer.diagonals {
++		rotations = append(rotations, d.baby, d.giant)
++	}
++	for offset := 1; offset < layer.arity; offset *= 2 {
++		rotations = append(rotations, offset, -offset, layer.width*offset, -layer.width*offset)
++	}
++	return rotations
++}
++
++func TestPairedPackedVocabularyHierarchy(t *testing.T) {
++	const logSlots = 9
++	const slots = 1 << logSlots
++	const validTokens = 786
++	const expected = slots + 211
++	const comparisonGap = 0.00001
++	var layers []packedSelectorLayer
++	width := 1
++	for _, arity := range []int{2, 2, 4, 16, 2} {
++		layers = append(layers, newPackedSelectorLayer(width, arity))
++		width *= arity
++	}
++	if width != slots {
++		t.Fatal("the hierarchy must cover every score slot")
++	}
++
++	logQ := []int{50, 50}
++	for len(logQ) < 14 {
++		logQ = append(logQ, 42)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: logQ, LogP: []int{51, 51}, LogDefaultScale: 42, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	var elements []uint64
++	elements = append(elements, params.GaloisElementForComplexConjugation())
++	for _, layer := range layers {
++		for _, offset := range layer.rotations() {
++			if offset != 0 {
++				elements = append(elements, params.GaloisElement(offset))
++			}
++		}
++	}
++	slices.Sort(elements)
++	kgen := rlwe.NewKeyGenerator(params)
++	secret := kgen.GenSecretKeyNew()
++	keys := rlwe.NewMemEvaluationKeySet(kgen.GenRelinearizationKeyNew(secret), kgen.GenGaloisKeysNew(slices.Compact(elements), secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	boot, _, err := newBootstrapper(params, logSlots, secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewEncryptor(params, secret)
++	verifier := rlwe.NewDecryptor(params, secret)
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	rotate := func(input *rlwe.Ciphertext, offset int) *rlwe.Ciphertext {
++		if offset == 0 {
++			return input
++		}
++		return must(eval.RotateNew(input, offset))
++	}
++
++	scores := make([]float64, 2*slots)
++	for token := range scores {
++		if token >= validTokens {
++			scores[token] = -0.5
++		} else {
++			scores[token] = -0.4 + float64(token)*0.0004
++		}
++	}
++	scores[expected] = 0.125
++	scores[expected-slots] = scores[expected] - comparisonGap
++	scores[387] = scores[expected] - 0.0000125
++	for i := 32; i < 48; i++ {
++		scores[i] = -0.02
++	}
++	lanes := make([]complex128, slots)
++	for i := range lanes {
++		lanes[i] = complex(scores[i], scores[i+slots])
++	}
++	plain := ckks.NewPlaintext(params, params.MaxLevel())
++	if err := encoder.Encode(lanes, plain); err != nil {
++		t.Fatal(err)
++	}
++	input := must(client.EncryptNew(plain))
++
++	composition := pairedSignCompositions()["tight"]
++	half := big.NewFloat(0.5)
++	last := composition[len(composition)-1].Clone()
++	for _, coefficient := range last.Coeffs {
++		coefficient[0].Mul(coefficient[0], half)
++	}
++	last.Coeffs[0][0].SetFloat64(0.5)
++	composition[len(composition)-1] = last
++	poly := polynomial.NewEvaluator(params, eval)
++	halfScale := params.DefaultScale().Div(rlwe.NewScale(2))
++	refreshes := 0
++	need := func(ct *rlwe.Ciphertext, levels int) *rlwe.Ciphertext {
++		if ct.Level() < levels {
++			refreshes++
++			out, err := refreshCiphertext(eval, boot, ct)
++			if err != nil {
++				t.Fatalf("refresh %d at level %d for %d levels: %v", refreshes, ct.Level(), levels, err)
++			}
++			return out
++		}
++		return ct
++	}
++	step := func(ct *rlwe.Ciphertext, remaining int) *rlwe.Ciphertext {
++		for i, polynomial := range composition {
++			levels := polynomial.Depth()
++			if i == len(composition)-1 {
++				levels += remaining
++			}
++			ct = must(poly.Evaluate(need(ct, levels), polynomial, halfScale))
++			ct.Scale = params.DefaultScale()
++			ct = must(eval.AddNew(ct, must(eval.ConjugateNew(ct))))
++		}
++		return ct
++	}
++
++	conjugate := must(eval.ConjugateNew(input))
++	left := must(eval.AddNew(input, conjugate))
++	right := must(eval.MulNew(must(eval.SubNew(input, conjugate)), complex(0, -1)))
++	left.Scale = left.Scale.Mul(rlwe.NewScale(2))
++	right.Scale = right.Scale.Mul(rlwe.NewScale(2))
++	if err := eval.SetScale(left, params.DefaultScale()); err != nil {
++		t.Fatal(err)
++	}
++	if err := eval.SetScale(right, params.DefaultScale()); err != nil {
++		t.Fatal(err)
++	}
++	delta := must(eval.SubNew(left, right))
++	laneGate := step(delta, 4)
++	value := must(eval.AddNew(right, must(multiplyRescale(eval, laneGate, delta))))
++	value = must(eval.AddNew(value, 0.5))
++	counts := []int{refreshes}
++	var stages []*rlwe.Ciphertext
++	var masks []*rlwe.Ciphertext
++	for _, layer := range layers {
++		start := refreshes
++		if value.Level() < 3 {
++			// Shifted scores are nonnegative for weighted maxima. Restore the
++			// centered representation during refresh to protect close scores.
++			centered := must(eval.SubNew(value, 0.5))
++			value = must(eval.AddNew(need(centered, 3), 0.5))
++		}
++		childWidth, arity := layer.width, layer.arity
++		parentWidth := childWidth * arity
++		babies := map[int]*rlwe.Ciphertext{0: value}
++		giants := make(map[int]*rlwe.Ciphertext)
++		selectSlots := func(hit func(int) bool) []float64 {
++			selected := make([]float64, slots)
++			for i := range selected {
++				if hit(i) {
++					selected[i] = 1
++				}
++			}
++			return selected
++		}
++		if childWidth == 1 {
++			even := selectSlots(func(i int) bool { return i%2 == 0 })
++			odd := selectSlots(func(i int) bool { return i%2 == 1 })
++			giants[0] = must(eval.AddNew(must(multiplyRescale(eval, rotate(value, 1), even)),
++				must(multiplyRescale(eval, rotate(value, -1), odd))))
++		}
++		for _, d := range layer.diagonals {
++			if babies[d.baby] == nil {
++				babies[d.baby] = rotate(value, d.baby)
++			}
++			public := selectSlots(func(i int) bool {
++				row := (i - d.giant + slots) % slots
++				return row%arity-row/childWidth%arity == d.offset
++			})
++			part := must(multiplyRescale(eval, babies[d.baby], public))
++			if giants[d.giant] == nil {
++				giants[d.giant] = part
++			} else {
++				giants[d.giant] = must(eval.AddNew(giants[d.giant], part))
++			}
++		}
++		var peers *rlwe.Ciphertext
++		for giant, sum := range giants {
++			part := rotate(sum, giant)
++			if peers == nil {
++				peers = part
++			} else {
++				peers = must(eval.AddNew(peers, part))
++			}
++		}
++		differences := must(eval.SubNew(value, peers))
++		remaining := 5 // Three levels to combine masks and two for downstream feedback.
++		if arity == 16 {
++			remaining = 4 // The widest layer takes the shorter path through the product tree.
++		}
++		if childWidth != 1 {
++			self := make([]float64, slots)
++			for i := range self {
++				if i%arity == i/childWidth%arity {
++					self[i] = 0.25
++				}
++			}
++			differences = must(eval.AddNew(differences, self))
++			for offset := 1; offset < arity; offset *= 2 {
++				remaining++
++			}
++			remaining++
++		}
++		weights := step(differences, remaining)
++		if childWidth != 1 {
++			for offset := 1; offset < arity; offset *= 2 {
++				weights = must(multiplyRescale(eval, weights, rotate(weights, offset)))
++			}
++			anchors := selectSlots(func(i int) bool { return i%arity == 0 })
++			weights = must(multiplyRescale(eval, weights, anchors))
++			for offset := 1; offset < arity; offset *= 2 {
++				weights = must(eval.AddNew(weights, rotate(weights, -offset)))
++			}
++		}
++		masks = append(masks, weights)
++		value = must(multiplyRescale(eval, weights, value))
++		for span := childWidth; span < parentWidth; span *= 2 {
++			value = must(eval.AddNew(value, rotate(value, span)))
++		}
++		parent := selectSlots(func(i int) bool { return i%parentWidth < childWidth })
++		value = must(multiplyRescale(eval, value, parent))
++		for span := childWidth; span < parentWidth; span *= 2 {
++			value = must(eval.AddNew(value, rotate(value, -span)))
++		}
++		counts = append(counts, refreshes-start)
++		stages = append(stages, value)
++	}
++	// Six factors fit in three multiplicative levels. Share the four
++	// other hierarchy masks between the two encrypted output lanes.
++	product := func(left, right *rlwe.Ciphertext) *rlwe.Ciphertext {
++		return must(multiplyRescale(eval, left, right))
++	}
++	base := product(product(masks[0], masks[1]), product(masks[2], masks[4]))
++	rightGate := must(eval.AddNew(must(eval.MulNew(laneGate, -1)), 1.0))
++	outputs := []*rlwe.Ciphertext{
++		product(base, product(masks[3], laneGate)),
++		product(base, product(masks[3], rightGate)),
++	}
++	for _, output := range outputs {
++		if output.Level() < 2 {
++			t.Fatal("the winner masks must retain two rescale levels for feedback")
++		}
++	}
++
++	decoded := make([]float64, slots)
++	var maxWinnerScoreError float64
++	winnerSlot := expected % slots
++	var winnerScoreErrors []float64
++	for i, stage := range stages {
++		if err := encoder.Decode(verifier.DecryptNew(stage), decoded); err != nil {
++			t.Fatal(err)
++		}
++		width := layers[i].arity * layers[i].width
++		start := winnerSlot / width * width
++		var stageError float64
++		for _, value := range decoded[start : start+width] {
++			stageError = math.Max(stageError, math.Abs(value-0.5-scores[expected]))
++		}
++		maxWinnerScoreError = math.Max(maxWinnerScoreError, stageError)
++		winnerScoreErrors = append(winnerScoreErrors, stageError)
++
++	}
++	var maskError, maximumPaddingWeight float64
++	bestWeight, found := math.Inf(-1), -1
++	for lane, output := range outputs {
++		if err := encoder.Decode(verifier.DecryptNew(output), decoded); err != nil {
++			t.Fatal(err)
++		}
++		for i, weight := range decoded {
++			token := lane*slots + i
++			want := 0.0
++			if token == expected {
++				want = 1
++			}
++			maskError += math.Abs(weight - want)
++			if weight > bestWeight {
++				bestWeight, found = weight, token
++			}
++			if token >= validTokens {
++				maximumPaddingWeight = math.Max(maximumPaddingWeight, math.Abs(weight))
++			}
++		}
++	}
++	passed := found == expected && maskError < 2e-6 && maxWinnerScoreError < 2e-6
++	totalStageRefreshes := 0
++	for _, count := range counts {
++		totalStageRefreshes += count
++	}
++	if path := os.Getenv("RADEON_PAIRED_PACKED_HIERARCHY_REPORT"); path != "" {
++		if err := writeJSONReport(path, map[string]any{
++			"scope":       "A CPU CKKS hierarchy starting with two encrypted score lanes and returning two encrypted masks.",
++			"ring_degree": params.N(), "slots": slots, "valid_tokens": validTokens,
++			"expected": expected, "found": found, "nearest_score_gap": comparisonGap,
++			"mask_l1_error": maskError, "winner_weight": bestWeight, "maximum_padding_weight": maximumPaddingWeight,
++			"max_winner_score_error": maxWinnerScoreError, "winner_error_by_stage": winnerScoreErrors, "forward_refreshes_by_stage": counts,
++			"mask_refreshes": refreshes - totalStageRefreshes, "mask_level": min(outputs[0].Level(), outputs[1].Level()), "passed": passed,
++		}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	t.Logf("selected token %d at weight %.12g, mask L1 %.9g, winning score max error %.9g, path %d refreshes",
++		found, bestWeight, maskError, maxWinnerScoreError, refreshes)
++	if !passed {
++		t.Fatal("paired hierarchy missed the winner-mask precision gate")
++	}
++}

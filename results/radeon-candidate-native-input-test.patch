@@ -1,0 +1,95 @@
+diff --git a/ckks/selector_radeon_feedback_test.go b/ckks/selector_radeon_feedback_test.go
+--- a/ckks/selector_radeon_feedback_test.go
++++ b/ckks/selector_radeon_feedback_test.go
+@@ -49,11 +49,16 @@
+ 		comparisonKeys = append(comparisonKeys, params.GaloisElement(offset))
+ 	}
+ 	const projectionSlots = leagueWidth * blockWidth
+-	for stride := leagueWidth; stride < projectionSlots; stride *= 2 {
++	for stride := 1; stride < projectionSlots; stride *= 2 {
+ 		comparisonKeys = append(comparisonKeys, params.GaloisElement(stride))
+ 	}
++	for candidate := 1; candidate < leagueWidth; candidate++ {
++		offset := candidate * (blockWidth - 1)
++		comparisonKeys = append(comparisonKeys, params.GaloisElement(offset))
++	}
++	slices.Sort(comparisonKeys)
+ 	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(
+-		kgen.GenRelinearizationKeyNew(secret), kgen.GenGaloisKeysNew(comparisonKeys, secret)...,
++		kgen.GenRelinearizationKeyNew(secret), kgen.GenGaloisKeysNew(slices.Compact(comparisonKeys), secret)...,
+ 	))
+ 	feedbackKeys := append(p.galoisElements(), conjugation)
+ 	for stride := blockWidth; stride < p.slots; stride *= 2 {
+@@ -78,13 +83,11 @@
+ 	tokens := [leagueWidth]int{806, 1774, 273, 247, 32767, 32768, 50276, 2029}
+ 	const logitDivisor = 64
+ 	hidden := fixture.samples[0].output
+-	inputSlots := make([]float64, projectionSlots)
+ 	candidateTerms := make([]float64, projectionSlots)
+ 	var reference [leagueWidth]float64
+ 	for feature, activation := range hidden {
+ 		for column, token := range tokens {
+-			i := feature*leagueWidth + column
+-			inputSlots[i] = activation
++			i := column*blockWidth + feature
+ 			candidateTerms[i] = float64(head.gain[feature]) * float64(head.weights[token*blockWidth+feature]) / logitDivisor
+ 			reference[column] += activation * candidateTerms[i]
+ 		}
+@@ -97,14 +100,44 @@
+ 	}
+ 	winner := slices.Index(reference[:], ordered[leagueWidth-1])
+ 
+-	ciphertext, err := encryptBlockInput(params, encoder, client, inputSlots)
++	ciphertext, err := encryptBlockInput(params, encoder, client, hidden)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	started := time.Now()
+-	scores, err := multiplyRescale(eval, ciphertext, candidateTerms)
+-	if err != nil {
+-		t.Fatal(err)
++	ciphertext.LogDimensions.Cols = bits.Len(uint(projectionSlots)) - 1
++	products, err := multiplyRescale(eval, ciphertext, candidateTerms)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for offset := 1; offset < blockWidth; offset *= 2 {
++		rotated, err := eval.RotateNew(products, offset)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := eval.Add(products, rotated, products); err != nil {
++			t.Fatal(err)
++		}
++	}
++	var scores *rlwe.Ciphertext
++	for candidate := range leagueWidth {
++		anchor := make([]float64, projectionSlots)
++		anchor[candidate*blockWidth] = 1
++		score, err := multiplyRescale(eval, products, anchor)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if candidate != 0 {
++			score, err = eval.RotateNew(score, candidate*(blockWidth-1))
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++		if scores == nil {
++			scores = score
++		} else if err := eval.Add(scores, score, scores); err != nil {
++			t.Fatal(err)
++		}
+ 	}
+ 	for offset := leagueWidth; offset < projectionSlots; offset *= 2 {
+ 		rotated, err := eval.RotateNew(scores, offset)
+@@ -210,7 +243,7 @@
+ 			"selection_mask_scale_log2": math.Log2(masks[0].Scale.Float64()),
+ 			"max_embedding_error":       gap.MaxAbsolute, "relative_rms_embedding_error": gap.RelativeRMS,
+ 			"feedback_channels_checked": blockWidth, "selection_refreshes": refreshes, "sign_composition": "medium",
+-			"opencl_groups": len(stats.GroupSeconds), "exact_opencl_residues": stats.Coefficients,
++			"hidden_input_slots": blockWidth, "opencl_groups": len(stats.GroupSeconds), "exact_opencl_residues": stats.Coefficients,
+ 			"cpu_projection_and_selection_seconds": selectorSeconds, "radeon_feedback_diagnostic_seconds": feedbackSeconds,
+ 			"bootstrap_key_bytes": keyBytes, "passed": passed,
+ 		}); err != nil {
