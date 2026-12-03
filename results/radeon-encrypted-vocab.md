@@ -222,7 +222,7 @@ Prepare the trained recurrent feedback control and apply the [shorter comparison
 
 The shorter selector's first five comparison folds use rotations from 1,024 to 16,384 slots. The measured fold schedule places those rotations at levels 3, 7, or 12, below the residual profile's maximum level of 13. A reduced-ring check serialized and expanded trimmed keys at the required levels. At degree 1,024, both key versions produced the expected encrypted rotations. The largest decrypted error was below 2 × 10⁻⁶.
 
-The serialized keys at degrees 512 and 1,024 give a calculated saving of 96,470,720 bytes per request at degree 65,536. The candidate patch uses the same smaller rotation plan in the client and evaluator. Apply it after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). The full-model comparison with these keys awaits the device test. [Wire calculation and rotation checks](radeon-autonomous-rotation-key-trim.json) · [Candidate patch](radeon-autonomous-rotation-key-trim.patch)
+Serialization at degree 65,536 confirmed a saving of 96,470,720 bytes across the five keys. Both key versions read back and rotated all 32,768 slots at the scheduled levels. The largest decrypted error was 2.05 × 10⁻⁷. The candidate patch uses the same smaller rotation plan in the client and evaluator. Apply it after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). The full-model comparison with these keys awaits the device test. [Wire sizes and rotation checks](radeon-autonomous-rotation-key-trim.json) · [Candidate patch](radeon-autonomous-rotation-key-trim.patch)
 
 ```bash
 run=$(mktemp -d)
@@ -233,7 +233,7 @@ python3 results/plan-radeon-selector-refresh.py | \
 	 plan: [.shorter_replay.stages[1:6][] | {offset: (.active_slots / 2),
 	 input_level: (if .input_refresh then ($p.q | length) - 2 else .input_level end)}]}
 	' > "$run/rotation-key-fixture.json"
-go -C ckks run ../results/check-radeon-rotation-key-trim.go "$run/rotation-key-fixture.json"
+go -C ckks run ../results/check-radeon-rotation-key-trim.go -check-target "$run/rotation-key-fixture.json"
 ```
 
 #### Plan earlier refreshes for folded scores

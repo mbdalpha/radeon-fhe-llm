@@ -1,5 +1,5 @@
 {
-  "scope": "Serialize the two rotation key variants at degrees 512 and 1024. Check CKKS rotations at degree 1024. Calculate the wire saving at the target degree.",
+  "scope": "Serialize both rotation key variants at degrees 512 and 1024. Confirm the calculated byte sizes and CKKS rotations at the target degree.",
   "target_ring_degree": 65536,
   "rotations": [
     {
@@ -7,35 +7,40 @@
       "input_level": 7,
       "full_key_bytes_at_target_degree": 37749504,
       "trimmed_key_bytes_at_target_degree": 12583232,
-      "max_abs_decrypted_error_at_degree_1024": 1.515787692585313e-8
+      "max_abs_decrypted_error_at_degree_1024": 1.5182507306921167e-8,
+      "max_abs_decrypted_error_at_target_degree": 1.7005529151514764e-7
     },
     {
       "offset": 8192,
       "input_level": 3,
       "full_key_bytes_at_target_degree": 37749504,
       "trimmed_key_bytes_at_target_degree": 4194464,
-      "max_abs_decrypted_error_at_degree_1024": 1.3180441391091868e-8
+      "max_abs_decrypted_error_at_degree_1024": 1.5719231694077962e-8,
+      "max_abs_decrypted_error_at_target_degree": 1.8254654124416625e-7
     },
     {
       "offset": 4096,
       "input_level": 12,
       "full_key_bytes_at_target_degree": 37749504,
       "trimmed_key_bytes_at_target_degree": 35652320,
-      "max_abs_decrypted_error_at_degree_1024": 1.2486400025046862e-8
+      "max_abs_decrypted_error_at_degree_1024": 1.7730315229891325e-8,
+      "max_abs_decrypted_error_at_target_degree": 1.7663658513633607e-7
     },
     {
       "offset": 2048,
       "input_level": 3,
       "full_key_bytes_at_target_degree": 37749504,
       "trimmed_key_bytes_at_target_degree": 4194464,
-      "max_abs_decrypted_error_at_degree_1024": 1.4913470930411066e-8
+      "max_abs_decrypted_error_at_degree_1024": 1.4631001063469817e-8,
+      "max_abs_decrypted_error_at_target_degree": 2.045583877285928e-7
     },
     {
       "offset": 1024,
       "input_level": 12,
       "full_key_bytes_at_target_degree": 37749504,
       "trimmed_key_bytes_at_target_degree": 35652320,
-      "max_abs_decrypted_error_at_degree_1024": 2.1837504193822355e-8
+      "max_abs_decrypted_error_at_degree_1024": 1.5925040730557782e-8,
+      "max_abs_decrypted_error_at_target_degree": 1.6812665434851048e-7
     }
   ],
   "predicted_seeded_request_bytes_saved": 96470720

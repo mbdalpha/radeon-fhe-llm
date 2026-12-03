@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"os"
 	"strconv"
 
@@ -28,9 +30,10 @@ type fixture struct {
 
 type record struct {
 	rotation
-	FullBytes    int     `json:"full_key_bytes_at_target_degree"`
-	TrimmedBytes int     `json:"trimmed_key_bytes_at_target_degree"`
-	MaxError     float64 `json:"max_abs_decrypted_error_at_degree_1024"`
+	FullBytes      int      `json:"full_key_bytes_at_target_degree"`
+	TrimmedBytes   int      `json:"trimmed_key_bytes_at_target_degree"`
+	MaxError       float64  `json:"max_abs_decrypted_error_at_degree_1024"`
+	TargetMaxError *float64 `json:"max_abs_decrypted_error_at_target_degree,omitempty"`
 }
 
 func parseModuli(values []string) ([]uint64, error) {
@@ -96,7 +99,7 @@ func measure(f fixture, logN int) ([][2]int, []float64, error) {
 				return nil, nil, fmt.Errorf("serialized key size for %d: %d %v", shift, size, err)
 			}
 			sizes[i][j] = int(size)
-			if logN != 10 {
+			if logN == 9 {
 				continue
 			}
 			var received rlwe.GaloisKey
@@ -137,10 +140,12 @@ func sizeAt(fullDegree, small, medium int) int {
 }
 
 func run() error {
-	if len(os.Args) != 2 {
+	checkTarget := flag.Bool("check-target", false, "also serialize and use both key variants at the target ring degree")
+	flag.Parse()
+	if flag.NArg() != 1 {
 		return fmt.Errorf("provide the rotation plan JSON")
 	}
-	file, err := os.Open(os.Args[1])
+	file, err := os.Open(flag.Arg(0))
 	if err != nil {
 		return err
 	}
@@ -148,6 +153,9 @@ func run() error {
 	var input fixture
 	if err := json.NewDecoder(file).Decode(&input); err != nil {
 		return err
+	}
+	if input.Degree < 1024 || bits.OnesCount(uint(input.Degree)) != 1 {
+		return fmt.Errorf("the target ring degree must be a power of two of at least 1024")
 	}
 	first, _, err := measure(input, 9)
 	if err != nil {
@@ -165,15 +173,29 @@ func run() error {
 		if trim >= full {
 			return fmt.Errorf("rotation %d did not get smaller", rotation.Offset)
 		}
-		rows[i] = record{rotation, full, trim, errors[i]}
+		rows[i] = record{rotation: rotation, FullBytes: full, TrimmedBytes: trim, MaxError: errors[i]}
 		saving += full - trim
+	}
+	scope := "Serialize the two rotation key variants at degrees 512 and 1024. Check CKKS rotations at degree 1024. Calculate the wire saving at the target degree."
+	if *checkTarget {
+		actual, targetErrors, err := measure(input, bits.Len(uint(input.Degree))-1)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			if actual[i] != [2]int{rows[i].FullBytes, rows[i].TrimmedBytes} {
+				return fmt.Errorf("target key sizes differ from the wire calculation for rotation %d: %v", rows[i].Offset, actual[i])
+			}
+			rows[i].TargetMaxError = &targetErrors[i]
+		}
+		scope = "Serialize both rotation key variants at degrees 512 and 1024. Confirm the calculated byte sizes and CKKS rotations at the target degree."
 	}
 	report := struct {
 		Scope        string   `json:"scope"`
 		TargetDegree int      `json:"target_ring_degree"`
 		Rows         []record `json:"rotations"`
 		SavedBytes   int      `json:"predicted_seeded_request_bytes_saved"`
-	}{"Serialize the two rotation key variants at degrees 512 and 1024. Check CKKS rotations at degree 1024. Calculate the wire saving at the target degree.", input.Degree, rows, saving}
+	}{scope, input.Degree, rows, saving}
 	writer := json.NewEncoder(os.Stdout)
 	writer.SetIndent("", "  ")
 	return writer.Encode(report)
