@@ -1,0 +1,2321 @@
+{
+  "scope": "Float64 comparisons on six public trained score rows. The stress lowers the winning logit and raises all others. No simulated refresh, rescale or encryption noise.",
+  "inputs": {
+    "head": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+    "fixture": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70"
+  },
+  "mask_l1_limit": 0.0002,
+  "max_stage_error_limit": 2e-05,
+  "arms": [
+    {
+      "plan": "current",
+      "per_logit_stress": 0,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5476467864661236,
+        0.4904804962227991,
+        0.4777223930681946,
+        0.44400735602921376,
+        0.44969903228087005,
+        0.43778624225246754,
+        0.33660418105962747,
+        0.24687984043893724,
+        0.19982367451148003,
+        0.21156825158137466,
+        0.16624922179398038,
+        0.11769362106629111,
+        0.13584707960512227,
+        0.06176013713541833
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 2.5866563541521864e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 2.7755575615628914e-16,
+          "max_stage_error": 2.587066791413621e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 2.592395948262504e-07,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 2.5866563541521864e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 2.586507534642953e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 3.055032396042084e-07,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "one-boost",
+      "per_logit_stress": 0,
+      "passed": 4,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4904804962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4503717547798133,
+        0.4377862422528667,
+        0.33660425541675437,
+        0.2468798404389399,
+        0.20048920829902353,
+        0.21156797764244578,
+        0.1662489347220252,
+        0.11771450387912344,
+        0.13599092544596095,
+        0.0617601422341942
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125782e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 7.658707001922949e-12,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.06767117868370524,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": false
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125782e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 3.446388846228832e-05,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 0.45877763339495303,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "plan": "first-8-one-boost",
+      "per_logit_stress": 0,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4904804962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4503717547798133,
+        0.4377862422528667,
+        0.33660425541675437,
+        0.2468798404389399,
+        0.19982367451148,
+        0.21156825158137477,
+        0.1662492217939804,
+        0.11769362106629111,
+        0.13584745560856448,
+        0.061760137135418273
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 3.3306690738754696e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 3.3306690738754696e-16,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 3.3306690738754696e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost",
+      "per_logit_stress": 0,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4904804962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4503717547798133,
+        0.4377862422528667,
+        0.33660425541675437,
+        0.2468798404389399,
+        0.20048920829902353,
+        0.21156797764244578,
+        0.1662489347220252,
+        0.11771450387912344,
+        0.13599092544596095,
+        0.0617601422341942
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125782e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 7.658707001922949e-12,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.3464425668852087e-07,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125782e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 3.446388846228832e-05,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost-late-gain",
+      "per_logit_stress": 0,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.9809609924455982,
+        0.9554447882919044,
+        0.8880158113638945,
+        0.8994504673823787,
+        0.875572484504935,
+        0.6732083621192548,
+        0.9875193617557482,
+        0.7993174421655357,
+        0.8462730063254991,
+        0.6649968871759218,
+        0.47077448426516444,
+        0.5433883184204895,
+        0.06176013713541825
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.1371593322235998e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 3.885780586188048e-16,
+          "max_stage_error": 1.0354395452924058e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.1371593322235998e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.2750861496323455e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost-bounded-gain",
+      "per_logit_stress": 0,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4904804962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4503717547798133,
+        0.4377862422528667,
+        0.6732085108335087,
+        0.4937596808778798,
+        0.4000719203467116,
+        0.42313650316274953,
+        0.6649968871759218,
+        0.47077448426516444,
+        0.5433898224342579,
+        0.061760137135418294
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 2.7755575615628914e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 3.3306690738754696e-16,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 2.7755575615628914e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.4988010832439611e-15,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "bounded-gain-keep-wide-precision",
+      "per_logit_stress": 0,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        2,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4904804962227991,
+        0.4777223930681946,
+        0.44400735602921365,
+        0.44970252465764227,
+        0.4377862422535524,
+        0.6732085094953477,
+        0.4937596808778798,
+        0.4000719203467116,
+        0.42313650316274953,
+        0.6649968871759216,
+        0.47077448426516444,
+        0.5433898224342579,
+        0.06176013713541835
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.0492937196827055e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.0354395452924058e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.1102230246251565e-16,
+          "max_stage_error": 1.0140262665685271e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.0492937196827055e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.4988010832439611e-15,
+          "max_stage_error": 1.0480212185634509e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.0537353128695255e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "current",
+      "per_logit_stress": 3e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.5476467864661236,
+        0.4897124962227991,
+        0.47772239306819453,
+        0.4440073560292137,
+        0.44893103228087,
+        0.43701824225246766,
+        0.33660418105962747,
+        0.24687984043893718,
+        0.19982367451148003,
+        0.2108002515813746,
+        0.16548122179398034,
+        0.11769362106629117,
+        0.13507907960512222,
+        0.06099213713541834
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 2.5866563541521864e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 2.587066791413621e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 2.592395948262504e-07,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 2.5866563541521864e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 2.586507534642953e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 3.055032396042084e-07,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "one-boost",
+      "per_logit_stress": 3e-06,
+      "passed": 4,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.54832630694713,
+        0.4897124962227991,
+        0.47776619573025303,
+        0.44400831164208454,
+        0.44960375477981324,
+        0.4370182422528668,
+        0.3366042554167544,
+        0.24687984043893996,
+        0.20048920829902359,
+        0.21079965794659128,
+        0.1654806150261707,
+        0.1177145038791235,
+        0.13522260575010644,
+        0.060992142234194295
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 3.33066907387547e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 2.5653479340803642e-11,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.10204635945276827,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": false
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 3.33066907387547e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 7.636482776962604e-05,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 0.5840573251657905,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "plan": "first-8-one-boost",
+      "per_logit_stress": 3e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.54832630694713,
+        0.4897124962227991,
+        0.47776619573025303,
+        0.44400831164208454,
+        0.44960375477981324,
+        0.4370182422528668,
+        0.3366042554167544,
+        0.24687984043893996,
+        0.19982367451148006,
+        0.21080025158137472,
+        0.16548122179398037,
+        0.11769362106629117,
+        0.13507945560856444,
+        0.06099213713541834
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 4.996003610813204e-16,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 1.1102230246251565e-16,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost",
+      "per_logit_stress": 3e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.54832630694713,
+        0.4897124962227991,
+        0.47776619573025303,
+        0.44400831164208454,
+        0.44960375477981324,
+        0.4370182422528668,
+        0.3366042554167544,
+        0.24687984043893996,
+        0.20048920829902359,
+        0.21079965794659128,
+        0.1654806150261707,
+        0.1177145038791235,
+        0.13522260575010644,
+        0.060992142234194295
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 3.33066907387547e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 2.5653479340803642e-11,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 3.5735335068842744e-07,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 3.33066907387547e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 7.636482776957053e-05,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost-late-gain",
+      "per_logit_stress": 3e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.54832630694713,
+        0.9794249924455982,
+        0.9554447882919042,
+        0.8880158113638945,
+        0.8979144673823787,
+        0.8740364845049353,
+        0.6732083621192549,
+        0.9875193617557488,
+        0.7993174421655357,
+        0.8432010063254989,
+        0.6619248871759216,
+        0.47077448426516466,
+        0.5403163184204893,
+        0.0609921371354183
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 6.661338147750939e-16,
+          "max_stage_error": 1.1371593322235998e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 5.551115123125783e-16,
+          "max_stage_error": 1.0354395452924058e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 6.661338147750939e-16,
+          "max_stage_error": 1.1371593322235998e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.1102230246251565e-16,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 2.220446049250313e-16,
+          "max_stage_error": 1.2750861496323455e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost-bounded-gain",
+      "per_logit_stress": 3e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.54832630694713,
+        0.4897124962227991,
+        0.47776619573025303,
+        0.44400831164208454,
+        0.44960375477981324,
+        0.4370182422528668,
+        0.6732085108335089,
+        0.4937596808778799,
+        0.4000719203467117,
+        0.4216005031627491,
+        0.6619248871759209,
+        0.47077448426516466,
+        0.5403178224342571,
+        0.06099213713541836
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 2.2204460492503128e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 5.551115123125783e-16,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 2.7755575615628914e-16,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 2.2204460492503128e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.8707257964933888e-14,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "bounded-gain-keep-wide-precision",
+      "per_logit_stress": 3e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        2,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061732,
+        0.54832630694713,
+        0.4897124962227991,
+        0.47772239306819453,
+        0.4440073560292137,
+        0.44893452465764216,
+        0.43701824225355246,
+        0.6732085094953478,
+        0.4937596808778799,
+        0.4000719203467116,
+        0.4216005031627491,
+        0.6619248871759208,
+        0.47077448426516466,
+        0.5403178224342571,
+        0.0609921371354183
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.996003610813204e-16,
+          "max_stage_error": 1.0492937196827055e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 1.1102230246251565e-16,
+          "max_stage_error": 1.0354395452924058e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.0140262665685271e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.996003610813204e-16,
+          "max_stage_error": 1.0492937196827055e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.8707257964933888e-14,
+          "max_stage_error": 1.0480212185634509e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.3306690738754696e-16,
+          "max_stage_error": 1.0537353128695255e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "current",
+      "per_logit_stress": 6e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5476467864661236,
+        0.4889444962227991,
+        0.4777223930681946,
+        0.44400735602921376,
+        0.44816303228087007,
+        0.4362502422524676,
+        0.3366041810596274,
+        0.24687984043893718,
+        0.19982367451148003,
+        0.21003225158137467,
+        0.1647132217939804,
+        0.11769362106629117,
+        0.13431107960512234,
+        0.060224137135418236
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 2.5866563541521864e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 2.7755575615628914e-16,
+          "max_stage_error": 2.587066791413621e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 2.592395948262504e-07,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.440892098500626e-16,
+          "max_stage_error": 2.5866563541521864e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 2.586507534642953e-07,
+          "worst_score_stage": 0,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.740452392264615e-12,
+          "max_stage_error": 3.055032396042084e-07,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "one-boost",
+      "per_logit_stress": 6e-06,
+      "passed": 4,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4889444962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4488357547798133,
+        0.43625024225286685,
+        0.33660425541675437,
+        0.2468798404389399,
+        0.20048920829902353,
+        0.21003102370499493,
+        0.16471198078457436,
+        0.11771450387912336,
+        0.1344539715085101,
+        0.060224142234194235
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 8.383271854484065e-11,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.14915021292886224,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": false
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0001641189729189585,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 0.7233585329970326,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "plan": "first-8-one-boost",
+      "per_logit_stress": 6e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4889444962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4488357547798133,
+        0.43625024225286685,
+        0.33660425541675437,
+        0.2468798404389399,
+        0.19982367451148,
+        0.21003225158137478,
+        0.16471322179398043,
+        0.11769362106629103,
+        0.1343114556085645,
+        0.06022413713541829
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 2.220446049250313e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 2.7755575615628914e-16,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 2.220446049250313e-16,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.740840970323234e-12,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost",
+      "per_logit_stress": 6e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4889444962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4488357547798133,
+        0.43625024225286685,
+        0.33660425541675437,
+        0.2468798404389399,
+        0.20048920829902353,
+        0.21003102370499493,
+        0.16471198078457436,
+        0.11771450387912336,
+        0.1344539715085101,
+        0.060224142234194235
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 8.383271854484065e-11,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 9.218711356506758e-07,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 5.551115123125783e-17,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0001641189729189585,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.740174836508458e-12,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost-late-gain",
+      "per_logit_stress": 6e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.9778889924455982,
+        0.9554447882919044,
+        0.8880158113638945,
+        0.8963784673823787,
+        0.8725004845049352,
+        0.6732083621192548,
+        0.9875193617557484,
+        0.7993174421655357,
+        0.8401290063254991,
+        0.6588528871759218,
+        0.47077448426516433,
+        0.5372443184204896,
+        0.0602241371354183
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.1371593322235998e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.0354395452924058e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.1371593322235998e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 1.1102230246251565e-16,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.740840970323234e-12,
+          "max_stage_error": 1.2750861496323455e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "first-15-one-boost-bounded-gain",
+      "per_logit_stress": 6e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4889444962227991,
+        0.47776619573025314,
+        0.44400831164208443,
+        0.4488357547798133,
+        0.43625024225286685,
+        0.6732085108335087,
+        0.4937596808778797,
+        0.4000719203467116,
+        0.4200645031627458,
+        0.6588528871759143,
+        0.4707744842651641,
+        0.5372458224342505,
+        0.06022413713541831
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.2487462084354332e-05,
+          "worst_score_stage": 4,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.4358776779873836e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.326350794286649e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 2.5224267119483557e-13,
+          "max_stage_error": 1.3379191575007372e-05,
+          "worst_score_stage": 2,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.7410075037769275e-12,
+          "max_stage_error": 1.4262695220924144e-05,
+          "worst_score_stage": 3,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "plan": "bounded-gain-keep-wide-precision",
+      "per_logit_stress": 6e-06,
+      "passed": 6,
+      "out_of_range": 0,
+      "gains_by_stage": [
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        128,
+        256,
+        256,
+        256,
+        256,
+        512,
+        512,
+        512,
+        128
+      ],
+      "boosts_by_stage": [
+        1,
+        1,
+        2,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2
+      ],
+      "max_gained_difference_by_stage": [
+        0.6218550353452825,
+        0.5830252379061731,
+        0.5483263069471299,
+        0.4889444962227991,
+        0.4777223930681946,
+        0.44400735602921365,
+        0.44816652465764223,
+        0.4362502422535524,
+        0.6732085094953477,
+        0.4937596808778797,
+        0.4000719203467116,
+        0.4200645031627458,
+        0.6588528871759142,
+        0.4707744842651642,
+        0.5372458224342505,
+        0.06022413713541823
+      ],
+      "cases": [
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.4408920985006257e-16,
+          "max_stage_error": 1.0492937196827055e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 1774,
+          "expected": 1774,
+          "mask_l1": 1.6653345369377348e-16,
+          "max_stage_error": 1.0354395452924058e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 0.0,
+          "max_stage_error": 1.0140262665685271e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 806,
+          "expected": 806,
+          "mask_l1": 4.4408920985006257e-16,
+          "max_stage_error": 1.0492937196827055e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 273,
+          "expected": 273,
+          "mask_l1": 2.5224267119483557e-13,
+          "max_stage_error": 1.0480212185634509e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        },
+        {
+          "token": 247,
+          "expected": 247,
+          "mask_l1": 3.7407854591720024e-12,
+          "max_stage_error": 1.0537353128695255e-05,
+          "worst_score_stage": 1,
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

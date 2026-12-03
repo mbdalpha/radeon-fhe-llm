@@ -197,6 +197,17 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	-modfile "$build/trained.mod" -run '^TestRadeonMixedContextFullVocabulary$' .
 ```
 
+#### Screen shorter comparisons at fixed gains
+
+The plaintext replay applies the full opposite-half tournament to all six trained score rows. It lowers each reference winner by up to 6 × 10⁻⁶ and raises every other score by the same amount. The replay uses the same fixed gains for every row and checks each comparison input against the polynomial interval `[-1, 1]`.
+
+Using one degree-63 amplification polynomial at every stage met the mask error limit on four of six stressed rows. The selected schedule keeps two degree-63 polynomials at three wide stages and the final two-score comparison. It uses one at the other 12 stages, with fixed gains of 128, 256, or 512. All six stressed rows passed. The largest gained difference was 0.673, and the worst stage score error was 1.05 × 10⁻⁵. The existing circuit's worst stage score error was 3.06 × 10⁻⁷ in the same replay. These are float64 results. They measure comparisons and score perturbation, and omit ciphertext noise and refresh. [Schedule and cases](radeon-short-comparisons-screen.json)
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-short-comparisons.py \
+	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
+```
+
 #### Switch a periodic mask subtree to a smaller ring
 
 The CPU test built four exact Boolean gates from the trained score fixture. The gates repeat with at most 128 slots. It evaluated their product at degree 65,536 or switched the gates to degree 16,384, multiplied them there, and switched the product back. The packed variant put two real gates in each complex ciphertext, then recovered them with conjugation in the smaller ring. All three arms selected token 247. The final masks retained one level for the embedding projection and had L1 error below 1.14 × 10⁻⁴. [Timings and decrypted checks](radeon-ring-switch-mask.json)
