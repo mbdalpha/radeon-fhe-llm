@@ -1,0 +1,13 @@
+{
+  "expanded_wire_bytes_at_degree_1024": 31436149,
+  "identical_refreshed_ciphertexts": true,
+  "max_abs_refreshed_error": 1.9151287516949722e-07,
+  "ring_degree": 1024,
+  "scope": "Seed and expand both encapsulation switch keys at degree 1024 on CPU. Compare full encrypted refreshes with the same keys. Calculate the wire saving at production degree 65536.",
+  "seeded_wire_bytes_at_degree_1024": 29845301,
+  "slots_checked": 128,
+  "target_ring_degree": 65536,
+  "target_wire_bytes_saved": 101713472,
+  "expected_autonomous_request_bytes": 6538520707,
+  "expected_request_bytes_with_trimmed_rotations": 6444147171
+}

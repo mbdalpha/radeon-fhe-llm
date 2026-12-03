@@ -1,0 +1,438 @@
+diff --git a/ckks/encrypted_generation.go b/ckks/encrypted_generation.go
+index d38bf8f..e5f2df3 100644
+--- a/ckks/encrypted_generation.go
++++ b/ckks/encrypted_generation.go
+@@ -13,7 +13,14 @@ import (
+ 
+ const maxEncryptedReplies = 32
+ 
+-var encryptedGenerationTag = [4]byte{'R', 'C', 'G', '1'}
++var (
++	legacyEncryptedGenerationTag = [4]byte{'R', 'C', 'G', '1'}
++	encryptedGenerationTag       = [4]byte{'R', 'C', 'G', '2'}
++)
++
++func isEncryptedGenerationTag(tag [4]byte) bool {
++	return tag == encryptedGenerationTag || tag == legacyEncryptedGenerationTag
++}
+ 
+ type encryptedGenerationRequest struct {
+ 	Tag          [4]byte
+@@ -22,7 +29,7 @@ type encryptedGenerationRequest struct {
+ }
+ 
+ func (r encryptedGenerationRequest) validate() error {
+-	if r.Tag != encryptedGenerationTag ||
++	if !isEncryptedGenerationTag(r.Tag) ||
+ 		r.PrefixTokens < 1 || r.PrefixTokens > maxPromptTokens ||
+ 		r.ReplyTokens < 1 || r.ReplyTokens > maxEncryptedReplies {
+ 		return fmt.Errorf("invalid encrypted generation request")
+diff --git a/ckks/moddown_refresh_test.go b/ckks/moddown_refresh_test.go
+index f80188f..daf6c9a 100644
+--- a/ckks/moddown_refresh_test.go
++++ b/ckks/moddown_refresh_test.go
+@@ -72,7 +72,7 @@ func TestRadeonResidentModDownRefresh(t *testing.T) {
+ 		}
+ 	}
+ 	plan := bootstrapSeededKeyPlan(settings, true)
+-	keys, err := seededBootstrapKeys(settings, secret, plan)
++	keys, err := seededBootstrapKeys(settings, secret, plan, false)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/ckks/modup_refresh_key_mapping_test.go b/ckks/modup_refresh_key_mapping_test.go
+index 75d3af0..f17107a 100644
+--- a/ckks/modup_refresh_key_mapping_test.go
++++ b/ckks/modup_refresh_key_mapping_test.go
+@@ -31,7 +31,7 @@ func TestMappedBootstrapKeys(t *testing.T) {
+ 	}
+ 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
+ 	plan := bootstrapSeededKeyPlan(settings, true)
+-	resident, err := seededBootstrapKeys(settings, secret, plan)
++	resident, err := seededBootstrapKeys(settings, secret, plan, false)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/ckks/modup_refresh_radeon_test.go b/ckks/modup_refresh_radeon_test.go
+index 7135dfc..f35f28c 100644
+--- a/ckks/modup_refresh_radeon_test.go
++++ b/ckks/modup_refresh_radeon_test.go
+@@ -70,7 +70,7 @@ func TestRadeonCombinedModUpRefresh(t *testing.T) {
+ 		}
+ 	}
+ 	plan := bootstrapSeededKeyPlan(settings, true)
+-	keys, err := seededBootstrapKeys(settings, secret, plan)
++	keys, err := seededBootstrapKeys(settings, secret, plan, false)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/ckks/seeded_bridge_test.go b/ckks/seeded_bridge_test.go
+new file mode 100644
+index 0000000..ff1f3a1
+--- /dev/null
++++ b/ckks/seeded_bridge_test.go
+@@ -0,0 +1,201 @@
++package main
++
++import (
++	"bytes"
++	"encoding/binary"
++	"encoding/json"
++	"math"
++	"os"
++	"strconv"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func bridgeFixture(t *testing.T) (ckks.Parameters, bootstrapping.Parameters) {
++	t.Helper()
++	path := os.Getenv("RADEON_BRIDGE_MODULI")
++	if path == "" {
++		t.Skip("set the published factored modulus report")
++	}
++	type profile struct {
++		Name     string `json:"name"`
++		Residual struct {
++			Q []string `json:"q"`
++			P []string `json:"p"`
++		} `json:"residual"`
++	}
++	var input struct {
++		Parameters []profile `json:"parameters"`
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := json.Unmarshal(data, &input); err != nil {
++		t.Fatal(err)
++	}
++	parse := func(values []string) []uint64 {
++		out := make([]uint64, len(values))
++		for i, v := range values {
++			value, err := strconv.ParseUint(v, 10, 64)
++			if err != nil {
++				t.Fatal(err)
++			}
++			out[i] = value
++		}
++		return out
++	}
++	var q, p []uint64
++	for _, row := range input.Parameters {
++		if row.Name == "factored_14_prime" {
++			q, p = parse(row.Residual.Q), parse(row.Residual.P)
++		}
++	}
++	if len(q) != 14 || len(p) != 4 {
++		t.Fatal("expected the factored residual profile")
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, Q: q, P: p, LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++	literal.LogN, literal.LogSlots = utils.Pointy(params.LogN()), utils.Pointy(7)
++	literal.LogP = []int{56, 56, 56, 56, 56}
++	literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++	literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return params, settings
++}
++
++func TestSeededBootstrapSwitchKeys(t *testing.T) {
++	params, settings := bridgeFixture(t)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	seeded, err := seededBootstrapKeys(settings, secret, bootstrapSeededKeyPlan(settings, true), true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	roundTrip := func(keys *bootstrapping.EvaluationKeys) (*bootstrapping.EvaluationKeys, int64) {
++		t.Helper()
++		var wire bytes.Buffer
++		written, err := keys.WriteTo(&wire)
++		if err != nil || written != int64(keys.BinarySize()) {
++			t.Fatalf("write evaluation keys: %d %v", written, err)
++		}
++		var parsed bootstrapping.EvaluationKeys
++		if n, err := parsed.ReadFrom(&wire); err != nil || n != written || wire.Len() != 0 {
++			t.Fatalf("read evaluation keys: %d %v", n, err)
++		}
++		return &parsed, written
++	}
++	legacy, _ := roundTrip(seeded)
++	if err := expandSeededSwitchKeys(legacy, settings); err != nil {
++		t.Fatal(err)
++	}
++	ordinary, ordinaryBytes := roundTrip(legacy)
++	compressed, compressedBytes := roundTrip(seeded)
++	if err := expandSeededSwitchKeys(compressed, settings); err != nil {
++		t.Fatal(err)
++	}
++	if !compressed.EvkDenseToSparse.GadgetCiphertext.Equal(&ordinary.EvkDenseToSparse.GadgetCiphertext) ||
++		!compressed.EvkSparseToDense.GadgetCiphertext.Equal(&ordinary.EvkSparseToDense.GadgetCiphertext) {
++		t.Fatal("expanded switching keys changed coefficients")
++	}
++	encoder := ckks.NewEncoder(params)
++	values := make([]float64, 128)
++	for i := range values {
++		values[i] = 0.13 * math.Sin(float64(i)/19)
++	}
++	pt := ckks.NewPlaintext(params, 0)
++	pt.LogDimensions.Cols = 7
++	if err := encoder.Encode(values, pt); err != nil {
++		t.Fatal(err)
++	}
++	ct, err := rlwe.NewEncryptor(params, secret).EncryptNew(pt)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refresh := func(keys *bootstrapping.EvaluationKeys) *rlwe.Ciphertext {
++		t.Helper()
++		if err := expandSeededKeySet(keys.MemEvaluationKeySet, settings.BootstrappingParameters, bootstrapSeededKeyPlan(settings, true)); err != nil {
++			t.Fatal(err)
++		}
++		eval, err := bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := eval.CombineSparseSwitchKey(); err != nil {
++			t.Fatal(err)
++		}
++		refreshed, err := eval.Bootstrap(ct.CopyNew())
++		if err != nil {
++			t.Fatal(err)
++		}
++		return refreshed
++	}
++	a, b := refresh(ordinary), refresh(compressed)
++	if !a.Equal(b) {
++		t.Fatal("ordinary and seeded bootstrap output differs")
++	}
++	got := make([]float64, len(values))
++	if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(b), got); err != nil {
++		t.Fatal(err)
++	}
++	var maxErr float64
++	for i, v := range got {
++		maxErr = max(maxErr, math.Abs(v-values[i]))
++	}
++	if !(maxErr < 2e-5) {
++		t.Fatalf("refreshed output error %.8g", maxErr)
++	}
++	count := func(key *rlwe.EvaluationKey) int64 {
++		return int64(key.BaseRNSDecompositionVectorSize()*(key.LevelQ()+key.LevelP()+2)) * 8
++	}
++	growth := int64(65536-params.N()) * (count(ordinary.EvkDenseToSparse) + count(ordinary.EvkSparseToDense))
++	if ordinaryBytes <= compressedBytes {
++		t.Fatal("seeded wire size did not decrease")
++	}
++	report := map[string]any{
++		"scope":       "Seed and expand both encapsulation switch keys at degree 1024 on CPU. Compare full encrypted refreshes with the same keys. Calculate the wire saving at production degree 65536.",
++		"ring_degree": params.N(), "target_ring_degree": 65536, "slots_checked": len(values), "identical_refreshed_ciphertexts": true,
++		"max_abs_refreshed_error": maxErr, "expanded_wire_bytes_at_degree_1024": ordinaryBytes, "seeded_wire_bytes_at_degree_1024": compressedBytes,
++		"target_wire_bytes_saved": ordinaryBytes - compressedBytes + growth,
++	}
++	data, err := json.MarshalIndent(report, "", "  ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("\n%s", data)
++	if path := os.Getenv("RADEON_BRIDGE_REPORT"); path != "" {
++		if err := os.WriteFile(path, append(data, '\n'), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
++
++func TestSeededBootstrapRequestTags(t *testing.T) {
++	for _, tag := range [][4]byte{{'R', 'C', 'G', '1'}, {'R', 'C', 'G', '2'}} {
++		request := encryptedGenerationRequest{tag, 2, 2}
++		var wire bytes.Buffer
++		if err := binary.Write(&wire, binary.LittleEndian, request); err != nil {
++			t.Fatal(err)
++		}
++		parsed, err := readEncryptedGenerationRequest(&wire)
++		if err != nil || parsed != request || !trimmedKeyRequest(parsed.Tag) || wire.Len() != 0 {
++			t.Fatalf("read generation tag %s: %v", tag, err)
++		}
++	}
++	unknown := encryptedGenerationRequest{[4]byte{'R', 'C', 'G', '3'}, 2, 2}
++	if unknown.validate() == nil || trimmedKeyRequest(unknown.Tag) {
++		t.Fatal("an unknown generation tag was accepted")
++	}
++}
+diff --git a/ckks/seeded_keys.go b/ckks/seeded_keys.go
+index 25f7da1..321cf12 100644
+--- a/ckks/seeded_keys.go
++++ b/ckks/seeded_keys.go
+@@ -77,7 +77,7 @@ func seededKeySet(params ckks.Parameters, secret *rlwe.SecretKey, plan seededKey
+ 	return rlwe.NewMemEvaluationKeySet(relinearization, rotations...)
+ }
+ 
+-func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (*bootstrapping.EvaluationKeys, error) {
++func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan, seedSwitchKeys bool) (*bootstrapping.EvaluationKeys, error) {
+ 	params := settings.BootstrappingParameters
+ 	if params.N() != settings.ResidualParameters.N() ||
+ 		params.RingType() != ring.Standard || settings.ResidualParameters.RingType() != ring.Standard {
+@@ -93,20 +93,45 @@ func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretK
+ 	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, params.RingP(), secret.Value.Q, scratch, expanded.Value.P)
+ 	keys := &bootstrapping.EvaluationKeys{MemEvaluationKeySet: seededKeySet(params, expanded, plan)}
+ 	if settings.EphemeralSecretWeight != 0 {
+-		sparse, err := rlwe.NewParametersFromLiteral(rlwe.ParametersLiteral{
+-			LogN: params.LogN(), Q: params.Q()[:1], P: params.P()[:1],
+-		})
++		sparse, err := sparseSwitchParameters(params)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 		sparseKeygen := rlwe.NewKeyGenerator(sparse)
+ 		sparseSecret := sparseKeygen.GenSecretKeyWithHammingWeightNew(settings.EphemeralSecretWeight)
+-		keys.EvkDenseToSparse = sparseKeygen.GenEvaluationKeyNew(expanded, sparseSecret)
+-		keys.EvkSparseToDense = rlwe.NewKeyGenerator(params).GenEvaluationKeyNew(sparseSecret, expanded)
++		keys.EvkDenseToSparse = sparseKeygen.GenEvaluationKeyNew(expanded, sparseSecret, rlwe.EvaluationKeyParameters{Compressed: seedSwitchKeys})
++		keys.EvkSparseToDense = rlwe.NewKeyGenerator(params).GenEvaluationKeyNew(sparseSecret, expanded, rlwe.EvaluationKeyParameters{Compressed: seedSwitchKeys})
+ 	}
+ 	return keys, nil
+ }
+ 
++func sparseSwitchParameters(params ckks.Parameters) (rlwe.Parameters, error) {
++	return rlwe.NewParametersFromLiteral(rlwe.ParametersLiteral{
++		LogN: params.LogN(), Q: params.Q()[:1], P: params.P()[:1],
++	})
++}
++
++func expandSeededSwitchKeys(keys *bootstrapping.EvaluationKeys, settings bootstrapping.Parameters) error {
++	if settings.EphemeralSecretWeight == 0 {
++		if keys.EvkDenseToSparse != nil || keys.EvkSparseToDense != nil {
++			return fmt.Errorf("switch keys supplied without an encapsulation secret")
++		}
++		return nil
++	}
++	params := settings.BootstrappingParameters
++	sparse, err := sparseSwitchParameters(params)
++	if err != nil {
++		return err
++	}
++	if err := expandSeededKey(keys.EvkDenseToSparse, sparse, 0, nil); err != nil {
++		return fmt.Errorf("dense-to-sparse switch key: %w", err)
++	}
++	if err := expandSeededKey(keys.EvkSparseToDense, params, params.MaxLevelQ(), nil); err != nil {
++		return fmt.Errorf("sparse-to-dense switch key: %w", err)
++	}
++	return nil
++}
++
+ func expandSeededKeySet(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) error {
+ 	return expandSeededKeySetUsing(keys, params, plan, nil)
+ }
+@@ -130,9 +155,10 @@ func expandSeededKeySetUsing(keys *rlwe.MemEvaluationKeySet, params ckks.Paramet
+ 	return nil
+ }
+ 
+-func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int, buffer func(*rlwe.EvaluationKey, int) *rlwe.GadgetCiphertext) error {
++func expandSeededKey(key *rlwe.EvaluationKey, parameters rlwe.ParameterProvider, level int, buffer func(*rlwe.EvaluationKey, int) *rlwe.GadgetCiphertext) error {
++	params := parameters.GetRLWEParameters()
+ 	digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+-	if key.Seed == nil || key.BaseTwoDecomposition != 0 || len(key.Value) != digits {
++	if key == nil || key.Seed == nil || key.BaseTwoDecomposition != 0 || len(key.Value) != digits {
+ 		return fmt.Errorf("unexpected seeded key decomposition")
+ 	}
+ 	for _, row := range key.Value {
+diff --git a/ckks/seeded_keys_test.go b/ckks/seeded_keys_test.go
+index 2c1a6ad..9af87fc 100644
+--- a/ckks/seeded_keys_test.go
++++ b/ckks/seeded_keys_test.go
+@@ -93,7 +93,7 @@ func TestSeededBootstrapRoundTrip(t *testing.T) {
+ func roundTripSeededBootstrap(t *testing.T, settings bootstrapping.Parameters, secret *rlwe.SecretKey, trim bool) (*bootstrapping.EvaluationKeys, int) {
+ 	t.Helper()
+ 	plan := bootstrapSeededKeyPlan(settings, trim)
+-	seeded, err := seededBootstrapKeys(settings, secret, plan)
++	seeded, err := seededBootstrapKeys(settings, secret, plan, false)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+index 6516b32..cd23dd6 100644
+--- a/ckks/selector_wide_refresh_test.go
++++ b/ckks/selector_wide_refresh_test.go
+@@ -180,7 +180,7 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 		}
+ 		plan.rotations[rotation] = level
+ 	}
+-	keys, err := seededBootstrapKeys(settings, secret, plan)
++	keys, err := seededBootstrapKeys(settings, secret, plan, false)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/ckks/split.go b/ckks/split.go
+index a2f031d..8e6128e 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -48,7 +48,7 @@ func generationRequestTag() [4]byte {
+ }
+ 
+ func trimmedKeyRequest(tag [4]byte) bool {
+-	return tag == trimmedSessionTag || tag == packedChannelSessionTag || tag == encryptedGenerationTag
++	return tag == trimmedSessionTag || tag == packedChannelSessionTag || isEncryptedGenerationTag(tag)
+ }
+ 
+ func sessionResidualPlan(params ckks.Parameters, tag [4]byte) seededKeyPlan {
+@@ -64,7 +64,7 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
+ }
+ 
+ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySecret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+-	autonomous := request.Tag == encryptedGenerationTag
++	autonomous := isEncryptedGenerationTag(request.Tag)
+ 	if autonomous != (replySecret != nil) {
+ 		return fmt.Errorf("reply secret belongs only to autonomous generation")
+ 	}
+@@ -116,7 +116,7 @@ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySec
+ 		if autonomous {
+ 			plan = selectionPlan.refresh
+ 		}
+-		bootstrapKeys, err = seededBootstrapKeys(settings, secret, plan)
++		bootstrapKeys, err = seededBootstrapKeys(settings, secret, plan, request.Tag == encryptedGenerationTag)
+ 	} else {
+ 		bootstrapKeys, _, err = settings.GenEvaluationKeys(secret)
+ 	}
+@@ -244,14 +244,14 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	if err := binary.Read(r, binary.LittleEndian, &request); err != nil {
+ 		return err
+ 	}
+-	autonomous := request.Tag == encryptedGenerationTag
++	autonomous := isEncryptedGenerationTag(request.Tag)
+ 	if autonomous != (headPath != "") {
+ 		return fmt.Errorf("request mode differs from the evaluator mode")
+ 	}
+ 	header := encryptedGenerationRequest{request.Tag, request.Count, request.Steps}
+ 	var selectionPlan autonomousKeyPlan
+ 	switch request.Tag {
+-	case encryptedGenerationTag:
++	case encryptedGenerationTag, legacyEncryptedGenerationTag:
+ 		if err := header.validate(); err != nil {
+ 			return err
+ 		}
+@@ -332,6 +332,11 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 			return err
+ 		}
+ 		defer refreshMapping.releaseSessionKeys("refresh")
++		if request.Tag == encryptedGenerationTag {
++			if err := expandSeededSwitchKeys(&bootstrapKeys, settings); err != nil {
++				return err
++			}
++		}
+ 		fmt.Fprintf(os.Stderr, "Seeded expansion: residual %s, refresh %s\n",
+ 			residualExpanded.Sub(started).Round(time.Millisecond), time.Since(residualExpanded).Round(time.Millisecond))
+ 	}

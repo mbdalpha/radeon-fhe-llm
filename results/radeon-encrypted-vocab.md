@@ -595,6 +595,21 @@ RADEON_AUTONOMOUS_WIRE_REPORT="$run/wire-budget.json" \
 	-run '^TestAutonomousWireBudget$' .
 ```
 
+#### Seed the bootstrap switching keys
+
+Each refresh uses a dense-to-sparse key and a sparse-to-dense key. The candidate sends the seed for the uniform polynomial in each key and regenerates that polynomial in the evaluator. It uses the new `RCG2` request tag. The evaluator also accepts `RCG1` requests with both switching keys already expanded.
+
+A CPU check sent both encodings of the same keys at degree 1,024. The evaluator recovered identical key coefficients and returned identical refreshed ciphertexts. It checked all 128 slots, with a maximum decrypted error below 2 × 10⁻⁵. The calculation projects a saving of 101,713,472 bytes at degree 65,536. With the rotation-key trim, the two-token request is calculated at 6,444,147,171 bytes. [Key transfer and refresh results](radeon-autonomous-seeded-bridges.json)
+
+Apply the [candidate patch](radeon-autonomous-seeded-bridges.patch) after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). Use the patched Lattigo module from that profile.
+
+```bash
+RADEON_BRIDGE_MODULI="$patches/radeon-factored-moduli.json" \
+RADEON_BRIDGE_REPORT="$run/seeded-bridge.json" \
+	go -C "$evaluator/ckks" test -p 1 -count=1 -v -modfile "$run/evaluator.mod" \
+	-run '^TestSeededBootstrap(SwitchKeys|RequestTags)$' .
+```
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
