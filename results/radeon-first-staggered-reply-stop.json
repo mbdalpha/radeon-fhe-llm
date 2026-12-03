@@ -1,0 +1,53 @@
+{
+  "scope": "One RX 5700 XT session. The monitor stopped the evaluator before the first reply. The block and refresh schedule was checked through the last completed evaluation.",
+  "evaluator_binary_sha256": "58172b7d39bab86c756a138c389e1f8f3bd14e286a20e211e8f875a7efb5f1a8",
+  "mode": {
+    "scan_window": 32,
+    "staggered": true,
+    "mapped_key_bytes": {
+      "residual": 3441426432,
+      "refresh": 5248122880
+    }
+  },
+  "status": "stopped by host swap guard",
+  "process_exit_code": 143,
+  "completed_block_evaluations": 2,
+  "planned_block_evaluations": 48,
+  "last_completed_block_zero_based": 0,
+  "last_completed_input_position": 2,
+  "completed_refreshes_in_block_trace": 2,
+  "completed_token_replies": 0,
+  "terminal_samples": [
+    {
+      "memory_available_mib": 13355,
+      "host_swap_mib_per_second": 13.07,
+      "shared_memory_mib": 24162,
+      "shared_high_limit_mib": 25869,
+      "shared_high_event_delta": 0
+    },
+    {
+      "memory_available_mib": 15476,
+      "host_swap_mib_per_second": 582.31,
+      "shared_memory_mib": 21246,
+      "shared_high_limit_mib": 25869,
+      "shared_high_event_delta": 0
+    },
+    {
+      "memory_available_mib": 15431,
+      "host_swap_mib_per_second": 97.14,
+      "shared_memory_mib": 21083,
+      "shared_high_limit_mib": 25869,
+      "shared_high_event_delta": 0
+    }
+  ],
+  "swap_by_process": {
+    "client": {
+      "first_sample_kib": 0,
+      "last_sample_kib": 340972
+    },
+    "evaluator": {
+      "first_sample_kib": 0,
+      "last_sample_kib": 1077548
+    }
+  }
+}

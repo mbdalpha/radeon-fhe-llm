@@ -70,6 +70,8 @@ The RX 5700 XT began a four-reply run on the two-token public prompt with both e
 
 The last process samples showed swapped pages in both the client and the evaluator. Host available memory stayed above 19 GiB during those samples, and the shared memory group reported zero high-limit events. The trace identifies the trigger for the stop. It leaves the cause of the swap traffic unresolved.
 
+A second run targeted the first reply with both prompt positions and all 24 blocks. It used direct rotation upload and a 6 GiB Go memory target. The swap guard stopped it after the first two block evaluations, before any token reply. The last process samples showed swapped pages in both processes. The trace verifies the first block's two refreshes and leaves full-depth staggered generation open. [First-reply stop measurements](radeon-first-staggered-reply-stop.json)
+
 ## Reproduce the coefficient screen
 
 Use the weights-only files from the complete 24-block adaptation. Set `adapted` to the export directory. The screen reads the trained decay, gain, and direct readout coefficients. [Export the adapted model](radeon-5700xt.md#measure-the-full-12-block-adaptation)

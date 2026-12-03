@@ -15,9 +15,15 @@ Start with the ring degree 65,536 evaluator and a head input at level 1. The cou
 | 32,768 | Real | 2 | 62 | 64 | 2 GiB |
 | 32,768 | Complex pair | 1 | 31 | 32 | 1 GiB |
 
-At 32,768 slots, the complex pair covers all vocabulary rows in one projection. The model counts one conjugation to obtain both real outputs and a 32 MiB OpenCL buffer for one diagonal group. Padding occupies unused lanes. A selector must exclude those lanes from the winner. The table counts projection work. Device timing and head ciphertext precision remain open.
+At 32,768 slots, the complex pair covers all vocabulary rows in one projection. The model counts one conjugation to obtain both real outputs and a 32 MiB OpenCL buffer for one diagonal group. Padding occupies unused lanes. A selector must exclude those lanes from the winner. The table counts projection work.
 
-A balanced maximum over 50,277 valid logits has 16 comparison rounds. The level-1 projection would leave its output at level 0. Encrypted comparison therefore needs its own refresh and precision measurements. Autoregressive feedback then needs to select the original tied embedding row under encryption. The existing Blackwell implementation demonstrates these two stages with hybrid CKKS and TFHE on its own backend. [Blackwell encrypted feedback](perseus-blackwell.md#generate-with-encrypted-server-side-feedback) · [Perseus scheme switching](https://github.com/gladia-research-group/perseus#features)
+## Check the vocabulary projection on the Radeon
+
+The RX 5700 XT evaluated one freshly encrypted trained final-block activation. It computed all 50,277 logits through 32 OpenCL groups. The test matched 8,388,608 modular residues against the CPU reference. After decryption, the largest logit error was 8.17 × 10⁻⁷ and the winning token matched the plaintext reference. The test selected the token after decryption. [Device measurements](radeon-vocabulary-device.json)
+
+The implementation streams one encoded weight group at a time. It promotes the repeated hidden vector to the full slot count and uses unit-stride rotations. The evaluation uses keys with the full auxiliary modulus basis for Lattigo's hoisted rotation path. Apply the [device patch](radeon-vocabulary-device.patch) and set `RADEON_VOCABULARY_HEAD` and `RADEON_VOCABULARY_FIXTURE` to the head and final-block fixture. Run `TestRadeonVocabularyProjection` with the Radeon OpenCL device.
+
+A balanced maximum over 50,277 valid logits has 16 comparison rounds. The level-1 projection leaves its output at level 0. Encrypted comparison therefore needs its own refresh and precision measurements. Autoregressive feedback then needs to select the original tied embedding row under encryption. The existing Blackwell implementation demonstrates these two stages with hybrid CKKS and TFHE on its own backend. [Blackwell encrypted feedback](perseus-blackwell.md#generate-with-encrypted-server-side-feedback) · [Perseus scheme switching](https://github.com/gladia-research-group/perseus#features)
 
 ## Pack the embedding feedback
 

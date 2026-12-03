@@ -1,0 +1,336 @@
+diff --git a/ckks/projection.go b/ckks/projection.go
+index a415a8b..f7ebacc 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -10,12 +10,14 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-// A projection stores the BSGS diagonals a giant step at a time, in NTT
+-// and Montgomery representation. Its output consumes one CKKS scale level.
++// A projection supplies BSGS diagonals in NTT and Montgomery representation.
++// Its output consumes one CKKS scale level.
+ type projection struct {
+ 	params                             ckks.Parameters
+ 	slots, inputs, stride, baby, level int
++	weightScale                        rlwe.Scale
+ 	diagonals                          [][]uint64
++	streamedWeights                    func(row, col int) complex128
+ }
+ 
+ func prepareProjection(params ckks.Parameters, weights []float64, slots, baby, level int) (*projection, error) {
+@@ -36,56 +38,73 @@ func preparePairedProjection(params ckks.Parameters, weights, imaginary []float6
+ 	}
+ 	stride := slots / inputs
+ 	p := &projection{params: params, slots: slots, inputs: inputs, stride: stride, baby: baby, level: level,
+-		diagonals: make([][]uint64, inputs/baby)}
+-	diagonalDegree := 2 * slots
+-	encoding := params
++		weightScale: params.DefaultScale(), diagonals: make([][]uint64, inputs/baby)}
++	encode, err := p.diagonalEncoder(func(row, col int) complex128 {
++		index := row*inputs + col
++		var im float64
++		if imaginary != nil {
++			im = imaginary[index]
++		}
++		return complex(weights[index], im)
++	})
++	if err != nil {
++		return nil, err
++	}
++	for group := range p.diagonals {
++		p.diagonals[group] = make([]uint64, p.diagonalGroupWords())
++		if err := encode(group, p.diagonals[group]); err != nil {
++			return nil, err
++		}
++	}
++	return p, nil
++}
++
++func (p *projection) diagonalGroupWords() int {
++	return p.baby * (p.level + 1) * 2 * p.slots
++}
++
++func (p *projection) diagonalEncoder(weight func(row, col int) complex128) (func(int, []uint64) error, error) {
++	diagonalDegree := 2 * p.slots
++	encoding := p.params
+ 	logDegree := max(rlwe.MinLogN, bits.Len(uint(diagonalDegree))-1)
+-	if logDegree < params.LogN() {
++	if logDegree < p.params.LogN() {
+ 		var err error
+ 		encoding, err = ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+-			LogN: logDegree, Q: params.Q()[:level+1], LogDefaultScale: params.LogDefaultScale(),
++			LogN: logDegree, Q: p.params.Q()[:p.level+1], LogDefaultScale: p.params.LogDefaultScale(),
+ 		})
+ 		if err != nil {
+ 			return nil, fmt.Errorf("create CKKS diagonal encoder: %w", err)
+ 		}
+ 	}
+ 	encoder := ckks.NewEncoder(encoding)
+-	pt := ckks.NewPlaintext(encoding, level)
+-	pt.LogDimensions.Cols = bits.Len(uint(slots)) - 1
+-	pt.Scale = params.DefaultScale()
++	pt := ckks.NewPlaintext(encoding, p.level)
++	pt.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
++	pt.Scale = p.weightScale
+ 	pt.IsMontgomery = true
+-	poly := (level + 1) * diagonalDegree
++	poly := (p.level + 1) * diagonalDegree
+ 	gap := encoding.N() / diagonalDegree
+-	slotsBuf := make([]complex128, slots)
+-	for group := range p.diagonals {
+-		p.diagonals[group] = make([]uint64, baby*poly)
+-		giant := group * baby
+-		for k := range baby {
+-			for row := range slots {
+-				// Each interleaved output tile uses the same repeated input.
+-				// The later giant rotation shifts the row within its tile.
+-				baseRow := p.outputIndex((row - giant*stride) & (slots - 1))
+-				col := (row/stride + k) & (inputs - 1)
+-				index := baseRow*inputs + col
+-				var im float64
+-				if imaginary != nil {
+-					im = imaginary[index]
+-				}
+-				slotsBuf[row] = complex(weights[index], im)
++	slotsBuf := make([]complex128, p.slots)
++	return func(group int, diagonal []uint64) error {
++		giant := group * p.baby
++		for k := range p.baby {
++			for row := range p.slots {
++				baseRow := p.outputIndex((row - giant*p.stride) & (p.slots - 1))
++				col := (row/p.stride + k) & (p.inputs - 1)
++				slotsBuf[row] = weight(baseRow, col)
+ 			}
+ 			if err := encoder.Encode(slotsBuf, pt); err != nil {
+-				return nil, err
++				return err
+ 			}
+ 			for limb, coeffs := range pt.Value.Coeffs {
+ 				// Lattigo's sparse NTT repeats each coefficient in a contiguous run.
+ 				// Sampling one coefficient per run preserves the encoded diagonal.
+ 				for j := range diagonalDegree {
+-					p.diagonals[group][k*poly+limb*diagonalDegree+j] = coeffs[j*gap]
++					diagonal[k*poly+limb*diagonalDegree+j] = coeffs[j*gap]
+ 				}
+ 			}
+ 		}
+-	}
+-	return p, nil
++		return nil
++	}, nil
+ }
+ 
+ func (p *projection) outputIndex(slot int) int {
+@@ -233,8 +252,23 @@ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionS
+ 	buf := make([]uint64, 2*poly)
+ 	group := ckks.NewCiphertext(p.params, 1, p.level)
+ 	*group.MetaData = *uploaded.ciphertext.MetaData
+-	group.Scale = uploaded.ciphertext.Scale.Mul(p.params.DefaultScale())
+-	for i, diagonal := range p.diagonals {
++	group.Scale = uploaded.ciphertext.Scale.Mul(p.weightScale)
++	var encode func(int, []uint64) error
++	var streamed []uint64
++	if p.streamedWeights != nil {
++		var err error
++		if encode, err = p.diagonalEncoder(p.streamedWeights); err != nil {
++			return err
++		}
++		streamed = make([]uint64, p.diagonalGroupWords())
++	}
++	for i := range p.inputs / p.baby {
++		diagonal := streamed
++		if encode == nil {
++			diagonal = p.diagonals[i]
++		} else if err := encode(i, diagonal); err != nil {
++			return fmt.Errorf("encode projection group %d: %w", i, err)
++		}
+ 		started := time.Now()
+ 		if err := uploaded.gpu.group(diagonal, buf); err != nil {
+ 			return err
+diff --git a/ckks/vocabulary.go b/ckks/vocabulary.go
+new file mode 100644
+index 0000000..048fcc9
+--- /dev/null
++++ b/ckks/vocabulary.go
+@@ -0,0 +1,62 @@
++package main
++
++import (
++	"fmt"
++	"math/bits"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const vocabularyProjectionLevel = 1
++
++func prepareVocabularyProjection(params ckks.Parameters, head clientHead) (*projection, error) {
++	slots := params.MaxSlots()
++	if params.RingType() != ring.Standard || params.MaxLevel() < vocabularyProjectionLevel ||
++		slots < blockWidth || 2*slots < headVocabulary || len(head.gain) != blockWidth ||
++		len(head.weights) != headVocabulary*blockWidth {
++		return nil, fmt.Errorf("incompatible parameters or weights for the paired vocabulary projection")
++	}
++	weight := func(token, col int) float64 {
++		if token >= headVocabulary {
++			return 0
++		}
++		return float64(head.weights[token*blockWidth+col]) * float64(head.gain[col])
++	}
++	return &projection{
++		params: params, slots: slots, inputs: blockWidth, stride: 1, baby: blockBaby, level: vocabularyProjectionLevel,
++		weightScale: rlwe.NewScale(params.Q()[vocabularyProjectionLevel]),
++		streamedWeights: func(row, col int) complex128 {
++			return complex(weight(row, col), weight(row+slots, col))
++		},
++	}, nil
++}
++
++// vocabularyLogits returns twice the unnormalized logits in each of two
++// ciphertexts. The unused tail of the second ciphertext contains padding.
++func (p *projection) vocabularyLogits(eval *ckks.Evaluator, input *rlwe.Ciphertext, gpu *gpuProjection, check bool) ([2]*rlwe.Ciphertext, projectionStats, error) {
++	var out [2]*rlwe.Ciphertext
++	if input.Slots() != p.inputs || input.Level() < p.level {
++		return out, projectionStats{}, fmt.Errorf("vocabulary input has %d slots at level %d", input.Slots(), input.Level())
++	}
++	// Sparse CKKS slots repeat when viewed at a greater packing dimension.
++	// Unit-stride rotations walk through the repeated hidden vector.
++	expanded := eval.DropLevelNew(input, input.Level()-p.level)
++	expanded.LogDimensions.Cols = bits.Len(uint(p.slots)) - 1
++	paired, stats, err := p.apply(expanded, eval, gpu, check)
++	if err != nil {
++		return out, stats, err
++	}
++	conjugate, err := eval.ConjugateNew(paired)
++	if err != nil {
++		return out, stats, err
++	}
++	if out[0], err = eval.AddNew(paired, conjugate); err != nil {
++		return out, stats, err
++	}
++	if out[1], err = eval.SubNew(paired, conjugate); err != nil {
++		return out, stats, err
++	}
++	return out, stats, eval.Mul(out[1], complex(0, -1), out[1])
++}
+diff --git a/ckks/vocabulary_test.go b/ckks/vocabulary_test.go
+new file mode 100644
+index 0000000..458043a
+--- /dev/null
++++ b/ckks/vocabulary_test.go
+@@ -0,0 +1,112 @@
++package main
++
++import (
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestRadeonVocabularyProjection(t *testing.T) {
++	fixturePath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
++	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
++	if fixturePath == "" || headPath == "" {
++		t.Skip("set RADEON_VOCABULARY_FIXTURE and RADEON_VOCABULARY_HEAD")
++	}
++	fixture, err := readBlockFixture(fixturePath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	head, err := readClientHead(headPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	p, err := prepareVocabularyProjection(params, head)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer gpu.close()
++	kgen := rlwe.NewKeyGenerator(params)
++	sk := kgen.GenSecretKeyNew()
++	elements := append(p.galoisElements(), params.GaloisElementForComplexConjugation())
++	keys := kgen.GenGaloisKeysNew(elements, sk, rlwe.EvaluationKeyParameters{
++		LevelQ: utils.Pointy(p.level), LevelP: utils.Pointy(params.MaxLevelP()),
++	})
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, keys...))
++	encoder := ckks.NewEncoder(params)
++	decrypter := rlwe.NewDecryptor(params, sk)
++	encryptor := rlwe.NewEncryptor(params, sk)
++	hidden := fixture.samples[0].output
++	plain := ckks.NewPlaintext(params, p.level)
++	plain.LogDimensions.Cols = blockLogSlots
++	if err := encoder.Encode(hidden, plain); err != nil {
++		t.Fatal(err)
++	}
++	input, err := encryptor.EncryptNew(plain)
++	if err != nil {
++		t.Fatal(err)
++	}
++	part, stats, err := p.vocabularyLogits(eval, input, gpu, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	groups := p.inputs / p.baby
++	if len(stats.GroupSeconds) != groups || stats.Coefficients != groups*2*params.N()*(p.level+1) {
++		t.Fatalf("checked %d groups and %d coefficients", len(stats.GroupSeconds), stats.Coefficients)
++	}
++	reference, err := head.greedy(hidden)
++	if err != nil {
++		t.Fatal(err)
++	}
++	leading, winner := math.Inf(-1), -1
++	var scoreError, paddingError, squareSum float64
++	for _, value := range hidden {
++		squareSum += value * value
++	}
++	rms := math.Sqrt(squareSum/blockWidth + rmsEpsilon)
++	for lane, output := range part {
++		if output.Level() != 0 || !output.Scale.InDelta(input.Scale, 35) || output.Slots() != p.slots {
++			t.Fatalf("lane %d has level %d, scale %g, %d slots", lane, output.Level(), output.Scale.Float64(), output.Slots())
++		}
++		values := make([]float64, p.slots)
++		if err := encoder.Decode(decrypter.DecryptNew(output), values); err != nil {
++			t.Fatal(err)
++		}
++		for offset, value := range values {
++			token := lane*p.slots + offset
++			got := value / 2
++			if !isFinite(got) {
++				t.Fatalf("nonfinite logit in lane %d at offset %d", lane, offset)
++			}
++			if token >= headVocabulary {
++				paddingError = max(paddingError, math.Abs(got))
++				continue
++			}
++			var want float64
++			for col, activation := range hidden {
++				want += activation * float64(head.gain[col]) * float64(head.weights[token*blockWidth+col])
++			}
++			scoreError = max(scoreError, math.Abs(got-want))
++			if got > leading {
++				leading, winner = got, token
++			}
++		}
++	}
++	margin := reference.LogitMargin * rms
++	t.Logf("%s degree %d fixture %s: %d groups, %d exact residues, %d logits, max score error %.9g, max padding error %.9g, margin %.9g, winner %d, expected %d",
++		gpu.name, params.N(), fixture.digest, groups, stats.Coefficients, headVocabulary, scoreError, paddingError, margin, winner, reference.TokenID)
++	if winner != reference.TokenID || scoreError > 2e-6 || paddingError > 2e-6 || 2*scoreError >= margin {
++		t.Fatal("paired projection failed the score, padding, or greedy-margin check")
++	}
++}

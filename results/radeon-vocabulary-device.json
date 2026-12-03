@@ -1,0 +1,16 @@
+{
+  "scope": "One fresh CKKS encryption of a trained final-block activation, projected with the RX 5700 XT. The test decrypted and selected the token locally.",
+  "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+  "fixture_sample_index": 0,
+  "ring_degree": 65536,
+  "input_level": 1,
+  "output_level": 0,
+  "projection_groups": 32,
+  "exact_residues_checked": 8388608,
+  "logits_checked": 50277,
+  "unnormalized_top_two_margin": 0.0308800686,
+  "max_absolute_logit_error": 8.16764281e-07,
+  "max_absolute_padding_error": 5.46941286e-07,
+  "decrypted_winner": 806,
+  "expected_winner": 806
+}
