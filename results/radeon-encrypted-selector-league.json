@@ -1,0 +1,53 @@
+{
+  "bootstrap_key_bytes": 46778149,
+  "candidates": 8,
+  "cases": [
+    {
+      "name": "wide",
+      "margin": 0.25,
+      "reference_winner": 1,
+      "decoded_winner": 1,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 1.4631731897146418e-10,
+      "max_embedding_error": 2.6629726201932158e-11,
+      "passed": true
+    },
+    {
+      "name": "medium",
+      "margin": 0.010000000000000009,
+      "reference_winner": 3,
+      "decoded_winner": 3,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 2.5386654864115942e-11,
+      "max_embedding_error": 3.408051618691843e-12,
+      "passed": true
+    },
+    {
+      "name": "trained-margin",
+      "margin": 0.00147019395940845,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 2.5047161590926875e-11,
+      "max_embedding_error": 4.498179606571284e-12,
+      "passed": true
+    },
+    {
+      "name": "below-margin",
+      "margin": 1.0000000000010001e-05,
+      "reference_winner": 6,
+      "decoded_winner": 6,
+      "refreshes": 2,
+      "mask_scale_log2": 49.9999999623765,
+      "worst_mask_l1": 0.9058234560344944,
+      "max_embedding_error": 0.16402674211925833,
+      "passed": false
+    }
+  ],
+  "log_slots": 6,
+  "ring_degree": 1024,
+  "scope": "Small-ring CPU experiment on eight synthetic scores followed by an encrypted eight-channel embedding."
+}

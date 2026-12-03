@@ -137,5 +137,31 @@
     "absolute_error_limit": 2e-05,
     "aggregate_error_available": false,
     "passed": false
+  },
+  "wide_radeon_diagnostic_repeat": {
+    "checked_values": 32768,
+    "combined_modulus_raises": 1,
+    "device": "RX 5700 XT",
+    "gpu_mod_down_conversions": 54,
+    "gpu_mod_down_fallbacks": 0,
+    "input_level": 0,
+    "largest_error_slot": 26539,
+    "mapped_key_bytes": 8003780608,
+    "max_absolute_error": 0.00017607838702001638,
+    "max_absolute_error_before_refresh": 6.834051230475424e-08,
+    "output_level": 13,
+    "passed": false,
+    "radeon_key_switch_products": 42,
+    "reference_runner_up_score": 0.3985222338102681,
+    "reference_token": 31743,
+    "reference_winner_score": 0.3999381132685333,
+    "refresh_seconds": 26.345372733,
+    "relative_rms_error": 0.00022328015171647946,
+    "ring_degree": 65536,
+    "scope": "One full-slot factored CKKS refresh of synthetic scores with Radeon key-switch and modulus-down kernels.",
+    "selected_token": 31743,
+    "slots": 32768,
+    "slots_above_error_limit": 18062,
+    "top_two_margin": 0.00147
   }
 }

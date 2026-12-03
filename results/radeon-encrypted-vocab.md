@@ -55,11 +55,23 @@ At degree 65,536, the factored parameter generator returned identical modulus pr
 
 The first 32,768-slot refresh on the RX 5700 XT preserved the winner in a synthetic score array. It missed the precision gate at slot zero, where the absolute error was about 4.51 × 10⁻⁵ against a limit of 2 × 10⁻⁵. The check stopped at the first failing slot, so this run provides no maximum error across the array. [Radeon attempt](radeon-selector-refresh.json)
 
+A repeat checked all 32,768 outputs. The winner matched again at a margin of 0.00147, and the maximum error was 1.76 × 10⁻⁴. A total of 18,062 slots exceeded the error limit. The refresh took 26.35 seconds in this one diagnostic, excluding key setup and client checks. It completed 42 Radeon key-switch products and 54 GPU modulus-down conversions without fallback. [Repeat measurements](radeon-selector-refresh.json)
+
+To repeat the diagnostic, use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys). Apply the [wide test patch](radeon-selector-wide-refresh-test.patch), set `RADEON_SELECTOR_WIDE_REPORT` to a report path in a private writable directory, and run `TestRadeonWideSelectorRefresh` with the patched Lattigo module. The test writes its result before reporting a precision failure.
+
 ### Group the vocabulary scores
 
 The [grouped screen](screen-radeon-grouped-cutmax.py) used eight synthetic 50,277-score arrays, a 35-fractional-bit grid, and exact square root and division. With groups of 128, the four-round local and four-round final configuration picked 6 of 8 winners. Supplying the exact maximum from each group to the final stage picked the correct group in all eight cases. Twelve local rounds still picked 6 of 8 winners because residual weight on other tokens shifted the weighted finalist scores.
 
 Raising the weights to the fourth power before the final normalization in each stage recovered all eight winners with four local and four final rounds. The worst sum of absolute differences from the intended one-hot weights was still 0.998. It fell to 4.07 × 10⁻¹⁰ with twelve local and four final rounds. Those configurations require sequential rounds, and the simulation measured neither ciphertext precision nor runtime. [Grouped screen results](radeon-grouped-cutmax.json)
+
+### Carry an encrypted comparison result into an embedding
+
+The CPU circuit tests eight candidates in one ciphertext. It packs every pairwise difference, applies a sign polynomial, and multiplies each token's comparison results to obtain its selection weight. The evaluator applies those encrypted weights to a public embedding. The client decrypts only for verification after evaluation. [Related hierarchical argmax research](https://petsymposium.org/popets/2026/popets-2026-0010.php)
+
+The test uses ring degree 1,024 and evaluates eight degree-15 polynomials with two CKKS refreshes per case. Among the three synthetic rows with top-two margins between 0.00147 and 0.25, the worst selection-weight error against the one-hot target was 1.46 × 10⁻¹⁰ in total absolute distance. The worst error across the eight embedding channels was 2.66 × 10⁻¹¹. The 10⁻⁵ margin control ranked the correct token first but spread weight across tokens, causing an embedding error of 0.164. The experimental parameters cover public fixtures. [Results and parameters](radeon-encrypted-selector-league.json)
+
+Apply the [CPU test patch](radeon-encrypted-selector-league-test.patch) to the base checkout and run `go -C ckks test -p 1 -v -count=1 -run '^TestEncryptedLeagueFeedback$' .`. Set `RADEON_LEAGUE_REPORT` to write the measurements to a JSON file.
 
 ## Pack the embedding feedback
 
