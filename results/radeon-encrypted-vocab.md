@@ -222,7 +222,7 @@ Prepare the trained recurrent feedback control and apply the [shorter comparison
 
 The shorter selector's first five comparison folds use rotations from 1,024 to 16,384 slots. The measured fold schedule places those rotations at levels 3, 7, or 12, below the residual profile's maximum level of 13. A reduced-ring check serialized and expanded trimmed keys at the required levels. At degree 1,024, both key versions produced the expected encrypted rotations. The largest decrypted error was below 2 × 10⁻⁶.
 
-Serialization at degree 65,536 confirmed a saving of 96,470,720 bytes across the five keys. Both key versions read back and rotated all 32,768 slots at the scheduled levels. The largest decrypted error was 2.05 × 10⁻⁷. The candidate patch uses the same smaller rotation plan in the client and evaluator. Apply it after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). The full-model comparison with these keys awaits the device test. [Wire sizes and rotation checks](radeon-autonomous-rotation-key-trim.json) · [Candidate patch](radeon-autonomous-rotation-key-trim.patch)
+Serialization at degree 65,536 confirmed a saving of 96,470,720 bytes across the five individual keys. Both key versions read back and rotated all 32,768 slots at the scheduled levels. The largest decrypted error was 2.05 × 10⁻⁷. The complete request saves 94,373,536 bytes in the [wire calculation](#size-the-autonomous-request) because the model's key plan retains level 13 for the rotation by 1,024 slots. The candidate patch uses the same plan in the client and evaluator. Apply it after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). The full-model comparison with these keys awaits the device test. [Wire sizes and rotation checks](radeon-autonomous-rotation-key-trim.json) · [Candidate patch](radeon-autonomous-rotation-key-trim.patch)
 
 ```bash
 run=$(mktemp -d)
@@ -581,6 +581,18 @@ python3 results/verify-radeon-autonomous.py \
 	--oracle "$oracle" --fits "$fits" \
 	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl" \
 	--require-feedback --selector-refreshes 11 17
+```
+
+#### Size the autonomous request
+
+For the same two-token public prompt, the production key plans give an initial request of 6,640,234,179 bytes with server-side selection and 4,577,647,939 bytes with client-side selection. The calculation reproduces the measured client-selection request exactly. The merged refresh keys add 1,912,636,824 bytes and account for about 93% of the increase. The rotation-key trim brings the autonomous request to 6,545,860,643 bytes. [Byte budget](radeon-autonomous-wire-budget.json) · [Client-selection run](tuned-radeon-fused-moddown.json)
+
+Apply the [size-test patch](radeon-autonomous-wire-budget-test.patch) after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). The test serializes key shapes at degree 1,024 and scales their coefficient storage to degree 65,536. It checks the byte calculation against the measured request and the measured merged key mapping. Run the same command after applying the rotation-key trim to calculate the smaller request.
+
+```bash
+RADEON_AUTONOMOUS_WIRE_REPORT="$run/wire-budget.json" \
+	go -C "$evaluator/ckks" test -p 1 -count=1 -v -modfile "$run/evaluator.mod" \
+	-run '^TestAutonomousWireBudget$' .
 ```
 
 ## Repeat the plaintext check

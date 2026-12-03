@@ -1,0 +1,143 @@
+diff --git a/ckks/wire_budget_test.go b/ckks/wire_budget_test.go
+new file mode 100644
+index 0000000..148e698
+--- /dev/null
++++ b/ckks/wire_budget_test.go
+@@ -0,0 +1,137 @@
++package main
++
++import (
++	"encoding/binary"
++	"encoding/json"
++	"io"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++type wireBudget struct {
++	ResidualKeys   int64 `json:"residual_key_bytes"`
++	RefreshKeys    int64 `json:"refresh_key_bytes"`
++	ReplySwitchKey int64 `json:"reply_switch_key_bytes"`
++	EncryptedInput int64 `json:"encrypted_input_bytes"`
++	RequestHeader  int64 `json:"request_header_bytes"`
++	Total          int64 `json:"total_request_bytes"`
++	RefreshMapping int64 `json:"refresh_coefficient_mapping_bytes"`
++}
++
++func smallWireParameters(t *testing.T, params ckks.Parameters) ckks.Parameters {
++	t.Helper()
++	small, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, Q: params.Q(), P: params.P(), LogDefaultScale: params.LogDefaultScale(),
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	return small
++}
++
++func keyCoefficientBytes(params ckks.Parameters, qLevel, pLevel, components, degree int) int64 {
++	digits := params.BaseRNSDecompositionVectorSize(qLevel, pLevel)
++	return int64(digits) * int64(qLevel+pLevel+2) * int64(components) * int64(degree) * 8
++}
++
++func serializedWireSize(t *testing.T, value interface {
++	BinarySize() int
++	WriteTo(io.Writer) (int64, error)
++}) int64 {
++	t.Helper()
++	written, err := value.WriteTo(io.Discard)
++	if err != nil || written != int64(value.BinarySize()) {
++		t.Fatalf("serializer wrote %d bytes, expected %d: %v", written, value.BinarySize(), err)
++	}
++	return written
++}
++
++func seededWireShape(small ckks.Parameters, plan seededKeyPlan, target int) (*rlwe.MemEvaluationKeySet, int64, int64) {
++	key := func(level int) rlwe.EvaluationKeyParameters {
++		return rlwe.EvaluationKeyParameters{LevelQ: &level, Compressed: true}
++	}
++	relin := rlwe.NewRelinearizationKey(small, key(plan.relinearization))
++	relin.Seed = &[32]byte{}
++	rotations := make([]*rlwe.GaloisKey, 0, len(plan.rotations))
++	payload := keyCoefficientBytes(small, plan.relinearization, small.MaxLevelP(), 1, target)
++	for element, level := range plan.rotations {
++		galois := rlwe.NewGaloisKey(small, key(level))
++		galois.GaloisElement, galois.Seed = element, &[32]byte{}
++		rotations = append(rotations, galois)
++		payload += keyCoefficientBytes(small, level, small.MaxLevelP(), 1, target)
++	}
++	return rlwe.NewMemEvaluationKeySet(relin, rotations...), payload * int64(target-small.N()) / int64(target), payload * 2
++}
++
++func measureWireBudget(t *testing.T, params ckks.Parameters, residualPlan, refreshPlan seededKeyPlan, bootParams ckks.Parameters, autonomous bool) wireBudget {
++	t.Helper()
++	residual, refresh := smallWireParameters(t, params), smallWireParameters(t, bootParams)
++	residualKeys, residualGrowth, _ := seededWireShape(residual, residualPlan, params.N())
++	refreshKeys, refreshGrowth, mapped := seededWireShape(refresh, refreshPlan, bootParams.N())
++	oneLimb := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	bootstrap := &bootstrapping.EvaluationKeys{
++		EvkDenseToSparse:    rlwe.NewEvaluationKey(refresh, oneLimb),
++		EvkSparseToDense:    rlwe.NewEvaluationKey(refresh),
++		MemEvaluationKeySet: refreshKeys,
++	}
++	refreshGrowth += keyCoefficientBytes(refresh, 0, 0, 2, bootParams.N()-refresh.N())
++	refreshGrowth += keyCoefficientBytes(refresh, refresh.MaxLevelQ(), refresh.MaxLevelP(), 2, bootParams.N()-refresh.N())
++	ct := ckks.NewCiphertext(residual, 1, residual.MaxLevelQ())
++	ct.LogDimensions.Cols = blockLogSlots
++	inputSize := serializedWireSize(t, ct) + int64(params.N()-residual.N())*int64(params.QCount())*16
++	budget := wireBudget{
++		ResidualKeys:   serializedWireSize(t, residualKeys) + residualGrowth,
++		RefreshKeys:    serializedWireSize(t, bootstrap) + refreshGrowth,
++		EncryptedInput: 2 * inputSize, RequestHeader: int64(binary.Size(splitRequest{})), RefreshMapping: mapped,
++	}
++	if autonomous {
++		budget.ReplySwitchKey = serializedWireSize(t, rlwe.NewEvaluationKey(residual, oneLimb)) + keyCoefficientBytes(residual, 0, 0, 2, params.N()-residual.N())
++	}
++	budget.Total = budget.ResidualKeys + budget.RefreshKeys + budget.ReplySwitchKey + budget.EncryptedInput + budget.RequestHeader
++	return budget
++}
++
++func TestAutonomousWireBudget(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	sparse, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plan, err := planAutonomousKeys(params, sparse)
++	if err != nil {
++		t.Fatal(err)
++	}
++	base := measureWireBudget(t, params, sessionResidualPlan(params, packedChannelSessionTag), bootstrapSeededKeyPlan(sparse, true), sparse.BootstrappingParameters, false)
++	autonomous := measureWireBudget(t, params, plan.residual, plan.refresh, plan.full.BootstrappingParameters, true)
++	const observedBaseline = 4577647939
++	const observedSharedMapping = 9073328128
++	if base.Total != observedBaseline || autonomous.RefreshMapping != observedSharedMapping {
++		t.Fatalf("wire or mapping control differs: baseline %d want %d, mapping %d want %d", base.Total, observedBaseline, autonomous.RefreshMapping, observedSharedMapping)
++	}
++	report := struct {
++		Scope                  string     `json:"scope"`
++		ClientSelection        wireBudget `json:"client_selection"`
++		Autonomous             wireBudget `json:"autonomous"`
++		AdditionalRequestBytes int64      `json:"additional_request_bytes"`
++		AdditionalRefreshBytes int64      `json:"additional_refresh_key_bytes"`
++	}{"Wire sizes for one two-position public prompt, derived from the production key plans and verified against Lattigo serialization at ring degree 1024. The client-selection request size and the merged coefficient mapping have measured controls.", base, autonomous, autonomous.Total - base.Total, autonomous.RefreshKeys - base.RefreshKeys}
++	data, err := json.MarshalIndent(report, "", "  ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("\n%s", data)
++	if path := os.Getenv("RADEON_AUTONOMOUS_WIRE_REPORT"); path != "" {
++		if err := os.WriteFile(path, append(data, '\n'), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

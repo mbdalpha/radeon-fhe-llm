@@ -1,0 +1,40 @@
+{
+  "scope": "Wire sizes for one two-position public prompt, derived from the production key plans and verified against Lattigo serialization at ring degree 1024. The client-selection request size and the merged coefficient mapping have measured controls.",
+  "client_selection": {
+    "residual_key_bytes": 1720750894,
+    "refresh_key_bytes": 2827535853,
+    "reply_switch_key_bytes": 0,
+    "encrypted_input_bytes": 29361180,
+    "request_header_bytes": 12,
+    "total_request_bytes": 4577647939,
+    "refresh_coefficient_mapping_bytes": 5248122880
+  },
+  "autonomous": {
+    "residual_key_bytes": 1868603062,
+    "refresh_key_bytes": 4740172677,
+    "reply_switch_key_bytes": 2097248,
+    "encrypted_input_bytes": 29361180,
+    "request_header_bytes": 12,
+    "total_request_bytes": 6640234179,
+    "refresh_coefficient_mapping_bytes": 9073328128
+  },
+  "additional_request_bytes": 2062586240,
+  "additional_refresh_key_bytes": 1912636824,
+  "autonomous_trimmed_rotations": {
+    "residual_key_bytes": 1774229526,
+    "refresh_key_bytes": 4740172677,
+    "reply_switch_key_bytes": 2097248,
+    "encrypted_input_bytes": 29361180,
+    "request_header_bytes": 12,
+    "total_request_bytes": 6545860643,
+    "refresh_coefficient_mapping_bytes": 9073328128
+  },
+  "trimmed_rotation_bytes_saved": 94373536,
+  "standalone_rotation_key_bytes_saved": 96470720,
+  "model_plan_preserves_rotation": {
+    "offset": 1024,
+    "selector_input_level": 12,
+    "model_plan_level": 13,
+    "additional_bytes": 2097184
+  }
+}
