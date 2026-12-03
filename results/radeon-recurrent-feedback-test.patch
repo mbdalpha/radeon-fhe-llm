@@ -1,0 +1,127 @@
+diff --git a/ckks/selector_radeon_feedback_test.go b/ckks/selector_radeon_feedback_test.go
+--- a/ckks/selector_radeon_feedback_test.go
++++ b/ckks/selector_radeon_feedback_test.go
+@@ -4,6 +4,7 @@
+ 	"math"
+ 	"math/bits"
+ 	"os"
++	"runtime/debug"
+ 	"slices"
+ 	"testing"
+ 	"time"
+@@ -13,7 +14,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/utils"
+ )
+ 
+-func TestRadeonFeedbackFromEncryptedScores(t *testing.T) {
++func TestRadeonFeedbackIntoRecurrentBlock(t *testing.T) {
+ 	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
+ 	fixturePath := os.Getenv("RADEON_VOCABULARY_FIXTURE")
+ 	if headPath == "" || fixturePath == "" {
+@@ -160,7 +161,25 @@
+ 	}
+ 	feedbackSeconds := time.Since(feedbackStarted).Seconds()
+ 
+-	// Decrypt only after both parts of the evaluator have returned.
++	nextPath := os.Getenv("RADEON_FEEDBACK_BLOCK_REFERENCE")
++	if nextPath == "" {
++		t.Fatal("set RADEON_FEEDBACK_BLOCK_REFERENCE for the feedback handoff")
++	}
++	nextFixture, err := readBlockFixture(nextPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if nextFixture.sequences != 1 || nextFixture.steps != 2 ||
++		!slices.Equal(nextFixture.samples[0].input, head.embed(510)) ||
++		!slices.Equal(nextFixture.samples[1].input, head.embed(tokens[winner])) {
++		t.Fatal("the recurrent reference does not match the known prefix and selected token")
++	}
++	// The selection keys are no longer needed. Reclaim them before allocating block keys.
++	eval, evalFeedback, boot = nil, nil, nil
++	debug.FreeOSMemory()
++	nextBlock := runFeedbackFirstBlock(t, params, kgen, secret, nextFixture, feedback, encoder, client, decrypter)
++
++	// Client-side verification begins after candidate feedback and the first block have returned.
+ 	decodedScores := make([]float64, 1<<leagueLogSlots)
+ 	if err := encoder.Decode(decrypter.DecryptNew(scores), decodedScores); err != nil {
+ 		t.Fatal(err)
+@@ -211,7 +230,7 @@
+ 			"feedback_channels_checked": blockWidth, "selection_refreshes": refreshes,
+ 			"opencl_groups": len(stats.GroupSeconds), "exact_opencl_residues": stats.Coefficients,
+ 			"cpu_projection_and_selection_seconds": selectorSeconds, "radeon_feedback_diagnostic_seconds": feedbackSeconds,
+-			"bootstrap_key_bytes": keyBytes, "passed": passed,
++			"bootstrap_key_bytes": keyBytes, "next_recurrent_block": nextBlock, "passed": passed,
+ 		}); err != nil {
+ 			t.Fatal(err)
+ 		}
+@@ -221,3 +240,70 @@
+ 		t.Fatal("encrypted score projection, selection, or feedback missed its precision gate")
+ 	}
+ }
++
++func runFeedbackFirstBlock(t *testing.T, params ckks.Parameters, kgen *rlwe.KeyGenerator, secret *rlwe.SecretKey,
++	fixture blockFixture, feedback *rlwe.Ciphertext, encoder *ckks.Encoder, encryptor *rlwe.Encryptor, client *rlwe.Decryptor,
++) map[string]any {
++	t.Helper()
++	gpus, closeGPUs, err := openBlockProjections(params, "RX 5700 XT", nil, standardChannelPacking)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer closeGPUs()
++	block, err := prepareBlock(params, fixture.blockWeights, gpus)
++	if err != nil {
++		t.Fatal(err)
++	}
++	galois := blockGaloisElements(params)
++	keys := rlwe.NewMemEvaluationKeySet(kgen.GenRelinearizationKeyNew(secret), kgen.GenGaloisKeysNew(galois, secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	block.eval, block.timeMix.eval = eval, eval
++	block.boot, _, err = newBootstrapper(params, blockLogSlots, secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	prefix, err := encryptBlockInput(params, encoder, encryptor, fixture.samples[0].input)
++	if err != nil {
++		t.Fatal(err)
++	}
++	started := time.Now()
++	first, err := block.step(prefix, timeMixState{})
++	if err != nil {
++		t.Fatal(err)
++	}
++	firstCount, firstRefreshTime := block.refreshCount, block.refreshTime
++	firstSeconds := time.Since(started).Seconds()
++	t.Logf("first-block prefix complete, %d refreshes", firstCount)
++	if feedback.Level() != 0 || !feedback.Scale.Equal(params.DefaultScale()) || feedback.Slots() != blockWidth {
++		t.Fatal("feedback handoff needs a canonical level-zero embedding")
++	}
++	started = time.Now()
++	prepared, err := block.refreshTo(feedback, params.MaxLevel())
++	if err != nil {
++		t.Fatal(err)
++	}
++	second, err := block.step(prepared, first.state)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secondSeconds := time.Since(started).Seconds()
++	run := blockRun{
++		results: []blockResult{first, second}, seconds: []float64{firstSeconds, secondSeconds},
++		refreshes:      []int{firstCount, block.refreshCount - firstCount},
++		refreshSeconds: []float64{firstRefreshTime.Seconds(), (block.refreshTime - firstRefreshTime).Seconds()},
++	}
++	report, err := run.verify(fixture, encoder, client)
++	if err != nil {
++		t.Fatal(err)
++	}
++	feedbackStep := blockRun{results: []blockResult{second}, seconds: []float64{secondSeconds}}
++	feedbackReference := fixture
++	feedbackReference.samples = fixture.samples[1:]
++	stepReport, err := feedbackStep.verify(feedbackReference, encoder, client)
++	if err != nil {
++		t.Fatal(err)
++	}
++	report["checked_values"] = len(fixture.samples) * fixture.width * 5
++	report["feedback_step_errors"] = stepReport["errors"]
++	return report
++}

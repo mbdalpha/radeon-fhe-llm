@@ -1,0 +1,94 @@
+{
+  "bootstrap_key_bytes": 3043019813,
+  "candidates": [
+    806,
+    1774,
+    273,
+    247,
+    32767,
+    32768,
+    50276,
+    2029
+  ],
+  "cpu_projection_and_selection_seconds": 58.34556715,
+  "device": "AMD Radeon RX 5700 XT (radeonsi, navi10, ACO, DRM 3.64, 6.18.59)",
+  "exact_opencl_residues": 12582912,
+  "feedback_channels_checked": 1024,
+  "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+  "max_candidate_projection_error": 0.0000010824833286098424,
+  "max_embedding_error": 3.5488144752710005e-8,
+  "next_recurrent_block": {
+    "checked_values": 10240,
+    "ckks_output_level": 1,
+    "errors": {
+      "channel_norm": {
+        "max_absolute": 0.00047689809730044885,
+        "relative_rms": 0.00025439229898032974
+      },
+      "output": {
+        "max_absolute": 0.000023510971598972308,
+        "relative_rms": 0.0005184474175854776
+      },
+      "scan": {
+        "max_absolute": 8.597954408232078e-7,
+        "relative_rms": 0.00001280285621393782
+      },
+      "time_norm": {
+        "max_absolute": 0.000021715881203476783,
+        "relative_rms": 0.000025916612691152334
+      },
+      "time_residual": {
+        "max_absolute": 0.00006186440827518624,
+        "relative_rms": 0.0003317982777507406
+      }
+    },
+    "feedback_step_errors": {
+      "channel_norm": {
+        "max_absolute": 0.00046203287412915905,
+        "relative_rms": 0.00017635627706516076
+      },
+      "output": {
+        "max_absolute": 0.000013116547764053382,
+        "relative_rms": 0.0005184474175854776
+      },
+      "scan": {
+        "max_absolute": 8.597954408232078e-7,
+        "relative_rms": 0.00001280285621393782
+      },
+      "time_norm": {
+        "max_absolute": 0.000021715881203476783,
+        "relative_rms": 0.000025916612691152334
+      },
+      "time_residual": {
+        "max_absolute": 0.00003739929498432215,
+        "relative_rms": 0.00018124160999557804
+      }
+    },
+    "fixture_sha256": "2f4b571ed74b85ad8101e2a1a5a424ae2d725c7b247aec7509e72992f99c7a00",
+    "refresh_count_per_step": [
+      3,
+      4
+    ],
+    "refresh_seconds_per_step": [
+      57.424009243,
+      77.385726181
+    ],
+    "step_seconds": [
+      101.040666176,
+      122.658150809
+    ]
+  },
+  "normalized_top_two_margin": 0.002133759931853654,
+  "opencl_groups": 32,
+  "passed": true,
+  "projection_scale_divisor": 64,
+  "radeon_feedback_diagnostic_seconds": 18.433196649,
+  "reference_token": 806,
+  "relative_rms_embedding_error": 4.3730645725980105e-7,
+  "ring_degree": 65536,
+  "scope": "A public eight-token candidate set, projected from an encrypted trained activation, selected on CPU, and fed through the Radeon trained embedding.",
+  "selected_token": 806,
+  "selection_mask_l1": 0.0000564355127914464,
+  "selection_mask_scale_log2": 43.00151907612115,
+  "selection_refreshes": 4
+}

@@ -1,0 +1,34 @@
+{
+  "fresh_key_trials": [
+    {
+      "between_group_gap": 1.2500000000026379e-05,
+      "candidates": 32,
+      "expected_candidate": 25,
+      "max_final_weight_error": 1.102287150445136e-09,
+      "max_group_score_error": 2.164275425542428e-10,
+      "merge_refreshes": 3,
+      "parent_refreshes": 3,
+      "passed": true,
+      "ring_degree": 1024,
+      "scope": "A CPU CKKS hierarchy over 32 synthetic candidates.",
+      "selected_candidate": 25,
+      "slots": 512,
+      "within_group_gap": 1.0000000000010001e-05
+    },
+    {
+      "between_group_gap": 1.2500000000026379e-05,
+      "candidates": 32,
+      "expected_candidate": 25,
+      "max_final_weight_error": 1.9501065207094825e-09,
+      "max_group_score_error": 2.3954965788774985e-10,
+      "merge_refreshes": 3,
+      "parent_refreshes": 3,
+      "passed": true,
+      "ring_degree": 1024,
+      "scope": "A CPU CKKS hierarchy over 32 synthetic candidates.",
+      "selected_candidate": 25,
+      "slots": 512,
+      "within_group_gap": 1.0000000000010001e-05
+    }
+  ]
+}

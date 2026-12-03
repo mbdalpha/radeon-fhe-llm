@@ -1,9 +1,9 @@
 diff --git a/ckks/selector_packed_hierarchy_test.go b/ckks/selector_packed_hierarchy_test.go
 new file mode 100644
-index 0000000..eb79bda
+index 0000000..16fce7a
 --- /dev/null
 +++ b/ckks/selector_packed_hierarchy_test.go
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,286 @@
 +package main
 +
 +import (
@@ -20,6 +20,15 @@ index 0000000..eb79bda
 +)
 +
 +func TestPackedHierarchicalMerge(t *testing.T) {
++	exercisePackedHierarchy(t, false)
++}
++
++func TestPackedHierarchyFeedsParentSelection(t *testing.T) {
++	exercisePackedHierarchy(t, true)
++}
++
++func exercisePackedHierarchy(t *testing.T, joinGroups bool) {
++	t.Helper()
 +	const arity, childWidth = 16, 16
 +	const parentWidth = arity * childWidth
 +	const logSlots = 9
@@ -61,6 +70,12 @@ index 0000000..eb79bda
 +		elements = append(elements, params.GaloisElement(offset), params.GaloisElement(-offset),
 +			params.GaloisElement(offset*childWidth))
 +	}
++	if joinGroups {
++		for size := arity; size < parentWidth; size *= 2 {
++			elements = append(elements, params.GaloisElement(-size))
++		}
++		elements = append(elements, params.GaloisElement(parentWidth))
++	}
 +	slices.Sort(elements)
 +	kgen := rlwe.NewKeyGenerator(params)
 +	secret := kgen.GenSecretKeyNew()
@@ -80,6 +95,9 @@ index 0000000..eb79bda
 +	}
 +	candidates[0][2], candidates[0][13] = 0.49-0.00001, 0.49
 +	candidates[1][9], candidates[1][15] = 0.27, 0.26
++	if joinGroups {
++		candidates[1][9] = candidates[0][13] + 0.0000125
++	}
 +	original := make([]float64, slots)
 +	for i := range original {
 +		original[i] = candidates[i/parentWidth][i/childWidth%arity]
@@ -140,19 +158,28 @@ index 0000000..eb79bda
 +	poly := polynomial.NewEvaluator(params, eval)
 +	halfScale := params.DefaultScale().Div(rlwe.NewScale(2))
 +	refreshes := 0
-+	for i, sign := range composition {
-+		needed := sign.Depth()
-+		if i == len(composition)-1 {
-+			needed += 6 // Products over 16 peers, an anchor mask, and the score product.
++	compare := func(input *rlwe.Ciphertext, remainingLevels int) *rlwe.Ciphertext {
++		for i, sign := range composition {
++			needed := sign.Depth()
++			if i == len(composition)-1 {
++				needed += remainingLevels
++			}
++			if input.Level() < needed {
++				input = must(refreshCiphertext(eval, boot, input))
++				refreshes++
++			}
++			input = must(poly.Evaluate(input, sign, halfScale))
++			input.Scale = params.DefaultScale()
++			input = must(eval.AddNew(input, must(eval.ConjugateNew(input))))
 +		}
-+		if differences.Level() < needed {
-+			differences = must(refreshCiphertext(eval, boot, differences))
-+			refreshes++
-+		}
-+		differences = must(poly.Evaluate(differences, sign, halfScale))
-+		differences.Scale = params.DefaultScale()
-+		differences = must(eval.AddNew(differences, must(eval.ConjugateNew(differences))))
++		return input
 +	}
++	remainingLevels := 6 // Products over peers, an anchor mask, and the score product.
++	if joinGroups {
++		remainingLevels += 2 // Leave a level for the root mask and another for refresh scale matching.
++	}
++	differences = compare(differences, remainingLevels)
++	mergeRefreshes := refreshes
 +	for offset := 1; offset < arity; offset *= 2 {
 +		differences = must(multiplyRescale(eval, differences, must(eval.RotateNew(differences, offset))))
 +	}
@@ -167,6 +194,22 @@ index 0000000..eb79bda
 +	maximum := must(multiplyRescale(eval, weights, input))
 +	for offset := childWidth; offset < parentWidth; offset *= 2 {
 +		maximum = must(eval.AddNew(maximum, must(eval.RotateNew(maximum, offset))))
++	}
++
++	var globalWeights *rlwe.Ciphertext
++	if joinGroups {
++		rootMask := make([]float64, slots)
++		for i := 0; i < slots; i += parentWidth {
++			rootMask[i] = 1
++		}
++		roots := must(multiplyRescale(eval, maximum, rootMask))
++		otherGroup := must(eval.RotateNew(roots, parentWidth))
++		parentComparisons := must(eval.SubNew(roots, otherGroup))
++		parentWeights := must(multiplyRescale(eval, compare(parentComparisons, 2), rootMask))
++		for width := 1; width < parentWidth; width *= 2 {
++			parentWeights = must(eval.AddNew(parentWeights, must(eval.RotateNew(parentWeights, -width))))
++		}
++		globalWeights = must(multiplyRescale(eval, parentWeights, weights))
 +	}
 +
 +	decodedPeers, decodedWeights, decodedMaxima := make([]float64, slots), make([]float64, slots), make([]float64, slots)
@@ -193,6 +236,44 @@ index 0000000..eb79bda
 +		maximumError = math.Max(maximumError, math.Abs(decodedMaxima[row*parentWidth]-candidates[row][winner]))
 +	}
 +	passed := peerError < 2e-6 && maskError < 2e-6 && maximumError < 2e-6
++	if joinGroups {
++		global := make([]float64, slots)
++		if err := encoder.Decode(verifier.DecryptNew(globalWeights), global); err != nil {
++			t.Fatal(err)
++		}
++		var globalError float64
++		selected := -1
++		for i, value := range global {
++			want := 0.0
++			if i/childWidth == arity+winners[1] {
++				want = 1
++			}
++			if i%childWidth == 0 && value > 0.5 {
++				if selected != -1 {
++					t.Fatal("more than one candidate received a majority weight")
++				}
++				selected = i / childWidth
++			}
++			globalError = math.Max(globalError, math.Abs(value-want))
++		}
++		passed = passed && globalError < 2e-6 && selected == arity+winners[1]
++		if path := os.Getenv("RADEON_PACKED_PARENT_REPORT"); path != "" {
++			if err := writeJSONReport(path, map[string]any{
++				"scope":       "A CPU CKKS hierarchy over 32 synthetic candidates.",
++				"ring_degree": params.N(), "slots": slots, "candidates": 2 * arity,
++				"within_group_gap":   candidates[0][13] - candidates[0][2],
++				"between_group_gap":  candidates[1][9] - candidates[0][13],
++				"expected_candidate": arity + winners[1], "selected_candidate": selected,
++				"max_final_weight_error": globalError, "max_group_score_error": maximumError,
++				"merge_refreshes": mergeRefreshes, "parent_refreshes": refreshes - mergeRefreshes,
++				"passed": passed,
++			}); err != nil {
++				t.Fatal(err)
++			}
++		}
++		t.Logf("selected candidate %d, final weight error %.9g, merge refreshes %d, parent refreshes %d",
++			selected, globalError, mergeRefreshes, refreshes-mergeRefreshes)
++	}
 +	if path := os.Getenv("RADEON_PACKED_MERGE_REPORT"); path != "" {
 +		if err := writeJSONReport(path, map[string]any{
 +			"scope":       "A CPU CKKS merge of two independent groups of sixteen synthetic scores.",

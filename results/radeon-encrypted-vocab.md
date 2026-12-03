@@ -107,6 +107,8 @@ The failing control marked the final comparison polynomial as even-only. The eva
 
 Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [packed merge test patch](radeon-packed-hierarchical-merge-test.patch). Run `go -C ckks test -p 1 -v -count=1 -run '^TestPackedHierarchicalMerge$' .`.
 
+The same layout also carried two encrypted group maxima into a second comparison. The circuit broadcast the winning group weight and multiplied it by the local winner weights. Across two fresh-key CPU runs on 32 synthetic candidates, both runs selected candidate 25 with a maximum final weight error of 1.96 × 10⁻⁹. The closest scores within a group differed by 1.00 × 10⁻⁵, and the two group winners differed by 1.25 × 10⁻⁵. The group stage and final stage used three refreshes each. Run `TestPackedHierarchyFeedsParentSelection` with the same patches and set `RADEON_PACKED_PARENT_REPORT` to save a JSON result. [Two-stage measurements](radeon-packed-hierarchy-parent.json)
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
@@ -141,6 +143,14 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=pretrained \
 	--weights "$adapted/model/pbd430a-block.bin" \
 	--head "$adapted/reference/client-head.bin" --out "$run/feedback-first-block.bin"
 ```
+
+### Feed the encrypted embedding into the trained recurrent block
+
+The test selected token 806 from the same eight public candidates and used its encrypted embedding as the second input to trained block 0. The block consumed the encrypted state produced by prefix token 510. Both recurrent steps completed before test decryption. The test held the client and evaluator in one process. It checked 10,240 archived activations across the two steps. The feedback step's maximum absolute errors were 1.32 × 10⁻⁵ at the block output and 8.60 × 10⁻⁷ in the recurrent scan. [Device measurements](radeon-recurrent-feedback.json)
+
+The eight-candidate CPU projection and selection took 58.35 seconds. The Radeon embedding diagnostic took 18.43 seconds, including its CPU residue comparison. The prefix block took 101.04 seconds. The feedback block took 122.66 seconds, including 77.39 seconds for four refreshes. The feedback step includes the extra refresh that raises the level of the incoming embedding. The timings come from one public diagnostic at ring degree 65,536. [Device measurements](radeon-recurrent-feedback.json)
+
+Apply the three patches from the [trained activation test](#carry-an-encrypted-trained-activation-through-radeon-feedback) followed by the [recurrent test patch](radeon-recurrent-feedback-test.patch). Set `RADEON_FEEDBACK_BLOCK_REFERENCE` to the exported two-position fixture and keep the same head and final-block fixture. Run `go -C ckks test -p 1 -v -count=1 -run '^TestRadeonFeedbackIntoRecurrentBlock$' .` with Radeon OpenCL enabled.
 
 ### Send a compact encrypted token reply
 
