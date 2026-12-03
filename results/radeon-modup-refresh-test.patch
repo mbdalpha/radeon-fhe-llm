@@ -1,0 +1,462 @@
+diff --git a/ckks/seeded_keys.go b/ckks/seeded_keys.go
+--- a/ckks/seeded_keys.go
++++ b/ckks/seeded_keys.go
+@@ -108,10 +108,14 @@
+ }
+ 
+ func expandSeededKeySet(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) error {
++	return expandSeededKeySetUsing(keys, params, plan, nil)
++}
++
++func expandSeededKeySetUsing(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, buffer func(int) *rlwe.GadgetCiphertext) error {
+ 	if keys == nil || keys.RelinearizationKey == nil || len(keys.GaloisKeys) != len(plan.rotations) {
+ 		return fmt.Errorf("seeded evaluation keys differ from the circuit key plan")
+ 	}
+-	if err := expandSeededKey(&keys.RelinearizationKey.EvaluationKey, params, plan.relinearization); err != nil {
++	if err := expandSeededKey(&keys.RelinearizationKey.EvaluationKey, params, plan.relinearization, buffer); err != nil {
+ 		return fmt.Errorf("relinearization key: %w", err)
+ 	}
+ 	for rotation, level := range plan.rotations {
+@@ -119,14 +123,14 @@
+ 		if key == nil || key.GaloisElement != rotation || key.NthRoot != params.RingQ().NthRoot() {
+ 			return fmt.Errorf("invalid seeded rotation key %d", rotation)
+ 		}
+-		if err := expandSeededKey(&key.EvaluationKey, params, level); err != nil {
++		if err := expandSeededKey(&key.EvaluationKey, params, level, buffer); err != nil {
+ 			return fmt.Errorf("rotation key %d: %w", rotation, err)
+ 		}
+ 	}
+ 	return nil
+ }
+ 
+-func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int) error {
++func expandSeededKey(key *rlwe.EvaluationKey, params ckks.Parameters, level int, buffer func(int) *rlwe.GadgetCiphertext) error {
+ 	digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 	if key.Seed == nil || key.BaseTwoDecomposition != 0 || len(key.Value) != digits {
+ 		return fmt.Errorf("unexpected seeded key decomposition")
+@@ -141,7 +145,11 @@
+ 			return fmt.Errorf("seeded key dimensions differ from session parameters")
+ 		}
+ 	}
+-	if err := key.Expand(params, nil); err != nil {
++	var workspace *rlwe.GadgetCiphertext
++	if buffer != nil {
++		workspace = buffer(level)
++	}
++	if err := key.Expand(params, workspace); err != nil {
+ 		return err
+ 	}
+ 	key.Seed = nil
+diff --git a/ckks/modup_refresh_radeon_test.go b/ckks/modup_refresh_radeon_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/modup_refresh_radeon_test.go
+@@ -0,0 +1,210 @@
++package main
++
++import (
++	"math"
++	"os"
++	"path/filepath"
++	"runtime"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonCombinedModUpRefresh(t *testing.T) {
++	report := os.Getenv("RADEON_MODUP_REFRESH_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_MODUP_REFRESH_REPORT to compare complete Radeon refreshes with two modulus-raise paths")
++	}
++	logMemory := func(stage string) {
++		var memory runtime.MemStats
++		runtime.ReadMemStats(&memory)
++		t.Logf("setup %s: heap %d MiB, Go memory in use %d MiB", stage,
++			memory.HeapAlloc>>20, (memory.Sys-memory.HeapReleased)>>20)
++	}
++	device := os.Getenv("RADEON_TEST_GPU")
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	residual := ckks.NewEvaluator(params, nil)
++
++	if len(fixture.samples) < 2 {
++		t.Fatal("refresh comparison needs two trained samples")
++	}
++	values := [][]float64{fixture.samples[0].timeNorm, fixture.samples[1].timeResidual, fixture.samples[1].output}
++	width, digest := fixture.width, fixture.digest
++	fixture = blockFixture{}
++	debug.FreeOSMemory()
++	logMemory("fixture released")
++	levels := []int{0, 1, 1}
++	inputs := make([]*rlwe.Ciphertext, len(values))
++	for i, input := range values {
++		plain := ckks.NewPlaintext(params, levels[i])
++		plain.LogDimensions.Cols = blockLogSlots
++		if i == 2 {
++			plain.Scale = plain.Scale.Mul(rlwe.NewScale(1.017))
++		}
++		if err := encoder.Encode(input, plain); err != nil {
++			t.Fatal(err)
++		}
++		inputs[i], err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	t.Logf("file-backed expansion mapped %d bytes", len(mapping))
++	logMemory("keys expanded")
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	logMemory("refresh transforms encoded")
++	resident, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer resident.close()
++	gpu := &modulusDownEvaluator{gadgetGPUEvaluator: gadget, moddown: resident}
++	boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(gpu)
++	stock, combined := *boot, *boot
++	stock.ModUpMeasurement = &bootstrapping.ModUpMeasurement{Stock: true}
++	combined.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++	if err := combined.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	boots := [2]*bootstrapping.Evaluator{&stock, &combined}
++	debug.FreeOSMemory()
++	logMemory("OpenCL initialized")
++
++	type result struct {
++		WallSeconds      float64 `json:"refresh_seconds"`
++		ModUpSeconds     float64 `json:"mod_up_seconds"`
++		ModUpCalls       int     `json:"mod_up_calls"`
++		ModDownSeconds   float64 `json:"mod_down_seconds"`
++		ModDownCalls     int     `json:"mod_down_calls"`
++		KeySwitches      int     `json:"radeon_key_switches"`
++		GPUTransferBytes uint64  `json:"gpu_transfer_bytes"`
++		MaxError         float64 `json:"max_abs_error"`
++	}
++	type pair struct {
++		Activation           int     `json:"activation"`
++		Stock                result  `json:"stock_mod_up"`
++		Combined             result  `json:"combined_mod_up"`
++		MaxDifference        float64 `json:"max_abs_difference_between_arms"`
++		ComparedRNSWords     int     `json:"compared_rns_words"`
++		NonidenticalRNSWords int     `json:"nonidentical_rns_words"`
++	}
++	pairs := make([]pair, 0, 6)
++	for round := range 7 {
++		activation := round % len(inputs)
++		var results [2]result
++		var outputs [2]*rlwe.Ciphertext
++		for offset := range outputs {
++			arm := (round + offset) % 2
++			measurement := boots[arm].ModUpMeasurement
++			beforeModUp, beforeModUpCalls := measurement.Total, measurement.Calls
++			beforeTime, beforeCalls := resident.elapsed, resident.calls
++			beforeProducts, beforeBytes := gadget.calls, resident.totalBytes
++			start := time.Now()
++			output, err := refreshCiphertext(residual, boots[arm], inputs[activation])
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if resident.failure != nil || resident.fallbacks != 0 {
++				t.Fatalf("GPU modulus-down did not run cleanly, %d fallbacks: %v", resident.fallbacks, resident.failure)
++			}
++			if output.Level() != params.MaxLevel() || !output.Scale.Equal(params.DefaultScale()) {
++				t.Fatal("refresh changed the required level or scale")
++			}
++			gap, err := checkBlockValues(encoder, client, output, values[activation], 2e-5, 5e-3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			results[arm] = result{elapsed.Seconds(), (measurement.Total - beforeModUp).Seconds(),
++				measurement.Calls - beforeModUpCalls, (resident.elapsed - beforeTime).Seconds(),
++				resident.calls - beforeCalls, gadget.calls - beforeProducts,
++				resident.totalBytes - beforeBytes, gap.MaxAbsolute}
++			outputs[arm] = output.CopyNew()
++		}
++		for _, measured := range results {
++			if measured.ModUpCalls != 1 || measured.ModDownCalls != 34 || measured.KeySwitches != 22 ||
++				measured.GPUTransferBytes == 0 || measured.ModUpSeconds <= 0 {
++				t.Fatalf("refresh paths performed different work: %+v", results)
++			}
++		}
++		decoded := [2][]float64{make([]float64, width), make([]float64, width)}
++		for arm := range outputs {
++			if err := encoder.Decode(client.DecryptNew(outputs[arm]), decoded[arm]); err != nil {
++				t.Fatal(err)
++			}
++		}
++		record := pair{Activation: activation, Stock: results[0], Combined: results[1]}
++		for i, value := range decoded[0] {
++			record.MaxDifference = max(record.MaxDifference, math.Abs(value-decoded[1][i]))
++		}
++		if math.IsNaN(record.MaxDifference) || record.MaxDifference > 2e-5 {
++			t.Fatalf("refreshed activations differed by %.6g", record.MaxDifference)
++		}
++		moduli := params.Q()
++		for component, poly := range outputs[0].Value {
++			for limb, row := range poly.Coeffs {
++				modulus := moduli[limb]
++				for i, value := range row {
++					record.ComparedRNSWords++
++					if value%modulus != outputs[1].Value[component].Coeffs[limb][i]%modulus {
++						record.NonidenticalRNSWords++
++					}
++				}
++			}
++		}
++		if record.NonidenticalRNSWords != 0 {
++			t.Fatalf("%d output RNS residues differed in round %d", record.NonidenticalRNSWords, round)
++		}
++		if round > 0 {
++			pairs = append(pairs, record)
++		}
++		t.Logf("round %d: stock %.3fs, combined key %.3fs, %d conversions, absolute difference %.3g",
++			round, record.Stock.WallSeconds, record.Combined.WallSeconds, record.Combined.ModDownCalls, record.MaxDifference)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": digest,
++		"layout": "fused", "mapped_key_bytes": len(mapping), "timed_pairs": pairs, "checked_values_per_arm": width,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/modup_refresh_key_mapping_test.go b/ckks/modup_refresh_key_mapping_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/modup_refresh_key_mapping_test.go
+@@ -0,0 +1,193 @@
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"os"
++	"testing"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++	"golang.org/x/sys/unix"
++)
++
++type mappedKeyCoefficients []byte
++
++// The evaluator borrows rows from the mapping until close. Lattigo generates
++// the second component into those rows using each key's existing seed.
++func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (mappedKeyCoefficients, error) {
++	coefficientCount := func(level int) int {
++		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
++		return digits * (level + 1 + params.PCount()) * params.N()
++	}
++	words := coefficientCount(plan.relinearization)
++	for _, level := range plan.rotations {
++		words += coefficientCount(level)
++	}
++
++	file, err := os.CreateTemp(directory, ".ckks-evaluation-key-*")
++	if err != nil {
++		return nil, err
++	}
++	defer file.Close()
++	if err := os.Remove(file.Name()); err != nil {
++		return nil, err
++	}
++	const wordBytes = 8
++	size := words * wordBytes
++	if err := unix.Fallocate(int(file.Fd()), 0, 0, int64(size)); err != nil {
++		return nil, fmt.Errorf("reserve key backing file: %w", err)
++	}
++	mapping, err := unix.Mmap(int(file.Fd()), 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
++	if err != nil {
++		return nil, fmt.Errorf("map key backing file: %w", err)
++	}
++
++	coefficients := unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words)
++	takePolynomial := func(limbs int) ring.Poly {
++		poly := ring.Poly{Coeffs: make([][]uint64, limbs)}
++		for i := range poly.Coeffs {
++			n := params.N()
++			poly.Coeffs[i] = coefficients[:n:n]
++			coefficients = coefficients[n:]
++		}
++		return poly
++	}
++	buffer := func(level int) *rlwe.GadgetCiphertext {
++		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
++		workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, digits)}
++		for i := range workspace.Value {
++			poly := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
++			workspace.Value[i] = []rlwe.VectorQP{{poly}}
++		}
++		return workspace
++	}
++	release := true
++	defer func() {
++		if release {
++			_ = unix.Munmap(mapping)
++		}
++	}()
++	if err := expandSeededKeySetUsing(keys, params, plan, buffer); err != nil {
++		return nil, err
++	}
++	if len(coefficients) != 0 {
++		return nil, fmt.Errorf("%d unused evaluation-key coefficients", len(coefficients))
++	}
++	if err := unix.Msync(mapping, unix.MS_SYNC); err != nil {
++		return nil, fmt.Errorf("flush key backing file: %w", err)
++	}
++	if err := unix.Mprotect(mapping, unix.PROT_READ); err != nil {
++		return nil, fmt.Errorf("protect expanded evaluation keys: %w", err)
++	}
++	if err := unix.Madvise(mapping, unix.MADV_DONTNEED); err != nil {
++		return nil, fmt.Errorf("release mapped key pages: %w", err)
++	}
++	release = false
++	return mappedKeyCoefficients(mapping), nil
++}
++
++func (mapping mappedKeyCoefficients) close() error {
++	return unix.Munmap(mapping)
++}
++
++func TestMappedBootstrapKeys(t *testing.T) {
++	const logN, logSlots = 10, 6
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logN, LogQ: []int{43, 50, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
++		Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, bootstrapping.ParametersLiteral{
++		LogN: utils.Pointy(logN), LogSlots: utils.Pointy(logSlots),
++		LogP: []int{56, 56}, EphemeralSecretWeight: utils.Pointy(32),
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	plan := bootstrapSeededKeyPlan(settings, true)
++	resident, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	compressed, err := resident.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	var mapped bootstrapping.EvaluationKeys
++	if err := mapped.UnmarshalBinary(compressed); err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(resident.MemEvaluationKeySet, settings.BootstrappingParameters, plan); err != nil {
++		t.Fatal(err)
++	}
++	directory := t.TempDir()
++	mapping, err := mapSeededKeyExpansion(directory, mapped.MemEvaluationKeySet, settings.BootstrappingParameters, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	if entries, err := os.ReadDir(directory); err != nil || len(entries) != 0 {
++		t.Fatalf("key backing file remains visible: %v, %v", entries, err)
++	}
++	originalKeys, err := resident.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	mappedKeys, err := mapped.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !bytes.Equal(originalKeys, mappedKeys) {
++		t.Fatal("mapped keys differ from in-memory expansion")
++	}
++
++	encoder := ckks.NewEncoder(params)
++	values := make([]float64, 1<<logSlots)
++	for i := range values {
++		values[i] = float64(i-31) / 256
++	}
++	plaintext := ckks.NewPlaintext(params, 0)
++	plaintext.LogDimensions.Cols = logSlots
++	if err := encoder.Encode(values, plaintext); err != nil {
++		t.Fatal(err)
++	}
++	input, err := rlwe.NewEncryptor(params, secret).EncryptNew(plaintext)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	var expected []byte
++	for _, keys := range []*bootstrapping.EvaluationKeys{resident, &mapped} {
++		evaluator, err := bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		output, err := evaluator.Bootstrap(input.CopyNew())
++		if err != nil {
++			t.Fatal(err)
++		}
++		wire, err := output.MarshalBinary()
++		if err != nil {
++			t.Fatal(err)
++		}
++		if expected == nil {
++			expected = wire
++		} else if !bytes.Equal(wire, expected) {
++			t.Fatal("mapped evaluation keys changed the refreshed ciphertext")
++		}
++	}
++	t.Logf("mapped %d bytes with identical expanded keys and refreshed ciphertext", len(mapping))
++}

@@ -1,0 +1,236 @@
+{
+  "device": "RX 5700 XT",
+  "scope": "Six timed pairs after a warm-up. Both arms use the same file-backed seeded key expansion. The separate in-memory attempt finished only the warm-up and supplies setup memory telemetry.",
+  "ring_degree": 65536,
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "layout": "fused",
+  "mapped_key_bytes": 2624061440,
+  "checked_values_per_arm": 1024,
+  "memory_setup_mib": {
+    "in_memory_attempt": {
+      "fixture released": {
+        "heap_mib": 63,
+        "go_memory_in_use_mib": 71
+      },
+      "keys expanded": {
+        "heap_mib": 5360,
+        "go_memory_in_use_mib": 5375
+      },
+      "refresh transforms encoded": {
+        "heap_mib": 6885,
+        "go_memory_in_use_mib": 6903
+      },
+      "OpenCL initialized": {
+        "heap_mib": 6933,
+        "go_memory_in_use_mib": 6952
+      }
+    },
+    "file_backed_attempt": {
+      "fixture released": {
+        "heap_mib": 63,
+        "go_memory_in_use_mib": 71
+      },
+      "keys expanded": {
+        "heap_mib": 2874,
+        "go_memory_in_use_mib": 2886
+      },
+      "refresh transforms encoded": {
+        "heap_mib": 4794,
+        "go_memory_in_use_mib": 4823
+      },
+      "OpenCL initialized": {
+        "heap_mib": 4476,
+        "go_memory_in_use_mib": 4500
+      }
+    }
+  },
+  "summary": {
+    "stock_mod_up": {
+      "refresh_seconds": {
+        "minimum": 16.287979653,
+        "median": 16.8373737035,
+        "maximum": 16.908750285
+      },
+      "mod_up_seconds": {
+        "minimum": 3.377870356,
+        "median": 3.4463152975,
+        "maximum": 3.580315848
+      }
+    },
+    "combined_mod_up": {
+      "refresh_seconds": {
+        "minimum": 15.31028393,
+        "median": 15.870991294500001,
+        "maximum": 16.128385047
+      },
+      "mod_up_seconds": {
+        "minimum": 2.330553409,
+        "median": 2.4614323005000003,
+        "maximum": 2.632392934
+      }
+    },
+    "faster_pairs": 6,
+    "median_paired_refresh_reduction_percent": 5.070286685672876,
+    "compared_rns_words": 11010048,
+    "decrypted_values": 12288,
+    "maximum_decrypted_abs_error": 3.1348171401794286e-06
+  },
+  "timed_pairs": [
+    {
+      "activation": 1,
+      "stock_mod_up": {
+        "refresh_seconds": 16.836272548,
+        "mod_up_seconds": 3.431444452,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.432343259,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 3.1348171401794286e-06
+      },
+      "combined_mod_up": {
+        "refresh_seconds": 15.995207615,
+        "mod_up_seconds": 2.458382879,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.428454002,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 3.1348171401794286e-06
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 2,
+      "stock_mod_up": {
+        "refresh_seconds": 16.838474859,
+        "mod_up_seconds": 3.5594684450000003,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.409440971,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.75805342598006e-06
+      },
+      "combined_mod_up": {
+        "refresh_seconds": 16.128385047,
+        "mod_up_seconds": 2.630513451,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.427151082,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.75805342598006e-06
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 0,
+      "stock_mod_up": {
+        "refresh_seconds": 16.908750285,
+        "mod_up_seconds": 3.377870356,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.429483606,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.6846268448288413e-06
+      },
+      "combined_mod_up": {
+        "refresh_seconds": 16.038791653,
+        "mod_up_seconds": 2.632392934,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.416214964,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.6846268448288413e-06
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 1,
+      "stock_mod_up": {
+        "refresh_seconds": 16.709407074,
+        "mod_up_seconds": 3.580315848,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.428766277,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 3.1348171401794286e-06
+      },
+      "combined_mod_up": {
+        "refresh_seconds": 15.734184637,
+        "mod_up_seconds": 2.330553409,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.423495026,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 3.1348171401794286e-06
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 2,
+      "stock_mod_up": {
+        "refresh_seconds": 16.287979653,
+        "mod_up_seconds": 3.378200376,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.421549986,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.75805342598006e-06
+      },
+      "combined_mod_up": {
+        "refresh_seconds": 15.746774974000001,
+        "mod_up_seconds": 2.441064288,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.426653114,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.75805342598006e-06
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    },
+    {
+      "activation": 0,
+      "stock_mod_up": {
+        "refresh_seconds": 16.867848542,
+        "mod_up_seconds": 3.461186143,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.425412009,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.6846268448288413e-06
+      },
+      "combined_mod_up": {
+        "refresh_seconds": 15.31028393,
+        "mod_up_seconds": 2.464481722,
+        "mod_up_calls": 1,
+        "mod_down_seconds": 0.440912612,
+        "mod_down_calls": 34,
+        "radeon_key_switches": 22,
+        "gpu_transfer_bytes": 811597824,
+        "max_abs_error": 2.6846268448288413e-06
+      },
+      "max_abs_difference_between_arms": 0,
+      "compared_rns_words": 1835008,
+      "nonidentical_rns_words": 0
+    }
+  ]
+}

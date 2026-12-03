@@ -17,7 +17,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Generate both reference tokens through all 24 blocks with factored refresh on the RX 5700 XT. [Full factored measurements](results/radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint)
 - [x] Measure Radeon modulus conversion inside a complete CKKS refresh on trained activations. [Matched refresh measurements](results/radeon-resident-moddown-refresh.md)
 - [x] Match four full-model replies through encrypted state renewal with Radeon modulus conversion. [Full-model measurements](results/radeon-resident-moddown-refresh.md#full-model-generation)
-- [x] Reuse the modulus-raise transform and combine the sparse-to-dense key digits on trained ciphertexts. [Matched full-degree measurements](results/radeon-modup.md)
+- [x] Reuse the modulus-raise transform and combine the sparse-to-dense key digits. Verify the change through complete Radeon refreshes on trained ciphertexts. [Matched full-degree measurements](results/radeon-modup.md#compare-complete-radeon-refreshes)
 - [x] Measure held-out block error when refitting channel projections with fewer rotations. [Sparsity screen](results/radeon-sparse-channel-refit.md)
 - [x] Verify longer scan windows on selected trained channels in reduced-ring CKKS on CPU. [Coefficient bounds and ciphertext checks](results/radeon-scan-balancing-cpu.md)
 - [x] Measure paired Radeon refresh in the original slot layout and identify a failure in the downstream wider layout. [Paired refresh measurements and trained-block trace](results/radeon-paired-prefill-refresh.md)

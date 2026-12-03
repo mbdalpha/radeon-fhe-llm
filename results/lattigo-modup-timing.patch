@@ -1,0 +1,50 @@
+diff --git a/circuits/ckks/bootstrapping/evaluator.go b/circuits/ckks/bootstrapping/evaluator.go
+--- a/circuits/ckks/bootstrapping/evaluator.go
++++ b/circuits/ckks/bootstrapping/evaluator.go
+@@ -5,6 +5,7 @@
+ 	"math"
+ 	"math/big"
+ 	"math/bits"
++	"time"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/mod1"
+@@ -46,6 +47,7 @@
+ 
+ 	pool                 *rlwe.BufferPool
+ 	combinedSparseSwitch *[2]ringqp.Poly
++	ModUpMeasurement     *ModUpMeasurement
+ }
+ 
+ // NewEvaluator creates a new [Evaluator].
+@@ -616,6 +618,16 @@
+ 
+ // ModUp raise the modulus from q to Q, scales the message  and applies the Trace if the ciphertext is sparsely packed.
+ func (eval Evaluator) ModUp(ctIn *rlwe.Ciphertext) (ctOut *rlwe.Ciphertext, err error) {
++	if measurement := eval.ModUpMeasurement; measurement != nil {
++		start := time.Now()
++		defer func() {
++			measurement.Calls++
++			measurement.Total += time.Since(start)
++		}()
++		if measurement.Stock {
++			return eval.ModUpControl(ctIn)
++		}
++	}
+ 
+ 	// Switch to the sparse key
+ 	if eval.EvkDenseToSparse != nil {
+diff --git a/circuits/ckks/bootstrapping/modup_measurement.go b/circuits/ckks/bootstrapping/modup_measurement.go
+new file mode 100644
+--- /dev/null
++++ b/circuits/ckks/bootstrapping/modup_measurement.go
+@@ -0,0 +1,9 @@
++package bootstrapping
++
++import "time"
++
++type ModUpMeasurement struct {
++	Stock bool
++	Calls int
++	Total time.Duration
++}
