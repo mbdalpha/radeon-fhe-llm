@@ -1,0 +1,29 @@
+{
+  "scope": "Two sequential CPU arms on the same encrypted 256 group scores. The earlier calibrated waves supplied those scores in float64. Their five mask factors used encrypted unit placeholders. The last four waves and their mask products used real CKKS.",
+  "ring_degree": 1024,
+  "modulus_source_ring_degree": 65536,
+  "trained_full_vocabulary_winner": 247,
+  "expected_winner_group": 247,
+  "original_top_two_score_gap": 2.2971780615756165e-05,
+  "aligned_bracket_addition": "Lift the additive ciphertext to the product scale, then add and rescale together.",
+  "maximum_allowed_score_error": 2e-05,
+  "maximum_allowed_mask_l1": 0.0002,
+  "arms": [
+    {
+      "routing": "reference",
+      "actual_refreshes": 9,
+      "output_mask_level": 2,
+      "selected_winner_group": 247,
+      "mask_l1_error": 1.25753472e-07,
+      "max_stage_score_error": 8.18026604e-06
+    },
+    {
+      "routing": "parallel",
+      "actual_refreshes": 8,
+      "output_mask_level": 1,
+      "selected_winner_group": 247,
+      "mask_l1_error": 1.37460534e-07,
+      "max_stage_score_error": 8.18654772e-06
+    }
+  ]
+}

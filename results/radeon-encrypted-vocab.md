@@ -252,6 +252,18 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-four-candidate-fold.py --ca
 	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
 ```
 
+#### Route adjacent comparisons at the same level
+
+The four-candidate fold applies the even-quarter and odd-quarter masks at the same CKKS level. It adds the bracket terms at the product scale before rescaling. Adding the terms after rescaling introduced a bias tied to the modulus prime.
+
+The CPU test started from 256 trained group scores after five plaintext waves. The last four waves used nine CKKS refreshes with the reference routing and eight with parallel routing. Both selected group 247 and passed the precision limits. The parallel routing retained one level for feedback. The earlier mask factors were encrypted unit placeholders. [CPU measurements](radeon-packed-selector-late-cpu.json)
+
+The [level planner](plan-radeon-packed-selector-refresh.py) predicts 19 refreshes for all nine waves with parallel routing, compared with 20 for the reference. The full-vocabulary Radeon result awaits measurement.
+
+```bash
+python3 results/plan-radeon-packed-selector-refresh.py
+```
+
 #### Switch a periodic mask subtree to a smaller ring
 
 The CPU test built four exact Boolean gates from the trained score fixture. The gates repeat with at most 128 slots. It evaluated their product at degree 65,536 or switched the gates to degree 16,384, multiplied them there, and switched the product back. The packed variant put two real gates in each complex ciphertext, then recovered them with conjugation in the smaller ring. All three arms selected token 247. The final masks retained one level for the embedding projection and had L1 error below 1.14 × 10⁻⁴. [Timings and decrypted checks](radeon-ring-switch-mask.json)
