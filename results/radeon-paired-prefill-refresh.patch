@@ -1,0 +1,198 @@
+diff --git a/ckks/paired_refresh_test.go b/ckks/paired_refresh_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/paired_refresh_test.go
+@@ -0,0 +1,193 @@
++package main
++
++import (
++	"math/big"
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonPairedPromptRefresh(t *testing.T) {
++	report := os.Getenv("RADEON_PAIRED_REFRESH_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_PAIRED_REFRESH_REPORT to compare paired and separate prompt refresh")
++	}
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if fixture.steps < 2 {
++		t.Fatal("paired refresh requires two consecutive fixture positions")
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	narrow, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wide, err := bootstrapParameters(params, blockLogSlots+1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	full := wide.BootstrappingParameters
++	if !slices.Equal(full.Q(), narrow.BootstrappingParameters.Q()) ||
++		!slices.Equal(full.P(), narrow.BootstrappingParameters.P()) {
++		t.Fatal("paired and separate refresh profiles use different modulus chains")
++	}
++	plan := bootstrapSeededKeyPlan(wide, true)
++	narrowPlan := bootstrapSeededKeyPlan(narrow, true)
++	for rotation, level := range narrowPlan.rotations {
++		plan.rotations[rotation] = max(plan.rotations[rotation], level)
++	}
++	plan.relinearization = max(plan.relinearization, narrowPlan.relinearization)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keys, err := seededBootstrapKeys(wide, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	seededBytes := keys.BinarySize()
++	if err := expandSeededKeySet(keys.MemEvaluationKeySet, full, plan); err != nil {
++		t.Fatal(err)
++	}
++	a, err := bootstrapping.NewEvaluator(narrow, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	b, err := bootstrapping.NewEvaluator(wide, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boots := [2]*bootstrapping.Evaluator{a, b}
++	device := os.Getenv("RADEON_TEST_GPU")
++	gadget := &gadgetGPUEvaluator{Evaluator: a.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	for _, boot := range boots {
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(gadget)
++	}
++	residualEvaluator := ckks.NewEvaluator(params, nil)
++	encoder := ckks.NewEncoder(params)
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	vectors := [3][2][]float64{
++		{fixture.samples[0].input, fixture.samples[1].input},
++		{fixture.samples[0].timeNorm, fixture.samples[1].timeNorm},
++		{fixture.samples[0].timeResidual, fixture.samples[1].timeResidual},
++	}
++	var inputs [len(vectors)][2]*rlwe.Ciphertext
++	for group, pair := range vectors {
++		for i, values := range pair {
++			plaintext := ckks.NewPlaintext(params, 0)
++			plaintext.LogDimensions.Cols = blockLogSlots
++			if err := encoder.Encode(values, plaintext); err != nil {
++				t.Fatal(err)
++			}
++			inputs[group][i], err = encrypter.EncryptNew(plaintext)
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++	clone := func(group int) []rlwe.Ciphertext {
++		return []rlwe.Ciphertext{*inputs[group][0].CopyNew(), *inputs[group][1].CopyNew()}
++	}
++	for arm, boot := range boots {
++		packed, _, _, err := boot.PackAndSwitchN1ToN2(clone(0))
++		if err != nil || len(packed) != 2-arm {
++			t.Fatalf("arm %d packed %d ciphertexts: %v", arm, len(packed), err)
++		}
++	}
++	type result struct {
++		Seconds          float64 `json:"seconds"`
++		Products         int     `json:"radeon_products"`
++		CheckedValues    int     `json:"checked_values"`
++		MaxAbsoluteError float64 `json:"max_abs_error"`
++	}
++	type pair struct {
++		FixtureGroup int    `json:"fixture_group"`
++		Separate     result `json:"separate"`
++		Paired       result `json:"paired"`
++	}
++	var measurements []pair
++	for round := range 7 {
++		group := max(round-1, 0) / 2
++		var results [2]result
++		for offset := range results {
++			arm := (round + offset) % len(results)
++			gadget.Evaluator = boots[arm].Evaluator
++			input := clone(group)
++			before := gadget.calls
++			start := time.Now()
++			output, err := boots[arm].BootstrapMany(input)
++			if err == nil && arm == 1 {
++				for i := range output {
++					if err := isolatePairedRefreshOutput(boots[arm], residualEvaluator, &output[i]); err != nil {
++						t.Fatal(err)
++					}
++				}
++			}
++			elapsed := time.Since(start)
++			if err != nil || len(output) != 2 {
++				t.Fatalf("arm %d returned %d ciphertexts: %v", arm, len(output), err)
++			}
++			measured := result{Seconds: elapsed.Seconds(), Products: gadget.calls - before}
++			if measured.Products <= 0 || (arm == 0 && measured.Products != 44) {
++				t.Fatalf("arm %d evaluated %d Radeon products", arm, measured.Products)
++			}
++			for i, ct := range output {
++				if ct.LogSlots() != blockLogSlots || ct.Level() != params.MaxLevel() ||
++					!ct.Scale.Equal(params.DefaultScale()) {
++					t.Fatal("refresh changed the required layout, level, or scale")
++				}
++				gap, err := checkBlockValues(encoder, client, &ct, vectors[group][i], 2e-5, 5e-3)
++				if err != nil {
++					t.Fatal(err)
++				}
++				measured.CheckedValues += len(vectors[group][i])
++				measured.MaxAbsoluteError = max(measured.MaxAbsoluteError, gap.MaxAbsolute)
++			}
++			results[arm] = measured
++		}
++		t.Logf("round %d: separate %.3fs (%d products), paired %.3fs (%d products)", round,
++			results[0].Seconds, results[0].Products, results[1].Seconds, results[1].Products)
++		if round > 0 {
++			measurements = append(measurements, pair{FixtureGroup: group, Separate: results[0], Paired: results[1]})
++		}
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": fixture.digest,
++		"union_seeded_evaluation_key_bytes": seededBytes, "shared_evaluation_keys": true,
++		"separate_refresh_invocations": 2, "paired_refresh_invocations": 1,
++		"projection_key_switches_per_pair": 2,
++		"timed_pairs":                      measurements,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func isolatePairedRefreshOutput(boot *bootstrapping.Evaluator, eval *ckks.Evaluator, output *rlwe.Ciphertext) error {
++	// BootstrapMany shifts each coefficient coset into the decoded slots.
++	// The other coset is still present. The first narrow trace automorphism
++	// negates that coset and fixes the desired coefficients. Average before
++	// any further arithmetic so the other position cannot mix back in.
++	params := eval.GetParameters()
++	ringQ := params.RingQ().AtLevel(output.Level())
++	inverseTwo := new(big.Int).ModInverse(big.NewInt(2), ringQ.ModulusAtLevel[output.Level()])
++	for _, poly := range output.Value {
++		ringQ.MulScalarBigint(poly, inverseTwo, poly)
++	}
++	rotated := rlwe.NewCiphertext(params, 1, output.Level())
++	rotation := params.GaloisElement(1 << blockLogSlots)
++	if err := boot.Evaluator.Automorphism(output, rotation, rotated); err != nil {
++		return err
++	}
++	return eval.Add(output, rotated, output)
++}

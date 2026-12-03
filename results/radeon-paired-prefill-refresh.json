@@ -1,0 +1,107 @@
+{
+  "device": "RX 5700 XT",
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "paired_refresh_invocations": 1,
+  "projection_key_switches_per_pair": 2,
+  "ring_degree": 65536,
+  "separate_refresh_invocations": 2,
+  "shared_evaluation_keys": true,
+  "timed_pairs": [
+    {
+      "fixture_group": 0,
+      "separate": {
+        "seconds": 30.471037875,
+        "radeon_products": 44,
+        "checked_values": 2048,
+        "max_abs_error": 2.8332834653872763e-06
+      },
+      "paired": {
+        "seconds": 15.260014775,
+        "radeon_products": 30,
+        "checked_values": 2048,
+        "max_abs_error": 5.05738379427776e-06
+      }
+    },
+    {
+      "fixture_group": 0,
+      "separate": {
+        "seconds": 27.614359608,
+        "radeon_products": 44,
+        "checked_values": 2048,
+        "max_abs_error": 2.8332834653872763e-06
+      },
+      "paired": {
+        "seconds": 16.224690686,
+        "radeon_products": 30,
+        "checked_values": 2048,
+        "max_abs_error": 5.05738379427776e-06
+      }
+    },
+    {
+      "fixture_group": 1,
+      "separate": {
+        "seconds": 30.193304629,
+        "radeon_products": 44,
+        "checked_values": 2048,
+        "max_abs_error": 2.7472340350664926e-06
+      },
+      "paired": {
+        "seconds": 16.928640291,
+        "radeon_products": 30,
+        "checked_values": 2048,
+        "max_abs_error": 5.198824433325089e-06
+      }
+    },
+    {
+      "fixture_group": 1,
+      "separate": {
+        "seconds": 31.528926316,
+        "radeon_products": 44,
+        "checked_values": 2048,
+        "max_abs_error": 2.7472340350664926e-06
+      },
+      "paired": {
+        "seconds": 17.308790707,
+        "radeon_products": 30,
+        "checked_values": 2048,
+        "max_abs_error": 5.198824433325089e-06
+      }
+    },
+    {
+      "fixture_group": 2,
+      "separate": {
+        "seconds": 30.442837641,
+        "radeon_products": 44,
+        "checked_values": 2048,
+        "max_abs_error": 2.7061121175861002e-06
+      },
+      "paired": {
+        "seconds": 16.714597829,
+        "radeon_products": 30,
+        "checked_values": 2048,
+        "max_abs_error": 4.195277232900939e-06
+      }
+    },
+    {
+      "fixture_group": 2,
+      "separate": {
+        "seconds": 52.287102609,
+        "radeon_products": 44,
+        "checked_values": 2048,
+        "max_abs_error": 2.7061121175861002e-06
+      },
+      "paired": {
+        "seconds": 17.775624383,
+        "radeon_products": 30,
+        "checked_values": 2048,
+        "max_abs_error": 4.195277232900939e-06
+      }
+    }
+  ],
+  "union_seeded_evaluation_key_bytes": 3777562781,
+  "median_seconds": {
+    "separate": 30.456937758000002,
+    "paired": 16.82161906
+  },
+  "median_paired_latency_reduction": 0.4509850466951749
+}
