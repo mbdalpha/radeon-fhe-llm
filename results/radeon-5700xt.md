@@ -975,6 +975,23 @@ Each layout ran once in its own session on the same GPU, checkpoint, affine maps
 
 To repeat the factored run, apply the [factored layout patch](radeon-factored-state.patch) to the packed evaluator used for the full adaptation and rebuild. Set `RADEON_TEST_FACTORED_BOOTSTRAP=1` for the [full-generation command](#run-the-full-adapted-checkpoint) and add `--factored-bootstrap` to the verifier options. Use the same affine export, normalization fits, and generation oracle.
 
+#### Verify full-model state renewal with wider normalization
+
+The RX 5700 XT matched all four plaintext replies on one two-token public prompt. The evaluator completed 120 block evaluations. It saved all 24 recurrent checkpoints at input position four and renewed them at position five. The client held the secret key and selected each reply. [Verified full-model measurements](tuned-radeon-factored-wider-prefill.json)
+
+The original normalization ranges returned token ID 3645 on the fourth reply. The wider ranges returned the reference ID 556 with the same checkpoint and normalization adapter. [Earlier divergence](tuned-radeon-factored-prefill-divergence.json)
+
+| Reply | Encrypted input positions | Ciphertext refreshes | Wall time |
+|---|---:|---:|---:|
+| 273 | 2 | 70 | 2,058.144 s |
+| 611 | 1 | 35 | 1,008.261 s |
+| 999 | 1 | 35 | 1,343.293 s |
+| 556 | 1 | 59 | 1,371.672 s |
+
+The first interval includes setup and both prefill positions. Later intervals start at the previous reply. The fourth reply spent 893.846 seconds in refresh. The measurements cover one session and one renewal cycle.
+
+Export the wider normalization ranges and apply the factored layout patch from the preceding section. In the full-generation command, read the model files, fits, and client head from the wider export. Replace each reference to `"$adapted/generation-oracle.json"` with `"$patches/tuned-radeon-factored-wider-prefill.json"` to use the same public prompt and plaintext reference. Set `RADEON_TEST_FACTORED_BOOTSTRAP=1` for generation and pass `--factored-bootstrap` to the verifier. [Wider export](../README.md#export-the-wider-normalization-ranges) · [Full-generation command](#run-the-full-adapted-checkpoint)
+
 ### Full tuned generation with compact time mixing
 
 The RX 5700 XT evaluated both replies through all 24 blocks. The client matched the native checkpoint's token IDs 806 and 369. The evaluator used the compact time-mix circuit in 21 blocks and kept the streaming circuit in blocks 4, 5, and 6, counting from zero. The session sent 4,626,932,477 startup bytes and ran all 3,600 expected Radeon key-switch products. [Measured result](tuned-radeon-compact.json)

@@ -17,7 +17,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Generate both reference tokens through all 24 blocks with factored refresh on the RX 5700 XT. [Full factored measurements](results/radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint)
 - [x] Verify that the Radeon can refresh two trained activations in one CKKS ciphertext and recover both outputs. [Paired refresh measurements](results/radeon-paired-prefill-refresh.md)
 - [x] Correct the out-of-range normalization in the isolated block-6 Radeon test. The wider range matches all four full-model plaintext replies and all 4,096 checked hidden values in the single-block encrypted test. [Normalization results](results/radeon-wider-normalization.json)
-- [ ] Match the plaintext reference through full-model state renewal. On the two-token public prompt, the first three replies matched. The fourth returned 3645 after the first recurrent renewal. The reference selected 556. [Observed replies and GPU operation counts](results/tuned-radeon-factored-prefill-divergence.json)
+- [x] Match all four plaintext replies on one public prompt through the first full-model state renewal with the wider normalization ranges. [Full Radeon run](results/radeon-5700xt.md#verify-full-model-state-renewal-with-wider-normalization)
 - [x] Reproduce the pinned modulus checks from the evaluator's parameter report. [Parameter check](results/radeon-5700xt.md#reproduce-the-modulus-check)
 - [ ] Complete the security estimates and independently review the private-prompt protocol.
 
@@ -118,7 +118,7 @@ python3 results/export_wider_normalization.py "$adapted" \
 	results/radeon-wider-normalization-ranges.json "$wider"
 ```
 
-Use the weights, fits, and client head from `$wider` with the factored evaluator. Use the plaintext oracle from `$adapted` for the public prompt being tested.
+Use the weights, fits, and client head from `$wider` with the factored evaluator. For the four-reply renewal check, use the public prompt and reference tokens in the verified report. [Reproduction steps](results/radeon-5700xt.md#verify-full-model-state-renewal-with-wider-normalization)
 
 ## Run the evaluator on another machine
 
