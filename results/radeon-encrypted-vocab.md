@@ -29,9 +29,11 @@ A balanced maximum over 50,277 valid logits has 16 comparison rounds. The level-
 
 The vocabulary projection can return both score lanes in one complex ciphertext. It folds the channel gains and the selector's divisor of 64 into the public weights. One rescale brings the result to level zero at the selector's scale. The full score vector can then enter the selector without splitting and rejoining the lanes.
 
-A plaintext replay of the projection's weight callback compared all 50,277 scores against the tournament's trained fixture. It selected token 247. The maximum absolute score error was 1.95 × 10⁻¹⁷, and every padding value was zero. This check covers the weights and lane layout. The corresponding Radeon test starts from a freshly encrypted trained final-block activation. [Plaintext measurements](radeon-paired-score-handoff-plaintext.json)
+A plaintext replay of the projection's weight callback compared all 50,277 scores against the tournament's trained fixture. It selected token 247. The maximum absolute score error was 1.95 × 10⁻¹⁷, and every padding value was zero. This check covers the weights and lane layout. [Plaintext measurements](radeon-paired-score-handoff-plaintext.json)
 
-Apply the vocabulary and embedding patches, then the [paired score patch](radeon-paired-score-handoff.patch). Export the score fixture with the coefficient screen below. Set `RADEON_VOCABULARY_HEAD`, `RADEON_VOCABULARY_FIXTURE`, and `RADEON_SELECTOR_GAIN_FIXTURE`. Run `TestPairedScoreHandoffFixture` to replay the plaintext check. Set `RADEON_PAIRED_SCORE_HANDOFF_REPORT` and run `TestRadeonPairedScoreHandoff` to check the encrypted projection on the Radeon.
+The RX 5700 XT projected one freshly encrypted trained final-block activation into the selector's packed input. All 8,388,608 checked residues matched the CPU reference across 32 GPU groups. After decryption, the largest score error was 1.55 × 10⁻⁷ against a budget of 6.49 × 10⁻⁷, and the winner matched token 247. The test stopped at the score projection. [Device measurements](radeon-paired-score-handoff-device.json)
+
+For the plaintext check, apply the vocabulary and embedding patches, then the [paired score patch](radeon-paired-score-handoff.patch). For the device check, prepare the [mixed-context evaluator](#produce-feedback-and-a-compact-reply-from-all-encrypted-scores) and apply the paired score patch. Export the score fixture with the coefficient screen below. Set `RADEON_VOCABULARY_HEAD`, `RADEON_VOCABULARY_FIXTURE`, and `RADEON_SELECTOR_GAIN_FIXTURE`. Run `TestPairedScoreHandoffFixture` to replay the plaintext check. Set `RADEON_PAIRED_SCORE_HANDOFF_REPORT` and run `TestRadeonPairedScoreHandoff` for the device check.
 
 ## Screen a comparison-free selector
 

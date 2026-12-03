@@ -1,0 +1,19 @@
+{
+  "exact_coefficient_checks": 8388608,
+  "expected_token": 247,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "gpu_groups": 32,
+  "input_level": 1,
+  "max_padding_error": 1.5529337382149365e-7,
+  "max_score_error": 1.5532195963511436e-7,
+  "output_level": 0,
+  "output_log_scale": 35,
+  "passed": true,
+  "projection_error_budget": 6.485890307878082e-7,
+  "projection_seconds": 16.773989627,
+  "scope": "A freshly encrypted trained final-block activation projected to the full paired score input of the tournament. The timer includes coefficient diagnostics.",
+  "score_margin": 0.000022971780615756165,
+  "selected_token": 247,
+  "slots": 32768,
+  "vocabulary": 50277
+}
