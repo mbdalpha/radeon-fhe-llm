@@ -218,6 +218,24 @@ The worst absolute score error was 1.19 × 10⁻⁵. The final mask L1 error was
 
 Prepare the trained recurrent feedback control and apply the [shorter comparison patch](radeon-short-comparisons-device-test.patch). Keep the same fixtures, patched Lattigo module, and OpenCL settings. Run `TestRadeonProjectedShortComparisons`.
 
+#### Size rotation keys for the wide comparisons
+
+The shorter selector's first five comparison folds use rotations from 1,024 to 16,384 slots. The measured fold schedule places those rotations at levels 3, 7, or 12, below the residual profile's maximum level of 13. A reduced-ring check serialized and expanded trimmed keys at the required levels. At degree 1,024, both key versions produced the expected encrypted rotations. The largest decrypted error was below 2 × 10⁻⁶.
+
+The serialized keys at degrees 512 and 1,024 give a calculated saving of 96,470,720 bytes per request at degree 65,536. The candidate patch uses the same smaller rotation plan in the client and evaluator. Apply it after the [shorter autonomous profile](radeon-autonomous-short-profile.patch). The full-model comparison with these keys awaits the device test. [Wire calculation and rotation checks](radeon-autonomous-rotation-key-trim.json) · [Candidate patch](radeon-autonomous-rotation-key-trim.patch)
+
+```bash
+run=$(mktemp -d)
+python3 results/plan-radeon-selector-refresh.py | \
+	jq --slurpfile profiles results/radeon-factored-moduli.json '
+	($profiles[0].parameters[] | select(.name == "factored_14_prime").residual) as $p |
+	{degree: pow(2; $p.log_n), q: $p.q, p: $p.p,
+	 plan: [.shorter_replay.stages[1:6][] | {offset: (.active_slots / 2),
+	 input_level: (if .input_refresh then ($p.q | length) - 2 else .input_level end)}]}
+	' > "$run/rotation-key-fixture.json"
+go -C ckks run ../results/check-radeon-rotation-key-trim.go "$run/rotation-key-fixture.json"
+```
+
 #### Plan earlier refreshes for folded scores
 
 The [level planner](plan-radeon-selector-refresh.py) reproduces the measured refresh count at every fold of both Radeon selectors. It also reproduces all 15 fold output levels when given the shorter run's test log. The planner tracks the level on the scores that enter a fold and on the comparison weight. The lower of these two levels determines the budget for computing the next group score.

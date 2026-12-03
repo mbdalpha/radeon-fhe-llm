@@ -1,0 +1,42 @@
+{
+  "scope": "Serialize the two rotation key variants at degrees 512 and 1024. Check CKKS rotations at degree 1024. Calculate the wire saving at the target degree.",
+  "target_ring_degree": 65536,
+  "rotations": [
+    {
+      "offset": 16384,
+      "input_level": 7,
+      "full_key_bytes_at_target_degree": 37749504,
+      "trimmed_key_bytes_at_target_degree": 12583232,
+      "max_abs_decrypted_error_at_degree_1024": 1.515787692585313e-8
+    },
+    {
+      "offset": 8192,
+      "input_level": 3,
+      "full_key_bytes_at_target_degree": 37749504,
+      "trimmed_key_bytes_at_target_degree": 4194464,
+      "max_abs_decrypted_error_at_degree_1024": 1.3180441391091868e-8
+    },
+    {
+      "offset": 4096,
+      "input_level": 12,
+      "full_key_bytes_at_target_degree": 37749504,
+      "trimmed_key_bytes_at_target_degree": 35652320,
+      "max_abs_decrypted_error_at_degree_1024": 1.2486400025046862e-8
+    },
+    {
+      "offset": 2048,
+      "input_level": 3,
+      "full_key_bytes_at_target_degree": 37749504,
+      "trimmed_key_bytes_at_target_degree": 4194464,
+      "max_abs_decrypted_error_at_degree_1024": 1.4913470930411066e-8
+    },
+    {
+      "offset": 1024,
+      "input_level": 12,
+      "full_key_bytes_at_target_degree": 37749504,
+      "trimmed_key_bytes_at_target_degree": 35652320,
+      "max_abs_decrypted_error_at_degree_1024": 2.1837504193822355e-8
+    }
+  ],
+  "predicted_seeded_request_bytes_saved": 96470720
+}

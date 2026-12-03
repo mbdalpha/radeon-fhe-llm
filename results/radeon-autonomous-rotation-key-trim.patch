@@ -1,0 +1,21 @@
+diff --git a/ckks/autonomous_selector.go b/ckks/autonomous_selector.go
+index b0cc176..24a2f29 100644
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -41,9 +41,15 @@ func planAutonomousKeys(params ckks.Parameters, sparse bootstrapping.Parameters)
+ 		return plan, err
+ 	}
+ 	residual := sessionResidualPlan(params, packedChannelSessionTag)
+-	for offset := 1; offset < params.MaxSlots(); offset *= 2 {
++	for offset := 1; offset < blockWidth; offset *= 2 {
+ 		residual.rotations[params.GaloisElement(offset)] = params.MaxLevelQ()
+ 	}
++	// The shorter selector needs these levels immediately before the five
++	// wide folds. Keep any higher requirement from the model's existing plan.
++	for i, level := range []int{12, 3, 12, 3, 7} {
++		element := params.GaloisElement(blockWidth << i)
++		residual.rotations[element] = max(residual.rotations[element], level)
++	}
+ 	residual.rotations[params.GaloisElementForComplexConjugation()] = params.MaxLevelQ()
+ 	projection := projection{params: params, slots: params.MaxSlots(), inputs: blockWidth, stride: 1, baby: blockBaby}
+ 	for _, rotation := range projection.galoisElements() {
