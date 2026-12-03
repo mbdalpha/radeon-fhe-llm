@@ -916,6 +916,32 @@ Each layout ran once with the same evaluator binary, source checkpoint, prompt, 
 
 To reproduce the full run, export the affine model with `--first-block 0 --last-block 23`, fit the normalization records for all 24 blocks, and use the [full-generation command and verifier](#run-the-full-adapted-checkpoint). Pass the affine export's `generation-oracle.json` to `--parallel-plan`.
 
+#### Test single-block extensions of the twelve-block layout
+
+The earlier 16-block layout missed the quality thresholds. This screen keeps the 12 verified maps fixed and fits one of the four additional blocks at a time. Each fit uses training activations from the adapted prefix. The validation run scored the same 2,560 WikiText-2 tokens as the twelve-block comparison and reproduced the existing control. [Validation measurements](radeon-ssm-extra-normalization.json)
+
+| Additional block, zero-based | Validation perplexity | Next-token agreement with original checkpoint |
+|---|---:|---:|
+| Twelve-block control | 33.468 | 92.46% |
+| 7 | 33.693 | 91.41% |
+| 9 | 33.681 | 91.80% |
+| 10 | 33.679 | 91.72% |
+| 13 | 33.687 | 91.56% |
+
+The thresholds require perplexity within 4% of the original checkpoint's 32.374 and at least 92% next-token agreement. Each extension missed both thresholds. Block 9 had the highest agreement among the extensions, with 2,350 of 2,560 matches. The 12-block layout remains the tested encrypted model. This screen ended at plaintext validation.
+
+Use the [same checkpoint and data files](#fit-shared-normalization-on-the-adapted-models-activations), the eight-block map archive, and the twelve-block affine map archive.
+
+```bash
+env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
+	python results/screen_ssm_additional_folds.py \
+	--checkpoint "$checkpoint" --tokenizer pretrained/inputs/tokenizer.json \
+	--train "$wiki/train.parquet" --validation "$wiki/validation.parquet" --test "$wiki/test.parquet" \
+	--previous results/radeon-ssm-parallel-branches.json --previous-maps "$previous_maps" \
+	--base results/radeon-ssm-affine-normalization.json --base-maps "$run/affine-maps.npz" \
+	--out "$run/extra-folds.json" --maps "$run/extra-folds.npz"
+```
+
 #### Measure factored refresh over the full adapted checkpoint
 
 The RX 5700 XT evaluated all 24 blocks for each reply. The client selected token IDs 806 and 369, matching the plaintext oracle. The evaluator carried encrypted recurrent state between replies. Each reply used 35 ciphertext refreshes. The two replies ran 3,072 OpenCL projection groups. The factored layout used 22 GPU key-switch products per refresh, for 1,540 products in total. The initial request sent 4.563 GB of encrypted input and evaluation keys. The Radeon reported active in all 1,024 power samples. [Full factored run](tuned-radeon-factored-full.json)
