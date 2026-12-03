@@ -1,0 +1,30 @@
+{
+  "arms": [
+    {
+      "layout": "balanced_physical_checkpoint",
+      "window": 32,
+      "refreshes": 1,
+      "radeon_key_switch_products": 22,
+      "branch_values_checked": 8192,
+      "checkpoint_values_checked": 1024,
+      "max_abs_branch_error": 2.557546829423359e-8,
+      "max_abs_checkpoint_error": 2.2973634800083076e-8,
+      "combined_key_switches": 1,
+      "gpu_mod_down_calls": 34,
+      "gpu_mod_down_fallbacks": 0,
+      "prepare_seconds": 0.258673224,
+      "branch_seconds": 62.067088956999996,
+      "refresh_seconds": 14.568796583,
+      "position_encodes": 8,
+      "position_encoding_seconds": 3.956623546,
+      "scan_offset": 26,
+      "first_checkpoint_position": 6,
+      "first_renewal_position": 7
+    }
+  ],
+  "device": "RX 5700 XT",
+  "fixture_sha256": "7b9dbdf66fb917b5c4e72d745febde322ef1f3b7d6d017e9383803b1b706e72d",
+  "positions": 8,
+  "ring_degree": 65536,
+  "scope": "One pass per layout. Branch time includes position encoding and excludes key setup and client checks."
+}

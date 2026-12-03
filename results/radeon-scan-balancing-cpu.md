@@ -44,13 +44,19 @@ rmdir "$key_dir"
 
 The 24 blocks can start at different positions within the same 32-position window. The first interval is shorter for blocks with a nonzero offset. Each block starts with zero state and saves the checkpoint in its original units. The schedule assigns offset `floor(32 × block / 24)` to each zero-based block. [Schedule and replay results](radeon-scan-stagger.json)
 
-A float64 replay used the trained scan coefficients for all 24,576 channels and deterministic bounded projection values over 97 positions. Across two complete cycles after startup, both schedules renewed 24 checkpoints per cycle. The aligned schedule put all 24 renewals at one position. The staggered schedule had at most one renewal per position. Its maximum readout error relative to the original recurrence was 1.11 × 10⁻¹⁶. The replay measures arithmetic and scheduling on CPU. Encrypted timing remains open.
+A float64 replay used the trained scan coefficients for all 24,576 channels and deterministic bounded projection values over 97 positions. Across two complete cycles after startup, both schedules renewed 24 checkpoints per cycle. The aligned schedule put all 24 renewals at one position. The staggered schedule had at most one renewal per position. Its maximum readout error relative to the original recurrence was 1.11 × 10⁻¹⁶. The replay measures arithmetic and scheduling on CPU.
 
 Set `adapted` to the same weights-only export to repeat the replay.
 
 ```bash
 python3 results/screen_radeon_scan_stagger.py "$adapted/model"
 ```
+
+### Verify staggered renewal on the Radeon
+
+The RX 5700 XT ran eight encrypted positions through the trained time branch of block 20 at ring degree 65,536. The branch started at offset 26, saved its checkpoint at position 6, and renewed it once at position 7. All 8,192 branch values matched the reference, including positions 7 and 8 after renewal. The maximum absolute branch error was 2.56 × 10⁻⁸. The client also checked all 1,024 checkpoint values, with a maximum error of 2.30 × 10⁻⁸. All 34 modulus-down conversions ran on the Radeon. The device check covers one trained time branch. [Measured trace summary](radeon-staggered-scan-full-ring.json)
+
+Apply the [staggered scan patch](radeon-staggered-scan.patch) after the [balanced scan patch](radeon-scaled-scan.patch). Set `RADEON_SCALED_SCAN_OFFSET_CHECK=1` when you repeat the Radeon test above. Use `-run '^(TestSplitScanWindowValidation|TestRadeonScaledScanTrainedTimeBranch)$'` to include the evaluator option checks. The patch also accepts `RADEON_SCAN_STAGGER=1` with `RADEON_SCAN_WINDOW=32` in split generation. Full-model staggered generation remains to be verified.
 
 ## Reproduce the coefficient screen
 
