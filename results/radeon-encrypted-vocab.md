@@ -134,6 +134,19 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=pretrained \
 	--head "$adapted/reference/client-head.bin" --out "$run/feedback-first-block.bin"
 ```
 
+### Send a compact encrypted token reply
+
+The evaluator reduces the two selection masks to two fractional base-256 digits in one complex slot. It switches the reply from ring degree 65,536 to 4,096 using a client-provided evaluation key. The client decrypts the reply under its separate reply key and rounds the digits back to a token ID. [Lattigo ring switching](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rlwe/evaluator_evaluationkey.go)
+
+In two CPU tests with fresh keys, the same encrypted token reply occupied 1,048,894 bytes before the ring switch and 65,854 bytes afterward. All six fixture tokens decoded in both runs, including both sides of the byte and vocabulary-lane boundaries. The test rejected empty masks, padding selections, and the specific half-and-half mixture of tokens 255 and 256. The 2,097,248-byte reply key pays for itself in transferred bytes after three replies. This count covers the additional reply key and the reply ciphertexts. [Wire sizes and precision](radeon-token-reply.json)
+
+The test starts from known encrypted selection masks. Selector correctness, security review of the reply parameters, and end-to-end network timing remain separate checks. Apply the [compact reply test patch](radeon-token-reply-test.patch) and run the test without OpenCL.
+
+```bash
+go -C ckks test -p 1 -v -count=1 -run '^TestCompactEncryptedTokenReply$' \
+	selector_token_reply_test.go block_ciphertext.go
+```
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.

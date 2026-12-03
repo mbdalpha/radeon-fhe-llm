@@ -1,0 +1,239 @@
+diff --git a/ckks/selector_token_reply_test.go b/ckks/selector_token_reply_test.go
+new file mode 100644
+index 0000000..982a8cd
+--- /dev/null
++++ b/ckks/selector_token_reply_test.go
+@@ -0,0 +1,233 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"encoding/json"
++	"fmt"
++	"io"
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++const replyVocabulary = 50277
++const replyDigitBase = 256
++
++// A selected token is represented as two fractional base-256 digits.
++// Bias the high digit so an empty mask cannot decode as token zero.
++func replyDigits(token int) complex128 {
++	return complex(float64(token%replyDigitBase), float64(token/replyDigitBase+1)) / replyDigitBase
++}
++
++func parseReplyDigits(value complex128) (int, error) {
++	scaled := [2]float64{real(value) * replyDigitBase, imag(value) * replyDigitBase}
++	digits := [2]int{}
++	for i, coordinate := range scaled {
++		nearest := math.Round(coordinate)
++		if math.IsNaN(nearest) || nearest < 0 || nearest >= replyDigitBase || math.Abs(coordinate-nearest) > 0.25 {
++			return 0, fmt.Errorf("encrypted reply digit %d falls outside its rounding interval", i)
++		}
++		digits[i] = int(nearest)
++	}
++	token := digits[0] + replyDigitBase*(digits[1]-1)
++	if token < 0 || token >= replyVocabulary {
++		return 0, fmt.Errorf("encrypted reply token %d is outside the vocabulary", token)
++	}
++	return token, nil
++}
++
++func reduceReplyDigits(eval *ckks.Evaluator, masks [2]*rlwe.Ciphertext, weights [2][]complex128) (*rlwe.Ciphertext, error) {
++	left, err := eval.MulNew(masks[0], weights[0])
++	if err != nil {
++		return nil, err
++	}
++	right, err := eval.MulNew(masks[1], weights[1])
++	if err != nil {
++		return nil, err
++	}
++	sum, err := eval.AddNew(left, right)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Rescale(sum, sum); err != nil {
++		return nil, err
++	}
++	for offset := 1; offset < sum.Slots(); offset *= 2 {
++		rotated, err := eval.RotateNew(sum, offset)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Add(sum, rotated, sum); err != nil {
++			return nil, err
++		}
++	}
++	sum.LogDimensions.Cols = 0
++	return sum, nil
++}
++
++func TestCompactEncryptedTokenReply(t *testing.T) {
++	const inputDegreeLog = 16
++	const replyDegreeLog = 12
++	const laneLogSlots = inputDegreeLog - 1
++	const lanes = 1 << laneLogSlots
++	large, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: inputDegreeLog, Q: []uint64{8796090007553, 1125899908022273}, LogP: []int{51},
++		LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	small, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: replyDegreeLog, Q: large.Q()[:1], LogDefaultScale: large.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	inputGenerator, replyGenerator := rlwe.NewKeyGenerator(large), rlwe.NewKeyGenerator(small)
++	inputKey, replyKey := inputGenerator.GenSecretKeyNew(), replyGenerator.GenSecretKeyNew()
++	var elements []uint64
++	for offset := 1; offset < lanes; offset *= 2 {
++		elements = append(elements, large.GaloisElement(offset))
++	}
++	atLevelZero := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	publicSwitchKey := inputGenerator.GenEvaluationKeyNew(inputKey, replyKey, atLevelZero)
++	evaluator := ckks.NewEvaluator(large, rlwe.NewMemEvaluationKeySet(nil,
++		inputGenerator.GenGaloisKeysNew(elements, inputKey, atLevelZero)...))
++	inputEncoder, replyEncoder := ckks.NewEncoder(large), ckks.NewEncoder(small)
++	clientInput := rlwe.NewEncryptor(large, inputKey)
++	clientOutput := rlwe.NewDecryptor(small, replyKey)
++
++	var weights [2][]complex128
++	tokens := [2][]int{
++		{0, 255, 256, 32767},
++		{32768, 50276},
++	}
++	for lane := range weights {
++		weights[lane] = make([]complex128, lanes)
++		for position := range weights[lane] {
++			token := lane*lanes + position
++			if token < replyVocabulary {
++				weights[lane][position] = replyDigits(token)
++			}
++		}
++	}
++
++	exercise := func(values [2][]float64) (complex128, int64, int64, error) {
++		var masks [2]*rlwe.Ciphertext
++		for i, vals := range values {
++			input := ckks.NewPlaintext(large, 1)
++			input.LogDimensions.Cols = laneLogSlots
++			if err := inputEncoder.Encode(vals, input); err != nil {
++				return 0, 0, 0, err
++			}
++			mask, err := clientInput.EncryptNew(input)
++			if err != nil {
++				return 0, 0, 0, err
++			}
++			masks[i] = mask
++		}
++		reply, err := reduceReplyDigits(evaluator, masks, weights)
++		if err != nil {
++			return 0, 0, 0, err
++		}
++		compact := ckks.NewCiphertext(small, 1, 0)
++		if err := evaluator.ApplyEvaluationKey(reply, publicSwitchKey, compact); err != nil {
++			return 0, 0, 0, err
++		}
++		var payload bytes.Buffer
++		wireBytes, err := compact.WriteTo(&payload)
++		if err != nil {
++			return 0, 0, 0, err
++		}
++		reader := bufio.NewReader(&payload)
++		frame, err := readBoundedCiphertext(reader, small, 0)
++		if err != nil {
++			return 0, 0, 0, err
++		}
++		if _, err := reader.ReadByte(); err != io.EOF {
++			return 0, 0, 0, fmt.Errorf("unexpected bytes after encrypted token reply")
++		}
++		decoded := make([]complex128, 1)
++		if err := replyEncoder.Decode(clientOutput.DecryptNew(frame), decoded); err != nil {
++			return 0, 0, 0, err
++		}
++		return decoded[0], int64(reply.BinarySize()), wireBytes, nil
++	}
++
++	var maxDigitError float64
++	var checked int
++	var largeBytes, compactBytes int64
++	for lane, group := range tokens {
++		for _, token := range group {
++			mass := [2][]float64{make([]float64, lanes), make([]float64, lanes)}
++			mass[lane][token%lanes] = 1
++			decoded, originalBytes, receivedBytes, err := exercise(mass)
++			if err != nil {
++				t.Fatal(err)
++			}
++			got, err := parseReplyDigits(decoded)
++			if err != nil || got != token {
++				t.Fatalf("token %d returned %d from %v: %v", token, got, decoded, err)
++			}
++			diff := decoded - replyDigits(token)
++			maxDigitError = math.Max(maxDigitError, math.Max(math.Abs(real(diff)), math.Abs(imag(diff))))
++			largeBytes, compactBytes = originalBytes, receivedBytes
++			checked++
++		}
++	}
++	ambiguous := [2][]float64{make([]float64, lanes), make([]float64, lanes)}
++	ambiguous[0][255], ambiguous[0][256] = 0.5, 0.5
++	decoded, _, _, err := exercise(ambiguous)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := parseReplyDigits(decoded); err == nil {
++		t.Fatal("the half-and-half 255/256 fixture should fall between digit rounding intervals")
++	}
++	empty := [2][]float64{make([]float64, lanes), make([]float64, lanes)}
++	if decoded, _, _, err := exercise(empty); err != nil {
++		t.Fatal(err)
++	} else if _, err := parseReplyDigits(decoded); err == nil {
++		t.Fatal("an empty selection should not decode as token zero")
++	}
++	padding := [2][]float64{make([]float64, lanes), make([]float64, lanes)}
++	padding[1][replyVocabulary-lanes] = 1
++	if decoded, _, _, err := exercise(padding); err != nil {
++		t.Fatal(err)
++	} else if _, err := parseReplyDigits(decoded); err == nil {
++		t.Fatal("a selection entirely in vocabulary padding should be rejected")
++	}
++	if compactBytes >= largeBytes || checked != 6 {
++		t.Fatal("expected a smaller reply ciphertext for all six tokens")
++	}
++	t.Logf("%d decoded tokens, %d bytes before ring switch, %d after, maximum fractional digit error %.9g",
++		checked, largeBytes, compactBytes, maxDigitError)
++	if path := os.Getenv("RADEON_COMPACT_REPLY_REPORT"); path != "" {
++		switchBytes, err := publicSwitchKey.WriteTo(io.Discard)
++		if err != nil {
++			t.Fatal(err)
++		}
++		record := map[string]any{
++			"scope":        "A CPU CKKS token-reply prototype using public fixture masks and an independent client reply key.",
++			"input_degree": large.N(), "reply_degree": small.N(), "reply_q0": fmt.Sprint(small.Q()[0]),
++			"input_slots_per_lane": lanes, "tokens_by_lane": tokens, "verified_tokens": checked,
++			"original_ciphertext_bytes": largeBytes, "compact_reply_bytes": compactBytes,
++			"reply_switch_key_bytes": switchBytes, "max_fractional_digit_error": maxDigitError,
++			"break_even_replies_for_extra_switch_key": switchBytes/(largeBytes-compactBytes) + 1,
++			"half_and_half_255_256_rejected":          true, "empty_mask_rejected": true, "padding_mask_rejected": true,
++		}
++		data, err := json.MarshalIndent(record, "", "  ")
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
