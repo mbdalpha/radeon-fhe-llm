@@ -666,9 +666,9 @@ Pass `--cache-positions` to the evaluator to prepare its public masks and positi
 | Host | 1.670 s | 11.031 s |
 | GPU | 1.661 s | 10.932 s |
 
-Each mode ran five timing requests for the public France prompt. Each request generated four tokens with encrypted feedback. The follow-up median uses 15 token steps. The evaluator imported fresh evaluation keys for each mode and held no client secret key. All three modes returned the expected tokens and valid one-hot selections. The requests exclude key setup and client cryptography. Each run used a Unix socket on the GPU host.
+Each mode used the benchmark patch to run five timing requests in one session for the public France prompt. Each request generated four tokens with encrypted feedback. The follow-up median uses 15 token steps. The evaluator imported fresh evaluation keys for each mode and held no client secret key. All three modes returned the expected tokens and valid one-hot selections. The request timer covers the Unix socket round trip on the GPU host. Key setup, position precompute, and client cryptography have separate timings. The regular evaluator CLI accepts one request per session.
 
-The host cache added 6.30 seconds to setup. The GPU cache left 3.27 GB less free device memory at setup and had a similar follow-up time, so the evaluator flag uses the host cache. The modes ran sequentially on one GPU. In a separate synchronized host-cache request, the median follow-up forward pass took 1.097 seconds, selection took 0.524 seconds, and feedback took 0.057 seconds. [Measurements](perseus-heat-position-cache.json)
+The host cache added 6.30 seconds to setup. The GPU cache left 3.27 GB less free device memory at setup and had a similar follow-up time, so the evaluator flag uses the host cache. The modes ran sequentially on one GPU. In a separate synchronized host-cache request, the median follow-up forward pass took 1.097 seconds, selection took 0.524 seconds, and feedback took 0.057 seconds. The follow-up median is about 0.60 tokens per second for one stream. Reaching one token per second also requires reducing the forward pass. [Measurements](perseus-heat-position-cache.json)
 
 The evaluator CLI with `--cache-positions` also returned all four expected tokens for the three-token public development prompt. It completed the request in 10.67 seconds after setup and exited cleanly.
 
@@ -707,18 +707,18 @@ Use the standalone selector recipe above with `--graphs`. Run each plan once wit
 
 ### Test the alternative selector in encrypted feedback
 
-The comparison uses folded HEAT GPT-2 and the host position cache. Both evaluator sessions ran on one RTX PRO 6000. The client encrypted five public five-token prompts and decrypted six replies for each. The two processes used separate operating-system users. The evaluator received evaluation keys.
+The comparison uses folded HEAT GPT-2 and the host position cache. Both evaluator sessions ran on one RTX PRO 6000. The client encrypted five public five-token prompts and decrypted six replies for each. The two processes used separate operating-system users. The evaluator sessions held evaluation keys and no client decryption key. The server could read the public fixture file with the reference prompts and continuations.
 
-| Selector | Follow-up token median | Full request median | Tokens matching plaintext |
-|---|---:|---:|---:|
-| Shipped hybrid | 1.668 s | 14.346 s | 30 of 30 |
-| Alternative `gpt2_tfhe_argmax_h512` | 1.554 s | 13.652 s | 26 of 30 |
+| Selector | Follow-up token median | Full request median | Exact continuations | Matches on the reference prefix |
+|---|---:|---:|---:|---:|
+| Shipped hybrid | 1.668 s | 14.346 s | 5 of 5 | 30 of 30 |
+| Alternative `gpt2_tfhe_argmax_h512` | 1.554 s | 13.652 s | 4 of 5 | 26 of 27 |
 
-Both selectors returned 30 valid one-hots. The alternative first diverged at the third generated token on one prompt. Its encrypted feedback produced a different continuation after that. A diagnostic replay of that prompt matched all six reference tokens. The shipped selector remains the documented default. [Measurements](perseus-heat-selector-feedback.json)
+Both selectors returned 30 valid one-hots. The alternative diverged once at the third generated token on one prompt. Three later tokens used a different prefix and are outside the final column. The diagnostic replay matched all six reference tokens. The cause of the timed divergence remains open. The client checked the returned one-hots for every request. The TFHE dispatch counter only records activity reported by the host and cannot count replays. [Measurements](perseus-heat-selector-feedback.json)
 
 To reproduce the comparison, start with the working folded hybrid plan described above. Copy the full plan directory. Set `GPT2_SAMPLER` to `gpt2_tfhe_argmax_h512`, capture with the same folded weights, and regenerate only block 13 with the `argmax` planner stage. Keep the weights, prefill, and feedback circuits fixed.
 
-From the run directory, use the [fixture generator](perseus-heat-selector-feedback-fixtures.py) to prepare `selector-reference.json` and the client embeddings. It expects `folded/weights.bin.zip` in that directory. Check out revision `813fcc3eed31512c7dac93cddb36075d9f4e5f32` and apply the [benchmark patch](perseus-heat-selector-feedback-benchmark.patch). Start one client and evaluator per selector with `--position-cache host` on the evaluator and `--tokens 6` on the client. The timed requests omit the diagnostic ciphertexts.
+From the run directory, use the [fixture generator](perseus-heat-selector-feedback-fixtures.py) to prepare `selector-reference.json` and the client embeddings. It expects `folded/weights.bin.zip` in that directory. Check out revision `813fcc3eed31512c7dac93cddb36075d9f4e5f32` and apply the [benchmark patch](perseus-heat-selector-feedback-benchmark.patch). Start one client and evaluator per selector with `--position-cache host` on the evaluator and `--tokens 6` on the client. Give the evaluator a separate `--reference` file made with `jq '{packed_weights_sha256}'`. Keep the full reference in the client-only directory. The timed requests omit the diagnostic ciphertexts.
 
 ### Screen selector precision before GPU evaluation
 
