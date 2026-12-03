@@ -76,9 +76,17 @@ The Radeon refreshed both packed score lanes in one ciphertext at ring degree 65
 | 1 | 1.69 × 10⁻⁴ | 1.83 × 10⁻⁴ | 25.08 s |
 | 32 | 4.80 × 10⁻⁶ | 4.64 × 10⁻⁶ | 24.71 s |
 
-Both refreshes exercised 42 Radeon key-switch products and 54 modulus-down conversions without a CPU fallback in that path. The test ran gain 1 first and timed one refresh per gain. It verified the score error available to an encrypted selector. Selection over these refreshed logits remains unverified.
+Both refreshes exercised 42 Radeon key-switch products and 54 modulus-down conversions without a CPU fallback in that path. The test ran gain 1 first and timed one refresh per gain. It measured the score error available to an encrypted selector.
 
 Use the [combined refresh and key mapping setup](radeon-modup.md#map-both-components-of-the-expanded-keys) and the [paired gain test patch](radeon-paired-selector-refresh-gain-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the score file exported by `--probe-out` and `RADEON_SELECTOR_WIDE_GAIN_REPORT` to a report path in a writable directory with room for an 8 GB key mapping. Run `TestRadeonPairedSelectorRefreshGain` with the patched Lattigo module and Radeon OpenCL enabled.
+
+#### Test encrypted vocabulary lane reduction
+
+The test refreshed the 50,277 trained logits with gain 32, separated the two encrypted score lanes, and ran their pairwise comparison. The client checked all 32,768 resulting maxima and the lane weights after evaluation. It identified token 247 and a remaining margin of 2.25 × 10⁻⁵. The maximum absolute score error was 4.30 × 10⁻⁵, above the 2 × 10⁻⁵ gate. The diagnostic took 91.10 seconds after setup and included three refreshes with 126 Radeon key switches and 162 GPU modulus-down conversions. The result covers the lane reduction stage. [Device measurements](radeon-wide-lane-selection.json)
+
+Use the same combined setup and score fixture. Apply the [league test patch](radeon-encrypted-selector-league-test.patch) and the [lane test patch](radeon-wide-lane-selection-test.patch). Set `RADEON_SELECTOR_WIDE_LANE_REPORT` and run `TestRadeonPairedVocabularyLaneSelection`.
+
+The [rounded plaintext screen](radeon-lane-gain-screen.json) compared the 17,509 valid pairs and passed the remaining 15,259 left-lane scores through. With comparison gain 128 and two amplification stages, the winner stayed the same in all four cases. The stress cases placed the runner-up in the opposite lane of the winning column and applied opposing perturbations of up to 4.80 × 10⁻⁶ to the top two scores. The largest gained comparison input stayed in the polynomial's domain. Run `python3 results/screen-radeon-lane-gain.py --fixture "$scores"` with the exported score fixture and NumPy installed.
 
 ### Group the vocabulary scores
 
@@ -167,6 +175,12 @@ The encrypted candidate mask repeats every eight slots. Eight public diagonals c
 Apply the [direct embedding test patch](radeon-candidate-direct-embedding-test.patch) after the medium composition patch. Run `TestRadeonDirectEmbeddingFromEncryptedScores` with the same fixtures and OpenCL setup. `TestCandidateEmbeddingSlotLayout` exercises the slot layout with a synthetic mask on the CPU.
 
 A separate run started from the native 1,024-slot hidden layout. It selected token 806, but the projected scores exceeded the 2 × 10⁻⁶ error gate. The worst score error was 2.44 × 10⁻⁶. Reproduce the negative result with the [native input patch](radeon-candidate-native-input-test.patch) after the medium composition patch. [Native layout measurements](radeon-candidate-native-input.json)
+
+#### Use one rescale for the Radeon embedding
+
+The full-width Radeon embedding accepted the same trained selection with one remaining CKKS level. Encoding the public weights for the output scale let the projection return all 1,024 hidden channels at level zero and scale 2³⁵. The maximum embedding error was 8.22 × 10⁻⁷, with relative RMS error of 1.92 × 10⁻⁵ against a 2 × 10⁻⁵ gate. In the same run the two-level projection's relative RMS error was 5.47 × 10⁻⁷. The one-level path checked 8,388,608 modular residues against the CPU reference. Each configuration ran once. [One-rescale measurements](radeon-feedback-one-rescale.json)
+
+Apply the [one-rescale test patch](radeon-feedback-one-rescale-test.patch) after the medium composition patch and run `TestRadeonOneRescaleEmbeddingFeedback` with the same fixtures.
 
 ### Prepare the recurrent reference
 

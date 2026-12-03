@@ -1,0 +1,221 @@
+{
+  "scope": "Rounded plaintext lane comparison. The stress case moves the runner-up to the winning column in the opposite lane.",
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "valid_pair_count": 17509,
+  "unpaired_slot_count": 15259,
+  "top_two_margin": 2.2971780615756165e-05,
+  "cases": [
+    {
+      "name": "trained",
+      "winner": 247,
+      "runner": 840,
+      "opposing_perturbation_on_top_two": 0.0,
+      "profiles": [
+        {
+          "gain": 1,
+          "boosts": 4,
+          "maximum_comparison_input": 0.004640971722092629,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 7.978883593239006e-08
+        },
+        {
+          "gain": 64,
+          "boosts": 2,
+          "maximum_comparison_input": 0.2970221902139283,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 5.173127206035445e-07
+        },
+        {
+          "gain": 96,
+          "boosts": 2,
+          "maximum_comparison_input": 0.4455332853208924,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 3.4494435413373256e-07
+        },
+        {
+          "gain": 128,
+          "boosts": 2,
+          "maximum_comparison_input": 0.5940443804278566,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 2.586943951546003e-07
+        },
+        {
+          "gain": 160,
+          "boosts": 2,
+          "maximum_comparison_input": 0.7425554755348207,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 2.0697370018991218e-07
+        }
+      ]
+    },
+    {
+      "name": "trained",
+      "winner": 247,
+      "runner": 840,
+      "opposing_perturbation_on_top_two": 4.802570709902445e-06,
+      "profiles": [
+        {
+          "gain": 1,
+          "boosts": 4,
+          "maximum_comparison_input": 0.0046361691513827265,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802560020895907e-06
+        },
+        {
+          "gain": 64,
+          "boosts": 2,
+          "maximum_comparison_input": 0.2967148256884945,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802560020895907e-06
+        },
+        {
+          "gain": 96,
+          "boosts": 2,
+          "maximum_comparison_input": 0.44507223853274175,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802560020895907e-06
+        },
+        {
+          "gain": 128,
+          "boosts": 2,
+          "maximum_comparison_input": 0.593429651376989,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802560020895907e-06
+        },
+        {
+          "gain": 160,
+          "boosts": 2,
+          "maximum_comparison_input": 0.7417870642212363,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802560020895907e-06
+        }
+      ]
+    },
+    {
+      "name": "leaders_paired",
+      "winner": 247,
+      "runner": 33015,
+      "opposing_perturbation_on_top_two": 0.0,
+      "profiles": [
+        {
+          "gain": 1,
+          "boosts": 4,
+          "maximum_comparison_input": 0.0043969803166851165,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 7.978883593239006e-08
+        },
+        {
+          "gain": 64,
+          "boosts": 2,
+          "maximum_comparison_input": 0.28140674026784745,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 5.173127206035445e-07
+        },
+        {
+          "gain": 96,
+          "boosts": 2,
+          "maximum_comparison_input": 0.42211011040177115,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 3.4494435413373256e-07
+        },
+        {
+          "gain": 128,
+          "boosts": 2,
+          "maximum_comparison_input": 0.5628134805356949,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 2.586943951546003e-07
+        },
+        {
+          "gain": 160,
+          "boosts": 2,
+          "maximum_comparison_input": 0.7035168506696187,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 2.0697370018991218e-07
+        }
+      ]
+    },
+    {
+      "name": "leaders_paired",
+      "winner": 247,
+      "runner": 33015,
+      "opposing_perturbation_on_top_two": 4.802570709902445e-06,
+      "profiles": [
+        {
+          "gain": 1,
+          "boosts": 4,
+          "maximum_comparison_input": 0.0043969803166851165,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802558861843886e-06
+        },
+        {
+          "gain": 64,
+          "boosts": 2,
+          "maximum_comparison_input": 0.28140674026784745,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 0.9999924435687717,
+          "max_pair_value_error": 4.802675277165713e-06
+        },
+        {
+          "gain": 96,
+          "boosts": 2,
+          "maximum_comparison_input": 0.42211011040177115,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 0.9999999999126885,
+          "max_pair_value_error": 4.802558861843886e-06
+        },
+        {
+          "gain": 128,
+          "boosts": 2,
+          "maximum_comparison_input": 0.5628134805356949,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802558861843886e-06
+        },
+        {
+          "gain": 160,
+          "boosts": 2,
+          "maximum_comparison_input": 0.7035168506696187,
+          "within_comparison_domain": true,
+          "token": 247,
+          "winner_weight": 1.0,
+          "max_pair_value_error": 4.802558861843886e-06
+        }
+      ]
+    }
+  ]
+}

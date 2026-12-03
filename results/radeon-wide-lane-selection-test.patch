@@ -1,0 +1,257 @@
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+new file mode 100644
+index 0000000..7cc06f5
+--- /dev/null
++++ b/ckks/selector_wide_refresh_test.go
+@@ -0,0 +1,251 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"fmt"
++	"math"
++	"math/big"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonPairedVocabularyLaneSelection(t *testing.T) {
++	report := os.Getenv("RADEON_SELECTOR_WIDE_LANE_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_SELECTOR_WIDE_LANE_REPORT for the full-slot GPU refresh")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	const device = "RX 5700 XT"
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	logSlots := params.LogN() - 1
++	settings, err := bootstrapParameters(params, logSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const scoreHeader = 8
++	raw, err := os.ReadFile(os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(raw) != scoreHeader+8*headVocabulary || string(raw[:4]) != "RVS1" ||
++		binary.LittleEndian.Uint32(raw[4:scoreHeader]) != headVocabulary {
++		t.Fatal("invalid vocabulary score fixture")
++	}
++	scores := make([]float64, headVocabulary)
++	winner := 0
++	for i := range scores {
++		offset := scoreHeader + 8*i
++		scores[i] = math.Float64frombits(binary.LittleEndian.Uint64(raw[offset:]))
++		if math.IsNaN(scores[i]) || math.IsInf(scores[i], 0) {
++			t.Fatalf("nonfinite reference in vocabulary slot %d", i)
++		}
++		if scores[i] > scores[winner] {
++			winner = i
++		}
++	}
++	runnerUp := math.Inf(-1)
++	lanes := make([]complex128, params.MaxSlots())
++	for i, score := range scores {
++		if i != winner {
++			runnerUp = math.Max(runnerUp, score)
++		}
++		if i < len(lanes) {
++			lanes[i] = complex(score, 0)
++		} else {
++			lanes[i-len(lanes)] += complex(0, score)
++		}
++	}
++	margin := scores[winner] - runnerUp
++	const comparisonMargin = 1e-5
++	if margin <= comparisonMargin {
++		t.Fatalf("fixture margin %.9g does not meet the comparison threshold", margin)
++	}
++	encoder := ckks.NewEncoder(params)
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	conjugationKey := keygen.GenGaloisKeyNew(params.GaloisElementForComplexConjugation(), secret)
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), conjugationKey))
++	encrypter := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	plain := ckks.NewPlaintext(params, 0)
++	plain.LogDimensions.Cols = logSlots
++	if err := encoder.Encode(lanes, plain); err != nil {
++		t.Fatal(err)
++	}
++	input, err := encrypter.EncryptNew(plain)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	t.Logf("wide selector refresh mapped %d key bytes", len(mapping))
++	debug.FreeOSMemory()
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	resident, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer resident.close()
++	boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
++		gadgetGPUEvaluator: gadget, moddown: resident,
++	})
++	boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	t.Log("paired selector refresh ready")
++
++	must := func(out *rlwe.Ciphertext, err error) *rlwe.Ciphertext {
++		t.Helper()
++		if err != nil {
++			t.Fatal(err)
++		}
++		return out
++	}
++	refreshes := 0
++	refresh := func(input *rlwe.Ciphertext) *rlwe.Ciphertext {
++		out := must(refreshCiphertext(eval, boot, input))
++		refreshes++
++		t.Logf("wide lane selection refresh %d complete", refreshes)
++		return out
++	}
++	const gain = 32
++	start := time.Now()
++	amplified := refresh(must(eval.MulNew(input, gain)))
++	conjugate := must(eval.ConjugateNew(amplified))
++	left := must(eval.AddNew(amplified, conjugate))
++	right := must(eval.MulNew(must(eval.SubNew(amplified, conjugate)), complex(0, -1)))
++	for _, lane := range []*rlwe.Ciphertext{left, right} {
++		lane.Scale = lane.Scale.Mul(rlwe.NewScale(2 * gain))
++		if err := eval.SetScale(lane, params.DefaultScale()); err != nil {
++			t.Fatal(err)
++		}
++	}
++	padding := make([]float64, len(lanes))
++	for i := headVocabulary - len(lanes); i < len(lanes); i++ {
++		padding[i] = -0.5
++	}
++	right = must(eval.AddNew(right, padding))
++	for i, score := range lanes {
++		if math.Abs(real(score)-imag(score)-padding[i]) > 1 {
++			t.Fatal("paired score difference lies outside the comparison interval")
++		}
++	}
++	delta := must(eval.SubNew(left, right))
++	stepInput := delta
++	composition := pairedSignCompositions()["tight"]
++	half := big.NewFloat(0.5)
++	last := composition[len(composition)-1].Clone()
++	for _, coefficient := range last.Coeffs {
++		coefficient[0].Mul(coefficient[0], half)
++	}
++	last.Coeffs[0][0].SetFloat64(0.5)
++	composition[len(composition)-1] = last
++	poly := polynomial.NewEvaluator(params, eval)
++	target := params.DefaultScale().Div(rlwe.NewScale(2))
++	for i, polynomial := range composition {
++		needed := polynomial.Depth()
++		if i == len(composition)-1 {
++			needed += 2
++		}
++		if stepInput.Level() < needed {
++			stepInput = refresh(stepInput)
++		}
++		stepInput = must(poly.Evaluate(stepInput, polynomial, target))
++		stepInput.Scale = params.DefaultScale()
++		stepInput = must(eval.AddNew(stepInput, must(eval.ConjugateNew(stepInput))))
++	}
++	gate := stepInput
++	best := must(eval.AddNew(right, must(multiplyRescale(eval, gate, delta))))
++	elapsed := time.Since(start)
++	if resident.failure != nil || resident.fallbacks != 0 || resident.calls == 0 ||
++		gadget.calls == 0 || boot.ModUpMeasurement.Calls != refreshes {
++		t.Fatal("lane reduction did not use the expected Radeon refresh path")
++	}
++
++	maxima, weights := make([]float64, len(lanes)), make([]float64, len(lanes))
++	if err := encoder.Decode(client.DecryptNew(best), maxima); err != nil {
++		t.Fatal(err)
++	}
++	if err := encoder.Decode(client.DecryptNew(gate), weights); err != nil {
++		t.Fatal(err)
++	}
++	topSlot := 0
++	maxError, maxGateError := 0.0, 0.0
++	for i, score := range lanes {
++		left, right := real(score), imag(score)+padding[i]
++		maxError = math.Max(maxError, math.Abs(maxima[i]-math.Max(left, right)))
++		if maxima[i] > maxima[topSlot] {
++			topSlot = i
++		}
++		if math.Abs(left-right) >= comparisonMargin {
++			want := 0.0
++			if left > right {
++				want = 1
++			}
++			maxGateError = math.Max(maxGateError, math.Abs(weights[i]-want))
++		}
++	}
++	runner := math.Inf(-1)
++	for i, value := range maxima {
++		if i != topSlot {
++			runner = math.Max(runner, value)
++		}
++	}
++	got := topSlot
++	if weights[topSlot] < 0.5 {
++		got += len(lanes)
++	}
++	reducedMargin := maxima[topSlot] - runner
++	passed := got == winner && reducedMargin >= comparisonMargin && maxError < 2e-5
++	t.Logf("lane reduction selected %d of %d, max error %.9g, gate error %.9g, reduced margin %.9g",
++		got, winner, maxError, maxGateError, reducedMargin)
++	if err := writeJSONReport(report, map[string]any{
++		"scope":                "Full-width encrypted lane pairing of one trained public score vector. The client checks the winning lane and column.",
++		"fixture_sha256":       fmt.Sprintf("%x", sha256.Sum256(raw)),
++		"encrypted_pair_count": len(lanes), "valid_token_count": len(scores),
++		"expected_token": winner, "selected_token": got, "input_margin": margin,
++		"reduced_margin": reducedMargin, "max_pair_value_error": maxError,
++		"max_gate_error_at_comparison_margin": maxGateError,
++		"ring_degree":                         params.N(), "refreshes": refreshes,
++		"gpu_key_switches": gadget.calls, "gpu_mod_down": resident.calls,
++		"context_key_bytes": len(mapping), "elapsed_seconds": elapsed.Seconds(),
++		"passed": passed,
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if !passed {
++		t.Fatal("full-width lane reduction missed the narrow-margin gate")
++	}
++}

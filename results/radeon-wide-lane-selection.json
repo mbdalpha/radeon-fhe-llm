@@ -1,0 +1,19 @@
+{
+  "context_key_bytes": 8003780608,
+  "elapsed_seconds": 91.103757133,
+  "encrypted_pair_count": 32768,
+  "expected_token": 247,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "gpu_key_switches": 126,
+  "gpu_mod_down": 162,
+  "input_margin": 0.000022971780615756165,
+  "max_gate_error_at_comparison_margin": 7.387346898091174e-7,
+  "max_pair_value_error": 0.0000430046659965702,
+  "passed": false,
+  "reduced_margin": 0.00002246984183646621,
+  "refreshes": 3,
+  "ring_degree": 65536,
+  "scope": "Full-width encrypted lane pairing of one trained public score vector. The client checks the winning lane and column.",
+  "selected_token": 247,
+  "valid_token_count": 50277
+}
