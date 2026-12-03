@@ -210,6 +210,19 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-short-comparisons.py \
 	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
 ```
 
+#### Compare four candidates in one packed wave
+
+Each group of four splits into two pairs. The circuit evaluates all six comparisons together. It weights each candidate by its probability of winning its pair and its weighted probability of beating either candidate from the other pair. The four weights sum to one. Four equal scores receive weights of one quarter each. Multiplying the three comparison weights for each candidate gives a total group weight of one half in the same tie control.
+
+The packed layout uses twice the current active slot count for one wave. One binary fold first reduces the active count to 16,384, so every later four-candidate wave fits within the 32,768-slot ciphertext. Including the initial comparison between vocabulary lanes, the plaintext replay uses nine sequential comparison waves. The binary layout uses sixteen.
+
+Both layouts met the score and final mask limits on all six trained rows, including the 6 × 10⁻⁶ perturbation per logit. The largest stage score error for the paired four-candidate layout was 4.02 × 10⁻⁷. The direct product of peer weights missed the score limit on three rows. This float64 test checks the packing and weighted comparison arithmetic. CKKS precision and wall-clock latency require separate measurements. [Comparison waves and score checks](radeon-four-candidate-fold-screen.json)
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-four-candidate-fold.py \
+	--head "$reference/client-head.bin" --fixture "$reference/pbd430a-block-23.bin"
+```
+
 #### Switch a periodic mask subtree to a smaller ring
 
 The CPU test built four exact Boolean gates from the trained score fixture. The gates repeat with at most 128 slots. It evaluated their product at degree 65,536 or switched the gates to degree 16,384, multiplied them there, and switched the product back. The packed variant put two real gates in each complex ciphertext, then recovered them with conjugation in the smaller ring. All three arms selected token 247. The final masks retained one level for the embedding projection and had L1 error below 1.14 × 10⁻⁴. [Timings and decrypted checks](radeon-ring-switch-mask.json)
