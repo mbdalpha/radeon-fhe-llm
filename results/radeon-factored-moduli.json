@@ -3,6 +3,16 @@
   "factored_evaluator_binary_sha256": "04f1b2492acc6b3eb16448ce86d5281a85508167cfc74c10fd5fa90aafbc33be",
   "source": "The factored evaluator emitted its parameters using RADEON_TEST_FACTORED_BOOTSTRAP=1 and -parameters. The stock report comes from the earlier tuned 14-prime evaluator.",
   "published_revision": "2eb0e137e2874b03167956eeeb32d34632be41fe",
+  "mapped_combined_evaluator_reproduction": {
+    "binary_sha256": "cb45ce7b93d95e6e7507fdb8699e3327cacfd62984ed50ed793899b97cda8805",
+    "profiles_reproduced": [
+      "stock_14_prime",
+      "factored_14_prime"
+    ],
+    "running_profile": "factored_14_prime",
+    "modulus_up": "combined",
+    "modulus_down": "fused"
+  },
   "parameters": [
     {
       "name": "stock_14_prime",

@@ -120,3 +120,13 @@ Apply the residual-key mapping patch on top of the combined split evaluator and 
 git -C "$evaluator" apply "$patches/radeon-residual-key-mapping.patch"
 go -C "$evaluator/ckks" build -p 2 -modfile "$build/trained.mod" -o radeon-ckks .
 ```
+
+### Check the live parameter profile
+
+The evaluator with both key mappings reproduced the exact degree-65,536 prime lists for the stock and factored layouts. The combined modulus-raise run used the factored layout. [Parameter records](radeon-factored-moduli.json)
+
+```bash
+RADEON_TEST_FACTORED_BOOTSTRAP=1 ckks/radeon-ckks -parameters > factored-parameters.json
+```
+
+The client creates the key targeting the encapsulation secret with the first ciphertext prime and first auxiliary prime. It creates the reverse key under the main secret with the full bootstrap moduli. The evaluator combines the received reverse-key digits locally. The modulus checks cover these modeled key exposures. Private-prompt use also depends on the client response protocol and how it handles evaluator-supplied ciphertexts. [Lattigo key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/bootstrapping/keys.go) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
