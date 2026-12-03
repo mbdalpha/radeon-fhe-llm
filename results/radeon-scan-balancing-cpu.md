@@ -64,6 +64,12 @@ The RX 5700 XT ran eight encrypted positions through the trained time branch of 
 
 Apply the [staggered scan patch](radeon-staggered-scan.patch) after the [balanced scan patch](radeon-scaled-scan.patch). Set `RADEON_SCALED_SCAN_OFFSET_CHECK=1` when you repeat the Radeon test above. Use `-run '^(TestSplitScanWindowValidation|TestRadeonScaledScanTrainedTimeBranch)$'` to include the evaluator option checks. The patch also accepts `RADEON_SCAN_STAGGER=1` with `RADEON_SCAN_WINDOW=32` in split generation. Full-model staggered generation remains to be verified.
 
+### Full-model attempt
+
+The RX 5700 XT began a four-reply run on the two-token public prompt with both evaluation-key components mapped. The trace matched the planned block order and refresh counts through 19 of 120 block evaluations. The host monitor stopped the run after three consecutive samples above 10 MiB/s of swap traffic. The stop came before the first reply. Token parity and full-depth staggered renewal remain open. [Matched key-mapping check](radeon-mapped-key-components.json) · [Terminal trace summary](radeon-short-staggered-stop.json)
+
+The last process samples showed swapped pages in both the client and the evaluator. Host available memory stayed above 19 GiB during those samples, and the shared memory group reported zero high-limit events. The trace identifies the trigger for the stop. It leaves the cause of the swap traffic unresolved.
+
 ## Reproduce the coefficient screen
 
 Use the weights-only files from the complete 24-block adaptation. Set `adapted` to the export directory. The screen reads the trained decay, gain, and direct readout coefficients. [Export the adapted model](radeon-5700xt.md#measure-the-full-12-block-adaptation)
