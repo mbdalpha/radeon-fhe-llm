@@ -1,4 +1,4 @@
-"""Export a two-position reference for the recurrent feedback handoff."""
+"""Export a reference for the recurrent feedback handoff."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -46,8 +46,11 @@ def main():
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--head", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--tokens", nargs="+", type=int, default=[510, 806])
     args = parser.parse_args()
-    tokens = [510, 806]
+    tokens = args.tokens
+    if not 2 <= len(tokens) <= 5 or any(not 0 <= token < 50277 for token in tokens):
+        parser.error("--tokens requires two to five IDs from the 50,277-token vocabulary")
     config, time_weights, channel_weights, norms = read_weights(args.weights)
     width = config["d_model"]
     with args.head.open("rb") as stream:

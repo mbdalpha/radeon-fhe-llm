@@ -254,6 +254,8 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONPATH=pretrained \
 	--head "$adapted/reference/client-head.bin" --out "$run/feedback-first-block.bin"
 ```
 
+For the full-vocabulary fixture, add `--tokens 510 7773 369 247`. The first three IDs are the prefix for the archived hidden state. Token 247 is its expected greedy continuation. The four-position reference records the trained block output and recurrent scan after every token. Resetting the state before token 247 changes the scan by up to 0.151 and the output by up to 0.0407 in the plaintext control. [Full-vocabulary recurrent reference](radeon-full-selector-recurrent-reference.json)
+
 ### Feed the encrypted embedding into the trained recurrent block
 
 The test selected token 806 from the same eight public candidates and used its encrypted embedding as the second input to trained block 0. The block consumed the encrypted state produced by prefix token 510. Both recurrent steps completed before test decryption. The test held the client and evaluator in one process. It checked 10,240 archived activations across the two steps. The feedback step's maximum absolute errors were 1.32 × 10⁻⁵ at the block output and 8.60 × 10⁻⁷ in the recurrent scan. [Device measurements](radeon-recurrent-feedback.json)
