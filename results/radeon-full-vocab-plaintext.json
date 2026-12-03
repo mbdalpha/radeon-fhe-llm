@@ -1,0 +1,173 @@
+{
+  "scope": "Plaintext head algebra and a logical ciphertext-packing count. The work count covers projection and splitting only.",
+  "inputs": {
+    "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+    "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70"
+  },
+  "ring_degree": 65536,
+  "hidden_size": 1024,
+  "vocabulary": 50277,
+  "q_limbs_for_head_projection": 2,
+  "baby_step_size": 32,
+  "plaintext_head_check": {
+    "tested_vocabulary_rows": 50277,
+    "samples": 6,
+    "greedy_ids_within_tested_rows": [
+      806,
+      1774,
+      273,
+      806,
+      273,
+      247
+    ],
+    "minimum_unnormalized_top_two_margin": 0.0014701939594084223,
+    "maximum_logit_rescaling_error": 6.394884621840902e-14
+  },
+  "packed_complex_plaintext_check": {
+    "complex_values_checked": 180,
+    "max_absolute_error": 6.206335383118183e-16
+  },
+  "balanced_selector_rounds_for_full_vocabulary": 16,
+  "packing_cases": [
+    {
+      "slots_per_ciphertext": 1024,
+      "real_logit_tiles": 50,
+      "tiles_per_projection": 1,
+      "projections": 50,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 1550,
+      "conjugations_to_extract_both_lanes": 0,
+      "opencl_groups": 1600,
+      "encoded_diagonal_bytes": 1677721600,
+      "modular_products_in_diagonal_kernels": 13421772800,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 1048576
+    },
+    {
+      "slots_per_ciphertext": 1024,
+      "real_logit_tiles": 50,
+      "tiles_per_projection": 2,
+      "projections": 25,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 775,
+      "conjugations_to_extract_both_lanes": 25,
+      "opencl_groups": 800,
+      "encoded_diagonal_bytes": 838860800,
+      "modular_products_in_diagonal_kernels": 6710886400,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 1048576
+    },
+    {
+      "slots_per_ciphertext": 4096,
+      "real_logit_tiles": 13,
+      "tiles_per_projection": 1,
+      "projections": 13,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 403,
+      "conjugations_to_extract_both_lanes": 0,
+      "opencl_groups": 416,
+      "encoded_diagonal_bytes": 1744830464,
+      "modular_products_in_diagonal_kernels": 3489660928,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 4194304
+    },
+    {
+      "slots_per_ciphertext": 4096,
+      "real_logit_tiles": 13,
+      "tiles_per_projection": 2,
+      "projections": 7,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 217,
+      "conjugations_to_extract_both_lanes": 6,
+      "opencl_groups": 224,
+      "encoded_diagonal_bytes": 939524096,
+      "modular_products_in_diagonal_kernels": 1879048192,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 4194304
+    },
+    {
+      "slots_per_ciphertext": 8192,
+      "real_logit_tiles": 7,
+      "tiles_per_projection": 1,
+      "projections": 7,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 217,
+      "conjugations_to_extract_both_lanes": 0,
+      "opencl_groups": 224,
+      "encoded_diagonal_bytes": 1879048192,
+      "modular_products_in_diagonal_kernels": 1879048192,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 8388608
+    },
+    {
+      "slots_per_ciphertext": 8192,
+      "real_logit_tiles": 7,
+      "tiles_per_projection": 2,
+      "projections": 4,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 124,
+      "conjugations_to_extract_both_lanes": 3,
+      "opencl_groups": 128,
+      "encoded_diagonal_bytes": 1073741824,
+      "modular_products_in_diagonal_kernels": 1073741824,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 8388608
+    },
+    {
+      "slots_per_ciphertext": 16384,
+      "real_logit_tiles": 4,
+      "tiles_per_projection": 1,
+      "projections": 4,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 124,
+      "conjugations_to_extract_both_lanes": 0,
+      "opencl_groups": 128,
+      "encoded_diagonal_bytes": 2147483648,
+      "modular_products_in_diagonal_kernels": 1073741824,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 16777216
+    },
+    {
+      "slots_per_ciphertext": 16384,
+      "real_logit_tiles": 4,
+      "tiles_per_projection": 2,
+      "projections": 2,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 62,
+      "conjugations_to_extract_both_lanes": 2,
+      "opencl_groups": 64,
+      "encoded_diagonal_bytes": 1073741824,
+      "modular_products_in_diagonal_kernels": 536870912,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 16777216
+    },
+    {
+      "slots_per_ciphertext": 32768,
+      "real_logit_tiles": 2,
+      "tiles_per_projection": 1,
+      "projections": 2,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 62,
+      "conjugations_to_extract_both_lanes": 0,
+      "opencl_groups": 64,
+      "encoded_diagonal_bytes": 2147483648,
+      "modular_products_in_diagonal_kernels": 536870912,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 33554432
+    },
+    {
+      "slots_per_ciphertext": 32768,
+      "real_logit_tiles": 2,
+      "tiles_per_projection": 2,
+      "projections": 1,
+      "baby_rotations_if_upload_is_shared": 31,
+      "giant_rotations": 31,
+      "conjugations_to_extract_both_lanes": 1,
+      "opencl_groups": 32,
+      "encoded_diagonal_bytes": 1073741824,
+      "modular_products_in_diagonal_kernels": 268435456,
+      "opencl_rotation_buffer_bytes": 67108864,
+      "opencl_diagonal_group_bytes": 33554432
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 The Radeon client uses a dense 50,277-token vocabulary head. For a hidden vector `h`, the head multiplies every logit by the same positive factor `1 / RMS(h)`. Greedy selection therefore has the same mathematical ordering when the evaluator folds the channel gains into the head weights and omits the final RMS normalization. Raw logit margins still depend on that factor.
 
-The plaintext check used six real final-block fixture outputs and 21 sampled vocabulary rows from the trained checkpoint. The two forms agreed within 2.49 × 10⁻¹⁴ after rescaling. A second check compared 180 complex values from a mirror of the packed projection with the dense reference. Its largest discrepancy was 6.21 × 10⁻¹⁶. These checks cover arithmetic and indexing on sampled plaintexts. [Measured values and packing counts](radeon-encrypted-vocab-geometry.json)
+The full-vocabulary plaintext check used six real final-block fixture outputs and all 50,277 rows of the trained checkpoint. The two forms agreed within 6.40 × 10⁻¹⁴ after rescaling and selected the same token every time. The smallest top-two margin without RMS normalization was 0.00147. A second check compared 180 complex values from a mirror of the packed projection with the dense reference. Its largest discrepancy was 6.21 × 10⁻¹⁶. [Full-vocabulary check](radeon-full-vocab-plaintext.json) · [Sampled check and packing counts](radeon-encrypted-vocab-geometry.json)
 
 ## Compare the projection layouts
 
@@ -19,6 +19,14 @@ At 32,768 slots, the complex pair covers all vocabulary rows in one projection. 
 
 A balanced maximum over 50,277 valid logits has 16 comparison rounds. The level-1 projection would leave its output at level 0. Encrypted comparison therefore needs its own refresh and precision measurements. Autoregressive feedback then needs to select the original tied embedding row under encryption. The existing Blackwell implementation demonstrates these two stages with hybrid CKKS and TFHE on its own backend. [Blackwell encrypted feedback](perseus-blackwell.md#generate-with-encrypted-server-side-feedback) · [Perseus scheme switching](https://github.com/gladia-research-group/perseus#features)
 
+## Pack the embedding feedback
+
+The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
+
+Each shift feeds the token at the shifted slot into the output channel at the destination slot modulo 1,024. Across all 1,024 shifts and 32 tiles, each token contributes once to every channel. Sum across the tiles with five cyclic rotations and retain the 1,024-channel result. Padding has zero embedding weights. The selector still needs to exclude padding when it chooses a token.
+
+The plaintext replay checked 7,168 channels from the tied embedding table. The cases include both lane boundaries, weights in both lanes at the same slot, and mass in padding slots. The largest error against direct table multiplication was 6.94 × 10⁻¹⁸. The modeled feedback path uses 32 diagonal groups and one conjugation before the tile sum. Ciphertext accuracy and feedback into the next model block require separate checks. [Replay results](radeon-embedding-feedback-layout.json)
+
 ## Repeat the plaintext check
 
 Set `reference` to the final-block fixture directory from the [12-block adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation). Run with NumPy installed.
@@ -29,3 +37,9 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-encrypted-vocab.py \
 ```
 
 To check all vocabulary rows, add `--full-vocabulary`, `--expected-head-sha256`, and `--expected-fixture-sha256`. Use the export's matching head and fixture digests.
+
+Run the [feedback replay](check-radeon-embedding-feedback.py) with the same head.
+
+```bash
+python3 results/check-radeon-embedding-feedback.py --head "$reference/client-head.bin"
+```

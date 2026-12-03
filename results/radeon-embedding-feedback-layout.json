@@ -1,0 +1,21 @@
+{
+  "scope": "Plaintext replay of packed feedback slot products on the public tied embedding table.",
+  "checked_values": 7168,
+  "max_absolute_error_by_case": {
+    "first_token": 0.0,
+    "last_first_lane_token": 0.0,
+    "first_second_lane_token": 0.0,
+    "last_token": 0.0,
+    "paired_mass_at_same_slot": 0.0,
+    "signed_mass_across_tiles": 6.938893903907228e-18,
+    "padding_only": 0.0
+  },
+  "modeled_geometry": {
+    "slots": 32768,
+    "diagonal_groups": 32,
+    "baby_rotations": 31,
+    "giant_rotations": 31,
+    "tile_sum_rotations": 5,
+    "conjugations": 1
+  }
+}
