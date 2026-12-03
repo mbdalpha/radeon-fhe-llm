@@ -107,6 +107,19 @@ The Go client writes one JSON record per generated token. The evaluator writes p
 
 For the experimental 64-step paired projection, add `--wide-channel-packing` to the Python text client or `-wide-channel-packing` to the Go client. The option also works with the Go client's split verification command. The client sends extra evaluation keys scoped to the paired projection's CKKS modulus level. The evaluator chooses the packing from the keys it receives and prints its choice on standard error. Ring profiles must still match. [Packing experiment](results/radeon-5700xt.md#packing-the-paired-input-projections)
 
+### Export the wider normalization ranges
+
+The [calibration file](results/radeon-wider-normalization-ranges.json) pins the coefficients and intervals used in the [block-6 check](results/radeon-wider-normalization.json). The exporter rewrites normalization records and preserves the learned weights and CKKS level budget.
+
+Start with the complete [12-block adaptation export](results/radeon-5700xt.md#measure-the-full-12-block-adaptation), including `fits.json`. Set `adapted` to its directory and set `wider` to a new directory.
+
+```bash
+python3 results/export_wider_normalization.py "$adapted" \
+	results/radeon-wider-normalization-ranges.json "$wider"
+```
+
+Use the weights, fits, and client head from `$wider` with the factored evaluator. Use the plaintext oracle from `$adapted` for the public prompt being tested.
+
 ## Run the evaluator on another machine
 
 Pass `-evaluator-launcher` to run a separate evaluator. The client starts the executable directly and exchanges evaluation keys and ciphertexts over standard input and output. The prompt, token IDs, vocabulary head, and secret key stay on the client.
