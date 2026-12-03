@@ -1,0 +1,124 @@
+{
+  "block": 5,
+  "scope": "One model block on separate public train and validation corpora with exact RMS normalization.",
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "split_sha256": {
+    "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+    "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
+  },
+  "train_starts": [
+    83938,
+    228751,
+    297263,
+    408992,
+    573098,
+    720879,
+    801848,
+    938460,
+    1005937,
+    1192329,
+    1258347,
+    1412494,
+    1494925,
+    1681512,
+    1782667,
+    1845314,
+    2025509,
+    2167281,
+    2199056,
+    2344393
+  ],
+  "validation_starts": [
+    19318,
+    33757,
+    80964,
+    107124,
+    126047,
+    163000,
+    217706,
+    230307
+  ],
+  "scored_training_positions": 1600,
+  "scored_validation_positions": 640,
+  "candidates": [
+    {
+      "omitted_baby_offsets": [
+        11,
+        20,
+        25,
+        29
+      ],
+      "retained_baby_offsets": 28,
+      "masked": {
+        "relative_block_rms": 0.1262987829604885,
+        "relative_channel_rms": 0.4256564454352088,
+        "relative_paired_projection_rms": 0.2884166788806297,
+        "max_abs_block_error": 0.009591278787988253
+      },
+      "refitted": {
+        "relative_block_rms": 0.11956473234328947,
+        "relative_channel_rms": 0.4029611194636637,
+        "relative_paired_projection_rms": 0.3308558668831033,
+        "max_abs_block_error": 0.012911421047386264
+      }
+    },
+    {
+      "omitted_baby_offsets": [
+        1,
+        4,
+        10,
+        11,
+        20,
+        24,
+        25,
+        29
+      ],
+      "retained_baby_offsets": 24,
+      "masked": {
+        "relative_block_rms": 0.19654901060987776,
+        "relative_channel_rms": 0.6624161472417415,
+        "relative_paired_projection_rms": 0.42213990144067776,
+        "max_abs_block_error": 0.02069441162832204
+      },
+      "refitted": {
+        "relative_block_rms": 0.1704373841301087,
+        "relative_channel_rms": 0.5744138573432912,
+        "relative_paired_projection_rms": 0.45832334524543666,
+        "max_abs_block_error": 0.020804394392643446
+      }
+    },
+    {
+      "omitted_baby_offsets": [
+        1,
+        2,
+        3,
+        4,
+        6,
+        9,
+        10,
+        11,
+        19,
+        20,
+        22,
+        24,
+        25,
+        27,
+        28,
+        29
+      ],
+      "retained_baby_offsets": 16,
+      "masked": {
+        "relative_block_rms": 0.2678500018612274,
+        "relative_channel_rms": 0.9027171682068531,
+        "relative_paired_projection_rms": 0.635945825866055,
+        "max_abs_block_error": 0.033065291414916154
+      },
+      "refitted": {
+        "relative_block_rms": 0.24017112319028927,
+        "relative_channel_rms": 0.8094328717747192,
+        "relative_paired_projection_rms": 0.6247873509348817,
+        "max_abs_block_error": 0.0312158764846248
+      }
+    }
+  ]
+}
