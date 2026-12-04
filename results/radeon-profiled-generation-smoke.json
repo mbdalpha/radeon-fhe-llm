@@ -14,7 +14,7 @@
     "missing memory samples"
   ],
   "integrated_radeon_measurement_available": false,
-  "runner_sha256": "72a264987ab6123a66b703cbf21732a847781e276ec3048c7059f229fb5493f7",
+  "runner_sha256": "c6d1e94b31c60cf491c8cf283218cefb095e325dca58217e9e712232bf04ad61",
   "progress_verifier": {
     "first_reply_verified_after_synthetic_client_exit_code": 3,
     "first_reply_archived_block_records": 48,
@@ -114,5 +114,26 @@
     "trained_radeon_measurement_available": false,
     "boundary_verifier_sha256": "db20fd0ad990fb18cf6540c4d168c9c8c0ceef2635c36bfc7fd962d340dcb4e0"
   },
-  "summarizer_sha256": "65cf47a1bced44dc1c57caaf33fc74ca2a03f61a95f37fabc2aad84470cb9b70"
+  "summarizer_sha256": "65cf47a1bced44dc1c57caaf33fc74ca2a03f61a95f37fabc2aad84470cb9b70",
+  "smaller_channel_replay": {
+    "scope": "Archived block trace with synthetic device counters and smaller-channel enrollment records.",
+    "baseline_replay_passed": true,
+    "profiled_small_channel_verified_replies": 2,
+    "prefill_blocks": 48,
+    "full_match": true,
+    "expected_seeded_request_bytes": 7026112323,
+    "expected_small_channel_key_mapping_bytes": 742391808,
+    "rejected_controls": [
+      "unextended_request",
+      "missing_ring",
+      "duplicate_ring",
+      "wrong_ring",
+      "late_ring",
+      "wrong_mapping",
+      "missing_mapping",
+      "unrequested_smaller_ring"
+    ],
+    "progress_and_completion_cli_checked": true,
+    "renewal_verifier_sha256": "9b2de57f3eefdddc171f2d0dd5a0b2b490bfccdc88be99d92b31d8d2e17a16c1"
+  }
 }

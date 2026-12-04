@@ -32,7 +32,7 @@ def digest(path, release_cache=False):
     return checksum
 
 
-def prepare(binary, export, oracle_path, gpu, release_cache):
+def prepare(binary, export, oracle_path, gpu, release_cache, *, small_channel_ring=False):
     oracle = json.loads(oracle_path.read_text())
     fits = export / "fits.json"
     fits_sha256 = digest(fits)
@@ -49,6 +49,8 @@ def prepare(binary, export, oracle_path, gpu, release_cache):
         raise ValueError("the manifest must cover all 24 model blocks in order")
     command = [str(binary), "-autonomous", "-signed-bit-reply", "-stream-replies", "-block-log-n", "16",
                "-gpu", gpu, "-head", str(head), "-generate", str(REPLIES)]
+    if small_channel_ring:
+        command.append("-small-channel-ring")
     for block in blocks:
         index = block["block"]
         name = f"pbd430a-block-{index:02}.bin" if index else "pbd430a-block.bin"
@@ -66,7 +68,8 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
     for name in ("RADEON_CKKS_MAIN", "RADEON_TEST_AUTONOMOUS_STAGE_FILE", "RADEON_TEST_AUTONOMOUS_SHADOW_FILE",
                  "RADEON_PREFETCH_PROJECTIONS", "RADEON_PROJECTION_CACHE_DIR", "RADEON_SELECTOR_REFRESH_PLAN",
                  "RADEON_STREAM_MAPPED_KEYS", "RADEON_PACK_SEEDED_COEFFICIENTS", "RADEON_PAIR_CHECKPOINTS",
-                 "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER", "RADEON_LAZY_REFRESH_CACHE_MIB",
+                 "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER", "RADEON_SCAN_STATIC_PROJECTION",
+                 "RADEON_COMPACT_PROJECTION_CACHE_DIR", "RADEON_LAZY_REFRESH_CACHE_MIB",
                  "RADEON_LAZY_REFRESH_PIN_ROTATIONS"):
         env.pop(name, None)
     env.update(RADEON_GPU_REFRESH="1", RADEON_GPU_MODDOWN="fused", RADEON_MODUP_MODE="combined",
@@ -335,7 +338,7 @@ def complete_lines(path):
 
 
 def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
-                            stream_mapped_keys, pin_offsets, isolated):
+                            stream_mapped_keys, pin_offsets, isolated, small_channel_ring):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     projection = next((i for i, line in enumerate(lines) if line.startswith("Encrypted vocabulary: ")), len(lines))
     lines = lines[:projection + 1]
@@ -343,10 +346,12 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
     requests = [i for i, line in enumerate(lines) if line.startswith("Seeded request:")]
     expansions = [i for i, line in enumerate(lines) if line.startswith("Seeded expansion:")]
     first_block = next((i for i, line in enumerate(lines) if line.startswith("Evaluated encrypted block ")), len(lines))
-    budget = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
-    startup = {}
+    wire_bytes, _ = renewal["request_wire_profile"](small_channel_ring)
+    startup = renewal["verify_channel_ring"](log, small_channel_ring, ready=first_block < len(lines))
+    if small_channel_ring and first_block < len(lines) and "packed_channel_key_mapping_bytes" not in startup:
+        raise ValueError("the evaluator did not map the smaller channel keys before block evaluation")
     if requests:
-        expected = f"Seeded request: {budget['total_request_bytes']} bytes"
+        expected = f"Seeded request: {wire_bytes} bytes"
         if len(requests) != 1 or lines[requests[0]] != expected or requests[0] >= first_block:
             raise ValueError("prefill has an unexpected encrypted request")
         startup.update(verify_isolation(log, isolated))
@@ -374,7 +379,7 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
 
 
 def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
-                    stream_mapped_keys=False, pin_offsets=None, isolated=False):
+                    stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -415,7 +420,7 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
     if count == 0:
         return {**status, **verify_prefill_progress(
             lines, oracle, renewal, lazy_refresh_cache_mib, stream_mapped_keys=stream_mapped_keys,
-            pin_offsets=pin_offsets, isolated=isolated)}
+            pin_offsets=pin_offsets, isolated=isolated, small_channel_ring=small_channel_ring)}
 
     selections = [index for index, line in enumerate(lines) if line.startswith("Encrypted selection: ")]
     if len(selections) < count:
@@ -430,18 +435,21 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     frames = list(full["evaluation_frames"](len(oracle["prompt_token_ids"]), count))
     schedule = renewal["verify_schedule"](prefix, frames, oracle["parallel_blocks"], full["SCAN_WINDOW"], False)
-    budget = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
-    if trace["encrypted_client_request_bytes"] != [budget["total_request_bytes"]]:
+    wire_bytes, _ = renewal["request_wire_profile"](small_channel_ring)
+    if trace["encrypted_client_request_bytes"] != [wire_bytes]:
         raise ValueError("the encrypted request size differs from the enrolled wire profile")
+    channel_ring = renewal["verify_channel_ring"](prefix, small_channel_ring, ready=True)
+    if small_channel_ring and "packed_channel_key_mapping_bytes" not in channel_ring:
+        raise ValueError("the evaluator did not map the smaller channel keys before block evaluation")
     profiles = verify_selector_profiles(prefix, count)
     key_storage = verify_refresh_key_storage(prefix, lazy_refresh_cache_mib, complete=False,
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets)
-    return {**status, **trace, **schedule, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
+    return {**status, **trace, **schedule, **channel_ring, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
             "selector_refresh_profiles": profiles, **key_storage, **verify_isolation(prefix, isolated)}
 
 
 def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
-                   stream_mapped_keys=False, pin_offsets=None, isolated=False):
+                   stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
     arrivals = capture_report["arrivals"]
@@ -455,7 +463,10 @@ def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_
     trace = (out / "evaluator.log").read_text()
     replies = (out / "client-replies.jsonl").read_text()
     verify_run = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))["verify_run"]
-    report = verify_run(oracle, fits_sha256, trace, replies, REPLIES, paired=False, selector_tail=TAIL)
+    report = verify_run(oracle, fits_sha256, trace, replies, REPLIES, paired=False, selector_tail=TAIL,
+                        small_channel_ring=small_channel_ring)
+    if small_channel_ring and "packed_channel_key_mapping_bytes" not in report:
+        raise ValueError("the evaluator did not map the smaller channel keys before block evaluation")
     profiles = verify_selector_profiles(trace, REPLIES)
     key_storage = verify_refresh_key_storage(trace, lazy_refresh_cache_mib, complete=True,
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets)
@@ -475,6 +486,8 @@ def main():
     parser.add_argument("--gpu", default="RX 5700 XT")
     parser.add_argument("--gpu-memory-counter", type=Path, help="optional AMDGPU mem_info_vram_used sysfs file")
     parser.add_argument("--release-verified-weights", action="store_true", help="drop clean model pages after checksum reads")
+    parser.add_argument("--small-channel-ring", action="store_true",
+                        help="request and verify the degree-32,768 packed channels")
     parser.add_argument("--lazy-refresh-cache-mib", type=int,
                         help="map received refresh-key coefficients and cap retained generated rotations in MiB")
     parser.add_argument("--stream-mapped-keys", action="store_true", help="receive key coefficients into their mappings")
@@ -495,12 +508,14 @@ def main():
             if not out.is_dir():
                 raise ValueError("the capture directory does not exist")
             progress = verify_progress(out, json.loads(oracle.read_text()), digest(export / "fits.json"),
-                                       args.lazy_refresh_cache_mib, **key_options, isolated=isolated)
+                                       args.lazy_refresh_cache_mib, **key_options, isolated=isolated,
+                                       small_channel_ring=args.small_channel_ring)
             print(json.dumps(progress, indent=2, allow_nan=False))
             return
         binary = args.binary.resolve()
         out.mkdir(mode=0o700)
-        command, plan, fits, fits_sha256 = prepare(binary, export, oracle, args.gpu, args.release_verified_weights)
+        command, plan, fits, fits_sha256 = prepare(
+            binary, export, oracle, args.gpu, args.release_verified_weights, small_channel_ring=args.small_channel_ring)
         if args.gpu_memory_counter is not None:
             int(args.gpu_memory_counter.read_text())
         binary_sha256 = digest(binary)
@@ -509,7 +524,7 @@ def main():
             command = stage_isolated_evaluator(command, fits, env, out, args.isolate_evaluator)
         capture_report = capture(command, plan["prompt_token_ids"], env, out, args.gpu_memory_counter, isolated=isolated)
         result = verify_capture(out, capture_report, plan, fits_sha256, args.lazy_refresh_cache_mib,
-                                **key_options, isolated=isolated)
+                                **key_options, isolated=isolated, small_channel_ring=args.small_channel_ring)
         if args.gpu_memory_counter is not None and "board_vram" not in result["sampled_memory"]:
             raise ValueError("no board VRAM samples were recorded")
         result.update(device=args.gpu, ring_degree=65536, binary_sha256=binary_sha256,

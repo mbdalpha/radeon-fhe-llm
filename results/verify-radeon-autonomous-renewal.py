@@ -14,6 +14,48 @@ BLOCK_RECORD = re.compile(r"Evaluated encrypted block (\d+) for sample (\d+)/(\d
 SAVE_RECORD = re.compile(r"Saved windowed scan checkpoint in block (\d+) for sample (\d+)/(\d+) at level (\d+)")
 
 
+def request_wire_profile(small_channel_ring):
+    baseline = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
+    if not small_channel_ring:
+        return baseline["total_request_bytes"], 0
+    groups = json.loads((RESULTS / "radeon-channel-ring-keys.json").read_text())["key_groups"]
+    profiles = json.loads((RESULTS / "radeon-factored-moduli.json").read_text())["parameters"]
+    p_limbs, = {len(entry["residual"]["p"]) for entry in profiles if entry["residual"]["log_n"] == 16}
+    wire_bytes = mapped_bytes = 0
+    for group in groups:
+        q_limbs = group["q_level"] + 1
+        digits = (q_limbs + p_limbs - 1) // p_limbs
+        component = digits * (q_limbs + p_limbs) * group["key_degree"] * 8
+        wire_bytes += group["count"] * (32 + component)
+        if group["key_degree"] == 32768:
+            mapped_bytes += group["count"] * 2 * component
+    return baseline["total_request_bytes"] + wire_bytes, mapped_bytes
+
+
+def verify_channel_ring(log, small_channel_ring, *, ready):
+    lines = log.splitlines()
+    markers = [(i, line) for i, line in enumerate(lines) if line.startswith("Packed channel ring degree:")]
+    mappings = [(i, line) for i, line in enumerate(lines) if line.startswith("Radeon mapped channel keys:")]
+    if not small_channel_ring:
+        if markers or mappings:
+            raise ValueError("the evaluator used an unexpected smaller channel ring")
+        return {}
+    first_block = next((i for i, line in enumerate(lines) if BLOCK_RECORD.fullmatch(line)), len(lines))
+    if markers and (len(markers) != 1 or markers[0][1] != "Packed channel ring degree: 32768" or
+                    markers[0][0] >= first_block):
+        raise ValueError("the smaller channel ring was not enrolled before block evaluation")
+    if ready and not markers:
+        raise ValueError("the evaluator did not report the smaller channel ring")
+    _, mapped_bytes = request_wire_profile(small_channel_ring)
+    if mappings and (len(mappings) != 1 or mappings[0][1] != f"Radeon mapped channel keys: {mapped_bytes} bytes" or
+                     mappings[0][0] >= (markers[0][0] if markers else first_block)):
+        raise ValueError("the smaller channel key mapping differs from the enrolled wire profile")
+    report = {"packed_channel_ring_degree": 32768} if markers else {}
+    if mappings:
+        report["packed_channel_key_mapping_bytes"] = mapped_bytes
+    return report
+
+
 def verify_schedule(log, frames, parallel, window, paired, *, complete=True, next_evaluation=None):
     blocks, saves, pairs = [], [], []
     for line in log.splitlines():
@@ -80,12 +122,12 @@ def selector_refreshes(measured, selector_tail):
     return plan["full_context_refreshes"], plan["sparse_context_refreshes"]
 
 
-def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail="serial"):
+def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail="serial", *, small_channel_ring=False):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
     selector = json.loads((RESULTS / "radeon-short-comparisons-device.json").read_text())
-    budget = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
+    wire_bytes, _ = request_wire_profile(small_channel_ring)
     expected = autonomous["verify_baseline"](oracle, baseline, fits_sha256, reply_count)
     parallel = oracle["parallel_blocks"]
     if parallel != baseline["parallel_blocks"]:
@@ -98,7 +140,7 @@ def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tai
     errors = trace.pop("trace_errors")
     if errors:
         raise ValueError(errors[0])
-    if trace["encrypted_client_request_bytes"] != [budget["total_request_bytes"]]:
+    if trace["encrypted_client_request_bytes"] != [wire_bytes]:
         raise ValueError("the encrypted request size differs from the enrolled wire profile")
 
     frames = list(full["evaluation_frames"](prefix_count, reply_count))
@@ -125,6 +167,7 @@ def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tai
         "fits_sha256": fits_sha256,
         "export_sha256": oracle["export_sha256"],
         **trace,
+        **verify_channel_ring(log, small_channel_ring, ready=True),
         **schedule,
         "feedback_refreshes": feedback_refreshes,
         "selector_sparse_refreshes": sparse_refreshes,
@@ -137,8 +180,9 @@ def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tai
     }
 
 
-def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_tail="serial"):
-    report = verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail)
+def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_tail="serial", *, small_channel_ring=False):
+    report = verify_execution(
+        oracle, fits_sha256, log, reply_count, paired, selector_tail, small_channel_ring=small_channel_ring)
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     reply_trace = {"trace_errors": []}
     observed = autonomous["verify_replies"](replies, report["expected_token_ids"], reply_trace)
@@ -147,13 +191,13 @@ def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_
     return {**report, "observed_token_ids": observed, "client_replies_verified": True}
 
 
-def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail):
+def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail, *, small_channel_ring=False):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     phases = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
     selector = json.loads((RESULTS / "radeon-short-comparisons-device.json").read_text())
-    budget = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
+    wire_bytes, _ = request_wire_profile(small_channel_ring)
     autonomous["verify_baseline"](oracle, baseline, fits_sha256, reply_count)
     if oracle["parallel_blocks"] != baseline["parallel_blocks"]:
         raise ValueError("the oracle uses a different shared normalization schedule")
@@ -174,7 +218,7 @@ def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail):
     errors = trace.pop("trace_errors")
     if errors:
         raise ValueError(errors[0])
-    if trace["encrypted_client_request_bytes"] != [budget["total_request_bytes"]]:
+    if trace["encrypted_client_request_bytes"] != [wire_bytes]:
         raise ValueError("the encrypted request size differs from the enrolled wire profile")
     unfinished_blocks = list(full["records"](partial, "Evaluated encrypted block ", BLOCK_RECORD.pattern))
     next_frame = plan[count]
@@ -210,6 +254,7 @@ def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail):
         "recorded_phases_by_completed_selection": phases["phase_times"](completed, full["LAYERS"], positions, count),
         "recorded_block_phases_in_unfinished_reply": phases["block_totals"](unfinished_phases),
         "client_replies_verified": False,
+        **verify_channel_ring(log, small_channel_ring, ready=True),
     }
 
 
@@ -223,6 +268,8 @@ def main():
     evidence.add_argument("--trace-prefix", action="store_true", help="verify evaluator work in an interrupted capture")
     parser.add_argument("--reply-count", type=int, choices=(2, 4), default=4)
     parser.add_argument("--paired", action="store_true", help="require same-block refresh pairing at renewal")
+    parser.add_argument("--small-channel-ring", action="store_true",
+                        help="verify the degree-32,768 packed channels and extended key enrollment")
     parser.add_argument("--selector-tail", choices=(
         "serial", "packed-shallow", "packed-shallow-early", "packed-shallow-bounded"
     ), default="serial")
@@ -231,12 +278,14 @@ def main():
         oracle = json.loads(args.oracle.read_text())
         fits = hashlib.sha256(args.fits.read_bytes()).hexdigest()
         log = args.trace.read_text()
+        options = {"small_channel_ring": args.small_channel_ring}
         if args.trace_prefix:
-            report = verify_prefix(oracle, fits, log, args.reply_count, args.paired, args.selector_tail)
+            report = verify_prefix(oracle, fits, log, args.reply_count, args.paired, args.selector_tail, **options)
         elif args.trace_only:
-            report = verify_execution(oracle, fits, log, args.reply_count, args.paired, args.selector_tail)
+            report = verify_execution(oracle, fits, log, args.reply_count, args.paired, args.selector_tail, **options)
         else:
-            report = verify_run(oracle, fits, log, args.replies.read_text(), args.reply_count, args.paired, args.selector_tail)
+            report = verify_run(oracle, fits, log, args.replies.read_text(), args.reply_count, args.paired,
+                                args.selector_tail, **options)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Radeon renewal verification failed. {error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))

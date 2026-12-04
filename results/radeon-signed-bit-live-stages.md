@@ -88,6 +88,8 @@ The runner saves streamed replies, arrival timestamps, memory samples, and the e
 
 To inspect a live or interrupted capture, run the verifier against its existing directory. It checks each complete client reply against the oracle, its arrival record, the ordered model trace, and the selector's GPU work. It returns the verified reply count without requiring a final process status or writing a result file. The complete result still requires a successful client exit and the end-of-run counters.
 
+For an evaluator with the [smaller-channel enrollment](radeon-packed-channel-ring.md#enroll-smaller-ring-channels-with-signed-bit-replies), pass `--small-channel-ring` to both the launch and progress commands. The verifier derives the added key bytes from the negotiated key shapes and checks that the evaluator reports degree 32,768 and its mapped channel keys before block evaluation. The model weights, prompt, selector schedule, and token checks follow the original two-reply profile. The smaller-channel verification passed an archived-trace replay with synthetic enrollment and device counters. The combined full-model Radeon run remains queued. [Replay results](radeon-profiled-generation-smoke.json)
+
 Before the first streamed reply, the verifier checks the encrypted request, key setup records, ordered model blocks, and refresh counts as the records arrive. It reports completed and timed block counts separately because a completion record can arrive before its timing record. An archived Radeon prefill reproduced all 48 model block evaluations and 70 refreshes while the verified client reply count remained zero. [Prefill replay and rejection checks](radeon-profiled-generation-smoke.json)
 
 ```bash
