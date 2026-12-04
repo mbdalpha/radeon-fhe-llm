@@ -130,6 +130,22 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	-modfile "$run/evaluator.mod" -run '^TestRadeonDirectGadgetKeyCopy$' .
 ```
 
+## Reuse gadget-product host buffers across modulus shapes
+
+Each refresh context keeps a shared host buffer for the packed key, decomposition digits, and product readback. The OpenCL uploads and readbacks finish before the next gadget product can use that buffer. Each modulus shape keeps its own OpenCL allocations and decomposition workspace.
+
+For the five factored DFT shapes at ring degree 65,536, the calculated capacity for the three host arrays falls from 1,142 MiB to 320 MiB per context. The calculation covers the arrays after all five shapes have run. The reduced-ring check exercised the same five shapes with a synchronous CPU transfer model. Three independent keys and both decomposition modes matched all 823,296 coefficient residues against Lattigo. Peak memory, swap, and latency on the Radeon remain unmeasured. [Buffer calculations and check results](radeon-gadget-shared-staging.json)
+
+Apply the [shared staging patch](radeon-gadget-shared-staging.patch) after the [selector workspace patch](radeon-vocabulary-router.md#profile-each-selector-refresh). Run `TestRadeonGadgetStaging` with `RADEON_TEST_STAGING_GPU='RX 5700 XT'` and `RUSTICL_ENABLE=radeonsi` to use the device. To reproduce the CPU transfer check, copy the five source and module files from the patched evaluator into a temporary directory. Add the [CPU transfer model](radeon-gadget-staging-cpu-model.go).
+
+```bash
+scratch=$(mktemp -d)
+cp "$evaluator/ckks"/{go.mod,go.sum,opencl_gadget.go,parallel_decomposition.go,opencl_gadget_staging_test.go} "$scratch/"
+cp "$patches/radeon-gadget-staging-cpu-model.go" "$scratch/opencl_cpu_model.go"
+CGO_ENABLED=0 RADEON_TEST_STAGING_GPU='CPU transfer model' \
+	go -C "$scratch" test -p 1 -parallel 1 -count=3 -v -run '^TestRadeonGadgetStaging$' .
+```
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)

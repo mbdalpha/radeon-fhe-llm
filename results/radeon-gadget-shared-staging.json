@@ -1,0 +1,53 @@
+{
+  "scope": "Reduced-ring host implementation checked against Lattigo. A synchronous CPU transfer model replaces OpenCL uploads and the device kernel.",
+  "cpu_check": {
+    "ring_degree": 256,
+    "fresh_key_runs": 3,
+    "decomposition_modes": [
+      "serial",
+      "two-worker"
+    ],
+    "distinct_shapes": 5,
+    "products_per_mode_and_run": 10,
+    "matched_residue_words": 823296,
+    "separate_shape_layout_bytes": 4677632,
+    "observed_shared_staging_capacity_bytes": 1310720
+  },
+  "production_capacity_model": {
+    "ring_degree": 65536,
+    "per_context_shapes": [
+      {
+        "level_q": 14,
+        "p_limbs": 5,
+        "staging_bytes": 115343360
+      },
+      {
+        "level_q": 15,
+        "p_limbs": 5,
+        "staging_bytes": 154140672
+      },
+      {
+        "level_q": 24,
+        "p_limbs": 5,
+        "staging_bytes": 267386880
+      },
+      {
+        "level_q": 25,
+        "p_limbs": 5,
+        "staging_bytes": 325058560
+      },
+      {
+        "level_q": 26,
+        "p_limbs": 5,
+        "staging_bytes": 335544320
+      }
+    ],
+    "separate_shape_layout_bytes": 1197473792,
+    "shared_high_water_bytes": 335544320,
+    "scope": "Capacity of the packed key, digit and result arrays after visiting the five factored DFT shapes in one context. Excludes GPU buffers and other host allocations."
+  },
+  "radeon_device_check_passed": false,
+  "production_rss_or_latency_measured": false,
+  "patch_sha256": "6f522502220cee63c365fecbdf1b394368ee63a84c99ca50979bda54e04f1d47",
+  "cpu_model_sha256": "eb7b4ec421748b65d776fffc24ecacd085ea74746b29d8c5fe321b7ca9e73941"
+}

@@ -1,0 +1,211 @@
+diff --git a/ckks/opencl_gadget.go b/ckks/opencl_gadget.go
+index 47beb7c..3219740 100644
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -12,18 +12,18 @@ import (
+ )
+ 
+ type gadgetGPUState struct {
+-	gpu                 *gpuProjection
+-	ringQP              ringqp.Ring
+-	coefficients        ring.Poly
+-	moduli, inverses    []uint64
+-	digits              []ringqp.Poly
+-	keys, input, output []uint64
++	gpu              *gpuProjection
++	ringQP           ringqp.Ring
++	coefficients     ring.Poly
++	moduli, inverses []uint64
++	digits           []ringqp.Poly
+ }
+ 
+ type gadgetGPUEvaluator struct {
+ 	*ckks.Evaluator
+ 	device              string
+ 	shapes              map[[2]int]*gadgetGPUState
++	staging             []uint64
+ 	parallelDecomposing bool
+ 
+ 	calls, parallelCalls                      int
+@@ -48,13 +48,11 @@ func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	words := degree * len(moduli)
+ 	ringQP := p.RingQP().AtLevel(levelQ, levelP)
+ 	state := &gadgetGPUState{
+ 		gpu: gpu, moduli: moduli, inverses: make([]uint64, len(moduli)),
+ 		ringQP: ringQP, coefficients: ringQP.RingQ.NewPoly(),
+-		digits: make([]ringqp.Poly, count), keys: make([]uint64, 2*count*words),
+-		input: make([]uint64, count*words), output: make([]uint64, 2*words),
++		digits: make([]ringqp.Poly, count),
+ 	}
+ 	for i := range state.digits {
+ 		state.digits[i] = ringQP.NewPoly()
+@@ -66,6 +64,17 @@ func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error)
+ 	return state, nil
+ }
+ 
++func (e *gadgetGPUEvaluator) transferBuffers(words, digits int) (keys, input, output []uint64) {
++	inputWords := digits * words
++	keyWords := 2 * inputWords
++	inputEnd := keyWords + inputWords
++	total := inputEnd + 2*words
++	if cap(e.staging) < total {
++		e.staging = make([]uint64, total)
++	}
++	return e.staging[:keyWords:keyWords], e.staging[keyWords:inputEnd:inputEnd], e.staging[inputEnd:total:total]
++}
++
+ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key *rlwe.GadgetCiphertext, output *rlwe.Element[ringqp.Poly]) error {
+ 	levelP := key.LevelP()
+ 	if !output.IsNTT || key.BaseTwoDecomposition != 0 || levelP < 1 ||
+@@ -88,26 +97,28 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 	}
+ 	e.decomposition += time.Since(start)
+ 	start = time.Now()
++	// The blocking OpenCL transfers finish before another shape can use these buffers.
++	keys, packedDigits, product := e.transferBuffers(words, len(digits))
+ 	for i, digit := range digits {
+-		packGadgetPolynomial(state.input[i*words:], digit, levelQ, levelP, state.moduli)
++		packGadgetPolynomial(packedDigits[i*words:], digit, levelQ, levelP, state.moduli)
+ 		for component, poly := range key.Value[i][0] {
+-			packGadgetPolynomial(state.keys[(2*i+component)*words:], poly, levelQ, levelP, state.moduli)
++			packGadgetPolynomial(keys[(2*i+component)*words:], poly, levelQ, levelP, state.moduli)
+ 		}
+ 	}
+ 	e.pack += time.Since(start)
+ 	start = time.Now()
+-	if err := state.gpu.upload(state.keys, state.moduli, state.inverses); err != nil {
++	if err := state.gpu.upload(keys, state.moduli, state.inverses); err != nil {
+ 		return fmt.Errorf("upload gadget key: %w", err)
+ 	}
+ 	e.keyUpload += time.Since(start)
+ 	start = time.Now()
+-	if err := state.gpu.group(state.input, state.output); err != nil {
++	if err := state.gpu.group(packedDigits, product); err != nil {
+ 		return fmt.Errorf("multiply gadget digits: %w", err)
+ 	}
+ 	e.groupTime += time.Since(start)
+ 	start = time.Now()
+ 	for i, component := range output.Value {
+-		src := state.output[i*words:]
++		src := product[i*words:]
+ 		for limb, row := range component.Q.Coeffs[:levelQ+1] {
+ 			copy(row, src[limb*degree:])
+ 		}
+diff --git a/ckks/opencl_gadget_staging_test.go b/ckks/opencl_gadget_staging_test.go
+new file mode 100644
+index 0000000..028af27
+--- /dev/null
++++ b/ckks/opencl_gadget_staging_test.go
+@@ -0,0 +1,91 @@
++package main
++
++import (
++	"os"
++	"strings"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestRadeonGadgetStaging(t *testing.T) {
++	device := os.Getenv("RADEON_TEST_STAGING_GPU")
++	if device == "" {
++		t.Skip("set RADEON_TEST_STAGING_GPU to an OpenCL device")
++	}
++	qBits := make([]int, 27)
++	for index := range qBits {
++		qBits[index] = 35
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, LogQ: qBits, LogP: []int{51, 51, 51, 51, 51}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	const levelP = 4
++	levels := []int{15, 26, 14, 24, 25, 15, 26, 14, 24, 25}
++	generator := rlwe.NewKeyGenerator(params)
++	secret := generator.GenSecretKeyNew()
++	client := rlwe.NewEncryptor(params, secret)
++	keys := make(map[int]*rlwe.GaloisKey)
++	for _, levelQ := range levels {
++		if keys[levelQ] == nil {
++			keys[levelQ] = generator.GenGaloisKeyNew(params.GaloisElement(1), secret, rlwe.EvaluationKeyParameters{
++				LevelQ: utils.Pointy(levelQ), LevelP: utils.Pointy(levelP),
++			})
++		}
++	}
++	for _, mode := range []string{"serial", "two-worker"} {
++		t.Run(mode, func(t *testing.T) {
++			eval := ckks.NewEvaluator(params, nil)
++			backend := &gadgetGPUEvaluator{Evaluator: eval, device: device,
++				shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: mode == "two-worker"}
++			defer backend.close()
++			compared, maxWords, separateWords := 0, 0, 0
++			visited := make(map[int]bool)
++			for _, levelQ := range levels {
++				coefficients := client.EncryptZeroNew(levelQ).Value[1]
++				key := &keys[levelQ].GadgetCiphertext
++				qx, px := levelQ+1, levelP+1
++				words := params.N() * (qx + px)
++				staging := words * (3*((qx+px-1)/px) + 2)
++				var existing *uint64
++				if len(backend.staging) != 0 {
++					existing = &backend.staging[0]
++				}
++				preserve := staging <= cap(backend.staging)
++				want := rlwe.NewElementExtended(params, 1, levelQ, levelP)
++				got := rlwe.NewElementExtended(params, 1, levelQ, levelP)
++				if err := eval.GadgetProductLazy(levelQ, coefficients, key, want); err != nil {
++					t.Fatal(err)
++				}
++				if err := backend.GadgetProductLazy(levelQ, coefficients, key, got); err != nil {
++					t.Fatal(err)
++				}
++				if !want.Equal(got) {
++					t.Fatalf("gadget result changed at Q level %d", levelQ)
++				}
++				if preserve && existing != &backend.staging[0] {
++					t.Fatalf("staging allocation was replaced at Q level %d", levelQ)
++				}
++				maxWords = max(maxWords, staging)
++				if !visited[levelQ] {
++					separateWords += staging
++					visited[levelQ] = true
++				}
++				if cap(backend.staging) != maxWords {
++					t.Fatalf("staging capacity is %d words, want %d", cap(backend.staging), maxWords)
++				}
++				compared += 2 * words
++			}
++			if backend.calls != len(levels) || len(backend.shapes) != len(keys) {
++				t.Fatal("gadget calls or GPU shapes were skipped")
++			}
++			t.Logf("device=%s products=%d shapes=%d compared_words=%d old_layout_words=%d staging_words=%d",
++				strings.TrimSpace(device), backend.calls, len(backend.shapes), compared, separateWords, cap(backend.staging))
++		})
++	}
++}
+diff --git a/ckks/selector_refresh_workspace_test.go b/ckks/selector_refresh_workspace_test.go
+index f231b54..204c79d 100644
+--- a/ckks/selector_refresh_workspace_test.go
++++ b/ckks/selector_refresh_workspace_test.go
+@@ -4,9 +4,10 @@ import "testing"
+ 
+ func TestSelectorRefreshWorkspaceRelease(t *testing.T) {
+ 	workspace := &modulusDownEvaluator{
+-		gadgetGPUEvaluator: &gadgetGPUEvaluator{shapes: map[[2]int]*gadgetGPUState{
+-			{1, 1}: {gpu: new(gpuProjection), keys: make([]uint64, 4096)},
+-		}},
++		gadgetGPUEvaluator: &gadgetGPUEvaluator{
++			staging: make([]uint64, 4096),
++			shapes:  map[[2]int]*gadgetGPUState{{1, 1}: {gpu: new(gpuProjection)}},
++		},
+ 		moddown: &gpuModDown{qInput: make([]uint64, 4096)},
+ 	}
+ 	workspace.closeSelectorWorkspace()
