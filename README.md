@@ -44,6 +44,8 @@ A second two-block pilot reused encoded public projections on the second encrypt
 
 A Radeon component test reused encoded public embedding weights for encrypted token feedback. A separate warm-cache test shared the CPU modulus-down across rotated projection groups. Both tests checked the embedding against the trained head. [Feedback measurements and reproduction](results/radeon-vocabulary-feedback.md)
 
+An optional projection patch writes hoisted rotations into the upload buffer directly. A reduced-ring CPU check matched every coefficient and measured lower total allocation. An earlier trained Radeon channel check verified the path with CPU rotations. The optional GPU decomposition path is still queued for testing. [Rotation upload checks and byte counts](results/radeon-direct-rotation-upload.md)
+
 The four-candidate selector completed its fold schedule on the RX 5700 XT. The test timed out during the next-block feedback refresh. The selected token and feedback accuracy remain unverified. [Recorded refresh and fold counts](results/radeon-four-candidate-incomplete.json)
 
 The [tail adapter screen](results/radeon-tail-adapter.md) tests whether an affine or quadratic readout can replace late recurrent blocks while preserving held-out next-token quality.

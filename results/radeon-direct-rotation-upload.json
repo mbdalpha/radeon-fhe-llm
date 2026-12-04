@@ -1,0 +1,65 @@
+{
+  "scope": "Direct writes into the rotation upload buffer. The CPU test matches stock coefficients and measures allocation. The Radeon test checks trained channel outputs with direct writes in both channel layouts.",
+  "cpu_fixture": {
+    "ring_degree": 1024,
+    "encrypted_inputs_per_shape_including_warmup": 7,
+    "shapes": [
+      {
+        "level": 6,
+        "baby_steps": 32,
+        "stride": 1,
+        "matched_words": 3211264,
+        "warm_allocation_pairs": 6,
+        "measured_allocation_bytes_saved_min": 3567496,
+        "measured_allocation_bytes_saved_max": 3569296,
+        "coefficient_allocation_avoided_bytes_calculated": 3555328
+      },
+      {
+        "level": 2,
+        "baby_steps": 8,
+        "stride": 4,
+        "matched_words": 344064,
+        "warm_allocation_pairs": 6,
+        "measured_allocation_bytes_saved_min": 345400,
+        "measured_allocation_bytes_saved_max": 348544,
+        "coefficient_allocation_avoided_bytes_calculated": 344064
+      }
+    ],
+    "source": "Ported rotation and input functions in a reduced CPU test with upstream Lattigo v6.2.0.",
+    "allocation_metric": "runtime.MemStats.TotalAlloc delta per call, compared within each warm pair.",
+    "matched_upload_words_including_inputs_total": 3555328
+  },
+  "production_projection_budget": {
+    "ring_degree": 65536,
+    "baby_steps": 32,
+    "measured_at_production_degree": false,
+    "separate_coefficients_avoided_bytes_by_projection_level": {
+      "6": 227540992,
+      "2": 97517568,
+      "10": 357564416
+    }
+  },
+  "prior_radeon_channel_check": {
+    "device": "AMD Radeon RX 5700 XT",
+    "ring_degree": 65536,
+    "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+    "timed_against_stock_upload": false,
+    "channel_layouts": {
+      "grouped": {
+        "inputs_including_warmup": 6,
+        "matched_values": 6144,
+        "device_groups_per_input": 256,
+        "max_absolute_error": 3.9344e-08
+      },
+      "packed": {
+        "inputs_including_warmup": 6,
+        "matched_values": 6144,
+        "device_groups_per_input": 64,
+        "max_absolute_error": 9.80506e-08
+      }
+    },
+    "rotation_backend": "CPU hoisted rotations"
+  },
+  "full_autonomous_before_after_measured": false,
+  "gpu_decomposition_direct_write_measured": false
+}

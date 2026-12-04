@@ -1,0 +1,308 @@
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -186,55 +186,86 @@
+ func (p *projection) upload(input *rlwe.Ciphertext, eval *ckks.Evaluator, gpu *gpuProjection) (uploadedRotations, projectionStats, error) {
+ 	var uploaded uploadedRotations
+ 	var stats projectionStats
+-	if !input.IsNTT || input.IsMontgomery || input.Degree() != 1 || input.Level() != p.level ||
++	if !input.IsNTT || input.IsMontgomery || input.Degree() != 1 || input.Level() != p.level || input.N() != p.params.N() ||
+ 		1<<input.LogDimensions.Cols != p.slots || gpu.poly != p.params.N()*(p.level+1) ||
+ 		gpu.diagonalPoly != 2*p.slots*(p.level+1) || gpu.babies != p.baby {
+ 		return uploaded, stats, fmt.Errorf("input ciphertext metadata differs from packed projection")
+ 	}
+-	degree := p.params.N()
+ 	moduli := p.params.Q()[:p.level+1]
+ 	inverses := make([]uint64, len(moduli))
+ 	for i, q := range moduli {
+ 		inverses[i] = ring.GenMRedConstant(q)
+ 	}
+-	indices := make([]int, p.baby-1)
+-	for i := range indices {
+-		indices[i] = (i + 1) * p.stride
+-	}
+-	started := time.Now()
+-	rotate := eval.RotateHoistedNew
++	rotate := eval.RotateHoisted
+ 	if gpu.ntt != nil {
+-		rotate = func(input *rlwe.Ciphertext, offsets []int) (map[int]*rlwe.Ciphertext, error) {
+-			return gpu.ntt.rotateHoisted(eval, input, offsets)
++		rotate = func(input *rlwe.Ciphertext, offsets []int, destinations map[int]*rlwe.Ciphertext) error {
++			return gpu.ntt.rotateHoistedInto(eval, input, offsets, destinations)
+ 		}
+ 	}
+-	babies, err := rotate(input, indices)
+-	stats.RotationSeconds = time.Since(started).Seconds()
++	rotations, rotateTime, err := p.rotationCoefficients(input, rotate)
++	stats.RotationSeconds = rotateTime.Seconds()
+ 	if err != nil {
+ 		return uploaded, stats, err
+ 	}
+-	babies[0] = input
++	started := time.Now()
++	if err := gpu.upload(rotations, moduli, inverses); err != nil {
++		return uploaded, stats, err
++	}
++	stats.UploadSeconds = time.Since(started).Seconds()
++	return uploadedRotations{ciphertext: input, gpu: gpu, shape: p, rotations: rotations, moduli: moduli, inverses: inverses}, stats, nil
++}
++
++func (p *projection) rotationCoefficients(input *rlwe.Ciphertext,
++	rotate func(*rlwe.Ciphertext, []int, map[int]*rlwe.Ciphertext) error) ([]uint64, time.Duration, error) {
++	degree := p.params.N()
++	moduli := p.params.Q()[:p.level+1]
+ 	poly := len(moduli) * degree
+ 	rotations := make([]uint64, 2*p.baby*poly)
+-	for k := range p.baby {
+-		for component, value := range babies[k*p.stride].Value {
+-			for limb, coeffs := range value.Coeffs {
+-				start := (2*k+component)*poly + limb*degree
+-				for j, word := range coeffs {
+-					if q := moduli[limb]; word >= q {
+-						word %= q
+-					}
+-					rotations[start+j] = word
+-				}
++	for component, value := range input.Value {
++		for limb, coeffs := range value.Coeffs {
++			start := component*poly + limb*degree
++			copy(rotations[start:start+degree], coeffs)
++		}
++	}
++	offsets := make([]int, p.baby-1)
++	destinations := make(map[int]*rlwe.Ciphertext, len(offsets))
++	for i := range offsets {
++		baby := i + 1
++		offset := baby * p.stride
++		offsets[i] = offset
++		var values [2]ring.Poly
++		for component := range values {
++			values[component].Coeffs = make([][]uint64, len(moduli))
++			for limb := range moduli {
++				start := (2*baby+component)*poly + limb*degree
++				end := start + degree
++				values[component].Coeffs[limb] = rotations[start:end:end]
+ 			}
+ 		}
++		destination, err := rlwe.NewCiphertextAtLevelFromPoly(p.level, values[:])
++		if err != nil {
++			return nil, 0, err
++		}
++		destinations[offset] = destination
+ 	}
+-	started = time.Now()
+-	if err := gpu.upload(rotations, moduli, inverses); err != nil {
+-		return uploaded, stats, err
++	started := time.Now()
++	err := rotate(input, offsets, destinations)
++	elapsed := time.Since(started)
++	if err != nil {
++		return nil, elapsed, err
+ 	}
+-	stats.UploadSeconds = time.Since(started).Seconds()
+-	return uploadedRotations{ciphertext: input, gpu: gpu, shape: p, rotations: rotations, moduli: moduli, inverses: inverses}, stats, nil
++	for component := range 2 * p.baby {
++		for limb, prime := range moduli {
++			start := component*poly + limb*degree
++			coefficients := rotations[start : start+degree]
++			for i, word := range coefficients {
++				if word >= prime {
++					coefficients[i] = word % prime
++				}
++			}
++		}
++	}
++	return rotations, elapsed, nil
+ }
+ 
+ func (p *projection) apply(input *rlwe.Ciphertext, eval *ckks.Evaluator, gpu *gpuProjection, check bool) (*rlwe.Ciphertext, projectionStats, error) {
+--- a/ckks/opencl_ntt.go
++++ b/ckks/opencl_ntt.go
+@@ -138,19 +138,16 @@
+ 	return scratch.digits, nil
+ }
+ 
+-func (g *gpuNTT) rotateHoisted(eval *ckks.Evaluator, ct *rlwe.Ciphertext, offsets []int) (map[int]*rlwe.Ciphertext, error) {
++func (g *gpuNTT) rotateHoistedInto(eval *ckks.Evaluator, ct *rlwe.Ciphertext, offsets []int, destinations map[int]*rlwe.Ciphertext) error {
+ 	digits, err := g.decompose(eval, ct)
+ 	if err != nil {
+-		return nil, err
++		return err
+ 	}
+ 	params := eval.GetParameters()
+-	result := make(map[int]*rlwe.Ciphertext, len(offsets)+1)
+ 	for _, k := range offsets {
+-		rotated := ckks.NewCiphertext(*params, 1, ct.Level())
+-		if err := eval.AutomorphismHoisted(ct.Level(), ct, digits, params.GaloisElement(k), rotated); err != nil {
+-			return nil, err
++		if err := eval.AutomorphismHoisted(ct.Level(), ct, digits, params.GaloisElement(k), destinations[k]); err != nil {
++			return err
+ 		}
+-		result[k] = rotated
+ 	}
+-	return result, nil
++	return nil
+ }
+--- a/ckks/opencl_ntt_test.go
++++ b/ckks/opencl_ntt_test.go
+@@ -2,6 +2,7 @@
+ 
+ import (
+ 	"os"
++	"slices"
+ 	"testing"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+@@ -67,16 +68,21 @@
+ 					}
+ 				}
+ 			}
+-			rotated := ckks.NewCiphertext(params, 1, level)
+-			if err := eval.AutomorphismHoisted(level, input, got, params.GaloisElement(15), rotated); err != nil {
++			p := &projection{params: params, level: level, baby: 2, stride: 15}
++			reference, err := stockRotationCoefficients(p, eval, input)
++			if err != nil {
+ 				t.Fatal(err)
+ 			}
+-			reference, err := eval.RotateNew(input, 15)
++			direct, _, err := p.rotationCoefficients(input,
++				func(ct *rlwe.Ciphertext, offsets []int, destinations map[int]*rlwe.Ciphertext) error {
++					return gpu.rotateHoistedInto(eval, ct, offsets, destinations)
++				},
++			)
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
+-			if !reference.Equal(rotated) {
+-				t.Fatalf("level %d rotation differed after the GPU decomposition", level)
++			if !slices.Equal(reference, direct) {
++				t.Fatalf("level %d packed rotation differed after the GPU decomposition", level)
+ 			}
+ 			rotations++
+ 		}
+--- /dev/null
++++ b/ckks/projection_upload_test.go
+@@ -0,0 +1,124 @@
++package main
++
++import (
++	"fmt"
++	"runtime"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func stockRotationCoefficients(p *projection, eval *ckks.Evaluator, input *rlwe.Ciphertext) ([]uint64, error) {
++	offsets := make([]int, p.baby-1)
++	for i := range offsets {
++		offsets[i] = (i + 1) * p.stride
++	}
++	babies, err := eval.RotateHoistedNew(input, offsets)
++	if err != nil {
++		return nil, err
++	}
++	babies[0] = input
++	degree := p.params.N()
++	moduli := p.params.Q()[:p.level+1]
++	poly := len(moduli) * degree
++	rotations := make([]uint64, 2*p.baby*poly)
++	for baby := range p.baby {
++		for component, value := range babies[baby*p.stride].Value {
++			for limb, coeffs := range value.Coeffs {
++				start := (2*baby+component)*poly + limb*degree
++				for i, word := range coeffs {
++					if prime := moduli[limb]; word >= prime {
++						word %= prime
++					}
++					rotations[start+i] = word
++				}
++			}
++		}
++	}
++	return rotations, nil
++}
++
++func TestDirectProjectionUpload(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{43, 50, 35, 35, 35, 35, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, conf := range []struct{ slots, level, baby, stride int }{
++		{128, 6, 32, 1},
++		{256, 2, 8, 4},
++	} {
++		t.Run(fmt.Sprintf("level-%d-stride-%d", conf.level, conf.stride), func(t *testing.T) {
++			p := &projection{params: params, slots: conf.slots, inputs: conf.slots / conf.stride,
++				stride: conf.stride, baby: conf.baby, level: conf.level}
++			keygen := rlwe.NewKeyGenerator(params)
++			secret := keygen.GenSecretKeyNew()
++			keys := make([]*rlwe.GaloisKey, p.baby-1)
++			for i := range keys {
++				level := p.level
++				keys[i] = keygen.GenGaloisKeyNew(params.GaloisElement((i+1)*p.stride), secret,
++					rlwe.EvaluationKeyParameters{LevelQ: &level})
++			}
++			eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, keys...))
++			encoder := ckks.NewEncoder(params)
++			encrypter := rlwe.NewEncryptor(params, secret)
++			stock := func(input *rlwe.Ciphertext) ([]uint64, error) {
++				return stockRotationCoefficients(p, eval, input)
++			}
++			direct := func(input *rlwe.Ciphertext) ([]uint64, error) {
++				words, _, err := p.rotationCoefficients(input, eval.RotateHoisted)
++				return words, err
++			}
++			arms := []func(*rlwe.Ciphertext) ([]uint64, error){stock, direct}
++			var savings []uint64
++			var checked int
++			for sample := range 7 {
++				values := make([]float64, p.slots)
++				for i := range values {
++					values[i] = float64((sample*17+i)%29-14) / 29
++				}
++				input, err := encryptBlockInput(params, encoder, encrypter, values)
++				if err != nil {
++					t.Fatal(err)
++				}
++				eval.DropLevel(input, input.Level()-p.level)
++				original := input.CopyNew()
++				var results [2][]uint64
++				var allocated [2]uint64
++				for place := range arms {
++					index := (sample + place) % len(arms)
++					var before, after runtime.MemStats
++					runtime.ReadMemStats(&before)
++					results[index], err = arms[index](input)
++					runtime.ReadMemStats(&after)
++					if err != nil {
++						t.Fatal(err)
++					}
++					allocated[index] = after.TotalAlloc - before.TotalAlloc
++				}
++				if !input.Equal(original) || !slices.Equal(results[0], results[1]) {
++					t.Fatalf("sample %d changed an input or a packed rotation word", sample)
++				}
++				checked += len(results[0])
++				if sample > 0 {
++					if allocated[1] >= allocated[0] {
++						t.Fatalf("direct allocation %d was not below stock %d", allocated[1], allocated[0])
++					}
++					savings = append(savings, allocated[0]-allocated[1])
++				}
++			}
++			expected := uint64(2*(p.baby-1)*(p.level+1)*params.N()) * 8
++			for _, saved := range savings {
++				if saved < expected*9/10 {
++					t.Fatalf("only %d of %d expected coefficient allocation bytes saved", saved, expected)
++				}
++			}
++			slices.Sort(savings)
++			t.Logf("%d packed residue words matched across seven inputs, %d–%d bytes saved in six warm pairs, expected coefficient storage %d",
++				checked, savings[0], savings[len(savings)-1], expected)
++		})
++	}
++}
