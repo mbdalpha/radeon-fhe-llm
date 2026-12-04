@@ -25,5 +25,17 @@
     "closed_pipe_propagated": true,
     "trained_generation_measured": false,
     "patch_sha256": "2aa8e584877208388ef855f0014383e97a0b9ee43bf2bcb37363a2349c51e8cc"
+  },
+  "generation_wiring": {
+    "patch_sha256": "2a1122f45499d7a0ef8ddcdd730bb440080093a9847223999b533dadd15ccf4b",
+    "capture_runner_sha256": "2ab368c3cb6ed7c52becd11b985975dbdc855475384ac780df752efd0553581c",
+    "synthetic_capture_replies_verified": 2,
+    "synthetic_capture_feedback_handoffs_verified": 1,
+    "client_received_streamed_key_option": true,
+    "isolated_worker_did_not_receive_client_option": true,
+    "incomplete_enrollment_replay_verified": true,
+    "legacy_pinned_prefill_verified": true,
+    "full_go_client_integration_test_completed": false,
+    "trained_gpu_generation_measured": false
   }
 }

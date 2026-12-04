@@ -1,0 +1,227 @@
+diff --git a/ckks/split.go b/ckks/split.go
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -72,6 +72,13 @@
+ 	if (request.Tag == packedChannelSessionTag || autonomous) && params.LogN() != 16 {
+ 		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
+ 	}
++	trim := trimmedKeyRequest(request.Tag)
++	seeded := request.Tag == seededSessionTag || trim
++	streamSetting := os.Getenv("RADEON_STREAM_GENERATED_CLIENT_KEYS")
++	if streamSetting != "" && (streamSetting != "1" || !seeded) {
++		return fmt.Errorf("RADEON_STREAM_GENERATED_CLIENT_KEYS requires 1 and a seeded request")
++	}
++	streamKeys := streamSetting == "1"
+ 	var selectionPlan autonomousKeyPlan
+ 	settings, err := bootstrapParameters(params, blockLogSlots)
+ 	if err != nil {
+@@ -91,45 +98,58 @@
+ 	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
+ 		return err
+ 	}
+-	trim := trimmedKeyRequest(request.Tag)
+-	seeded := request.Tag == seededSessionTag || trim
+-	var keys *rlwe.MemEvaluationKeySet
++	var residualPlan, refreshPlan seededKeyPlan
+ 	if seeded {
+-		plan := sessionResidualPlan(params, request.Tag)
++		residualPlan = sessionResidualPlan(params, request.Tag)
++		refreshPlan = bootstrapSeededKeyPlan(settings, trim)
+ 		if autonomous {
+-			plan = selectionPlan.residual
+-		}
+-		keys = seededKeySet(params, secret, plan)
++			residualPlan, refreshPlan = selectionPlan.residual, selectionPlan.refresh
++		}
++	}
++	var residualBytes, refreshBytes int64
++	var residualReady, residualWritten, refreshReady, refreshWritten time.Time
++	if streamKeys {
++		residualBytes, err = writeSeededKeySet(w, params, secret, residualPlan)
++		if err != nil {
++			return fmt.Errorf("send residual evaluation keys: %w", err)
++		}
++		residualWritten = time.Now()
++		refreshBytes, err = writeSeededBootstrapKeys(w, settings, secret, refreshPlan)
++		if err != nil {
++			return fmt.Errorf("send refresh evaluation keys: %w", err)
++		}
++		refreshWritten = time.Now()
+ 	} else {
+-		rotations := blockGaloisElements(params)
+-		keygen := rlwe.NewKeyGenerator(params)
+-		keys = rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(rotations, secret)...)
+-	}
+-	residualReady := time.Now()
+-	residualBytes, err := keys.WriteTo(w)
+-	if err != nil {
+-		return fmt.Errorf("send residual evaluation keys: %w", err)
+-	}
+-	residualWritten := time.Now()
+-	var bootstrapKeys *bootstrapping.EvaluationKeys
+-	if seeded {
+-		plan := bootstrapSeededKeyPlan(settings, trim)
+-		if autonomous {
+-			plan = selectionPlan.refresh
+-		}
+-		bootstrapKeys, err = seededBootstrapKeys(settings, secret, plan)
+-	} else {
+-		bootstrapKeys, _, err = settings.GenEvaluationKeys(secret)
+-	}
+-	if err != nil {
+-		return err
+-	}
+-	refreshReady := time.Now()
+-	refreshBytes, err := bootstrapKeys.WriteTo(w)
+-	if err != nil {
+-		return fmt.Errorf("send refresh evaluation keys: %w", err)
+-	}
+-	refreshWritten := time.Now()
++		var keys *rlwe.MemEvaluationKeySet
++		if seeded {
++			keys = seededKeySet(params, secret, residualPlan)
++		} else {
++			rotations := blockGaloisElements(params)
++			keygen := rlwe.NewKeyGenerator(params)
++			keys = rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(rotations, secret)...)
++		}
++		residualReady = time.Now()
++		residualBytes, err = keys.WriteTo(w)
++		if err != nil {
++			return fmt.Errorf("send residual evaluation keys: %w", err)
++		}
++		residualWritten = time.Now()
++		var bootstrapKeys *bootstrapping.EvaluationKeys
++		if seeded {
++			bootstrapKeys, err = seededBootstrapKeys(settings, secret, refreshPlan)
++		} else {
++			bootstrapKeys, _, err = settings.GenEvaluationKeys(secret)
++		}
++		if err != nil {
++			return err
++		}
++		refreshReady = time.Now()
++		refreshBytes, err = bootstrapKeys.WriteTo(w)
++		if err != nil {
++			return fmt.Errorf("send refresh evaluation keys: %w", err)
++		}
++		refreshWritten = time.Now()
++	}
+ 	encoder, encryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret)
+ 	totalBytes := int64(binary.Size(request)) + residualBytes + refreshBytes
+ 	if autonomous {
+@@ -156,10 +176,16 @@
+ 	}
+ 	if seeded {
+ 		fmt.Fprintf(os.Stderr, "Seeded request: %d bytes\n", totalBytes)
+-		fmt.Fprintf(os.Stderr, "Seeded startup: residual setup %s, residual pipe write %s, refresh setup %s, refresh pipe write %s, prompt and flush %s\n",
+-			residualReady.Sub(started).Round(time.Millisecond), residualWritten.Sub(residualReady).Round(time.Millisecond),
+-			refreshReady.Sub(residualWritten).Round(time.Millisecond), refreshWritten.Sub(refreshReady).Round(time.Millisecond),
+-			time.Since(refreshWritten).Round(time.Millisecond))
++		if streamKeys {
++			fmt.Fprintf(os.Stderr, "Seeded streamed startup: residual generate and write %s, refresh generate and write %s, prompt and flush %s\n",
++				residualWritten.Sub(started).Round(time.Millisecond), refreshWritten.Sub(residualWritten).Round(time.Millisecond),
++				time.Since(refreshWritten).Round(time.Millisecond))
++		} else {
++			fmt.Fprintf(os.Stderr, "Seeded startup: residual setup %s, residual pipe write %s, refresh setup %s, refresh pipe write %s, prompt and flush %s\n",
++				residualReady.Sub(started).Round(time.Millisecond), residualWritten.Sub(residualReady).Round(time.Millisecond),
++				refreshReady.Sub(residualWritten).Round(time.Millisecond), refreshWritten.Sub(refreshReady).Round(time.Millisecond),
++				time.Since(refreshWritten).Round(time.Millisecond))
++		}
+ 	}
+ 	return nil
+ }
+diff --git a/ckks/stream_generated_session_test.go b/ckks/stream_generated_session_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/stream_generated_session_test.go
+@@ -0,0 +1,89 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"encoding/binary"
++	"io"
++	"math"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestStreamGeneratedSplitRequest(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: blockLogSlots + 1, LogQ: []int{45, 50, 35, 35}, LogP: []int{45}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	request := splitRequest{seededSessionTag, 1, 1}
++	input := make([]float64, blockWidth)
++	for i := range input {
++		input[i] = float64(i%13-6) / 32
++	}
++	t.Setenv("RADEON_STREAM_GENERATED_CLIENT_KEYS", "1")
++	var wire bytes.Buffer
++	if err := writeSplitRequest(bufio.NewWriterSize(&wire, 4096), params, secret, request, [][]float64{input}); err != nil {
++		t.Fatal(err)
++	}
++	reader := bufio.NewReader(&wire)
++	var received splitRequest
++	if err := binary.Read(reader, binary.LittleEndian, &received); err != nil || received != request {
++		t.Fatalf("read request %+v: %v", received, err)
++	}
++	directory := t.TempDir()
++	residual, residualMapping, err := readMappedSeededKeySet(reader, directory, params,
++		sessionResidualPlan(params, request.Tag), mapReceivedSeededRows)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer residualMapping.releaseSessionKeys("test residual")
++	if residual.RelinearizationKey.Seed == nil || len(residual.GaloisKeys) == 0 {
++		t.Fatal("residual key enrollment did not carry its seeded records")
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refreshPlan := bootstrapSeededKeyPlan(settings, false)
++	refresh, refreshMapping, err := readMappedSeededRefreshKeys(reader, directory, settings, refreshPlan, mapReceivedSeededRows)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer refreshMapping.releaseSessionKeys("test refresh")
++	if refresh.RelinearizationKey.Seed == nil || len(refresh.GaloisKeys) != len(refreshPlan.rotations) {
++		t.Fatal("refresh key enrollment did not carry its seeded records")
++	}
++	ct, err := readBlockCiphertext(reader, params)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		t.Fatalf("unexpected data after the encrypted input: %v", err)
++	}
++	decoded := make([]float64, len(input))
++	if err := ckks.NewEncoder(params).Decode(rlwe.NewDecryptor(params, secret).DecryptNew(ct), decoded); err != nil {
++		t.Fatal(err)
++	}
++	for i, observed := range decoded {
++		if math.IsNaN(observed) || math.Abs(observed-input[i]) > 2e-5 {
++			t.Fatalf("slot %d decoded to %g, expected %g", i, observed, input[i])
++		}
++	}
++}
++
++func TestStreamGeneratedSplitRequestRequiresSeeded(t *testing.T) {
++	t.Setenv("RADEON_STREAM_GENERATED_CLIENT_KEYS", "1")
++	var wire bytes.Buffer
++	writer := bufio.NewWriter(&wire)
++	if err := writeSplitRequest(writer, ckks.Parameters{}, nil, splitRequest{splitTag, 1, 1}, nil); err == nil {
++		t.Fatal("accepted an unseeded request with streamed key generation")
++	}
++	if writer.Buffered() != 0 || wire.Len() != 0 {
++		t.Fatal("wrote a request before rejecting the incompatible option")
++	}
++}

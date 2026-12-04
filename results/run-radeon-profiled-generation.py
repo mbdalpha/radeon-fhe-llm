@@ -62,7 +62,7 @@ def prepare(binary, export, oracle_path, gpu, release_cache, *, small_channel_ri
 
 
 def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapped_keys=False, pin_offsets=None,
-                          file_backed_refresh_cache=False):
+                          file_backed_refresh_cache=False, stream_generated_client_keys=False):
     mapping = out / "key-mapping"
     mapping.mkdir(mode=0o700)
     env = os.environ.copy()
@@ -71,7 +71,8 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
                  "RADEON_STREAM_MAPPED_KEYS", "RADEON_PACK_SEEDED_COEFFICIENTS", "RADEON_PAIR_CHECKPOINTS",
                  "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER", "RADEON_SCAN_STATIC_PROJECTION",
                  "RADEON_COMPACT_PROJECTION_CACHE_DIR", "RADEON_LAZY_REFRESH_CACHE_MIB",
-                 "RADEON_LAZY_REFRESH_PIN_ROTATIONS", "RADEON_FILE_BACKED_REFRESH_CACHE"):
+                 "RADEON_LAZY_REFRESH_PIN_ROTATIONS", "RADEON_FILE_BACKED_REFRESH_CACHE",
+                 "RADEON_STREAM_GENERATED_CLIENT_KEYS"):
         env.pop(name, None)
     env.update(RADEON_GPU_REFRESH="1", RADEON_GPU_MODDOWN="fused", RADEON_MODUP_MODE="combined",
                RADEON_SEEDED_SESSION="packed", RADEON_MAPPED_KEY_COMPONENTS="all",
@@ -85,6 +86,8 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
         env["RADEON_FILE_BACKED_REFRESH_CACHE"] = "1"
     if stream_mapped_keys:
         env["RADEON_STREAM_MAPPED_KEYS"] = "1"
+    if stream_generated_client_keys:
+        env["RADEON_STREAM_GENERATED_CLIENT_KEYS"] = "1"
     if pin_offsets is not None:
         env["RADEON_LAZY_REFRESH_PIN_ROTATIONS"] = pin_offsets
     return env
@@ -349,6 +352,33 @@ def verify_isolation(trace, isolated):
     return verify_boundary(trace)
 
 
+def verify_seeded_client_writer(trace, streamed, *, ready):
+    lines = trace.splitlines()
+    records = [(i, line) for i, line in enumerate(lines) if line.startswith("Seeded streamed startup:")]
+    if not streamed:
+        if records:
+            raise ValueError("unexpected streamed client key generation")
+        return {}
+    if not ready and not records:
+        return {}
+    requests = [i for i, line in enumerate(lines) if line.startswith("Seeded request:")]
+    first_block = next((i for i, line in enumerate(lines) if line.startswith("Evaluated encrypted block ")), len(lines))
+    if (len(records) != 1 or len(requests) != 1 or not requests[0] < records[0][0] < first_block
+            or any(line.startswith("Seeded startup:") for line in lines)):
+        raise ValueError("expected one streamed client key startup record after enrollment and before evaluation")
+    match = re.fullmatch(r"Seeded streamed startup: residual generate and write (\S+), "
+                         r"refresh generate and write (\S+), prompt and flush (\S+)", records[0][1])
+    if match is None:
+        raise ValueError("invalid streamed client key startup record")
+    seconds = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))["seconds"]
+    residual, refresh, prompt = map(seconds, match.groups())
+    if not all(map(math.isfinite, (residual, refresh, prompt))):
+        raise ValueError("invalid streamed client key startup duration")
+    return {"streamed_client_key_generation": {"residual_generate_and_write_seconds": residual,
+                                               "refresh_generate_and_write_seconds": refresh,
+                                               "prompt_and_flush_seconds": prompt}}
+
+
 def complete_lines(path):
     try:
         data = path.read_bytes()
@@ -360,7 +390,7 @@ def complete_lines(path):
 
 def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
                             stream_mapped_keys, pin_offsets, isolated, small_channel_ring,
-                            file_backed_refresh_cache=False):
+                            file_backed_refresh_cache=False, stream_generated_client_keys=False):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     projection = next((i for i, line in enumerate(lines) if line.startswith("Encrypted vocabulary: ")), len(lines))
     lines = lines[:projection + 1]
@@ -389,6 +419,7 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
                                                  file_backed_refresh_cache=file_backed_refresh_cache))
     if first_block < len(lines) and not expansions:
         raise ValueError("prefill block work precedes encrypted key setup")
+    startup.update(verify_seeded_client_writer(log, stream_generated_client_keys, ready=bool(expansions)))
 
     summarize = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))
     positions = len(oracle["prompt_token_ids"])
@@ -403,7 +434,7 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
 
 def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
                     stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False,
-                    file_backed_refresh_cache=False):
+                    file_backed_refresh_cache=False, stream_generated_client_keys=False):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -445,7 +476,7 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
         return {**status, **verify_prefill_progress(
             lines, oracle, renewal, lazy_refresh_cache_mib, stream_mapped_keys=stream_mapped_keys,
             pin_offsets=pin_offsets, isolated=isolated, small_channel_ring=small_channel_ring,
-            file_backed_refresh_cache=file_backed_refresh_cache)}
+            file_backed_refresh_cache=file_backed_refresh_cache, stream_generated_client_keys=stream_generated_client_keys)}
 
     selections = [index for index, line in enumerate(lines) if line.startswith("Encrypted selection: ")]
     if len(selections) < count:
@@ -470,13 +501,14 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
     key_storage = verify_refresh_key_storage(prefix, lazy_refresh_cache_mib, complete=False,
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
                                              file_backed_refresh_cache=file_backed_refresh_cache)
+    startup = verify_seeded_client_writer(prefix, stream_generated_client_keys, ready=True)
     return {**status, **trace, **schedule, **channel_ring, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
-            "selector_refresh_profiles": profiles, **key_storage, **verify_isolation(prefix, isolated)}
+            "selector_refresh_profiles": profiles, **key_storage, **startup, **verify_isolation(prefix, isolated)}
 
 
 def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
                    stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False,
-                   file_backed_refresh_cache=False):
+                   file_backed_refresh_cache=False, stream_generated_client_keys=False):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
     arrivals = capture_report["arrivals"]
@@ -498,10 +530,12 @@ def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_
     key_storage = verify_refresh_key_storage(trace, lazy_refresh_cache_mib, complete=True,
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
                                              file_backed_refresh_cache=file_backed_refresh_cache)
+    startup = verify_seeded_client_writer(trace, stream_generated_client_keys, ready=True)
     return {**report, "reply_format": "RCB1", "delivery": "streamed", "wall_seconds_including_setup": wall,
             "time_to_first_reply_seconds": first, "time_between_replies_seconds": second - first,
             "selector_refresh_profiles": profiles,
-            "sampled_memory": summarize_memory(capture_report["samples"]), **key_storage, **verify_isolation(trace, isolated)}
+            "sampled_memory": summarize_memory(capture_report["samples"]), **key_storage, **startup,
+            **verify_isolation(trace, isolated)}
 
 
 def main():
@@ -522,6 +556,8 @@ def main():
     rotation_cache.add_argument("--file-backed-refresh-cache", action="store_true",
                                 help="expand each requested refresh rotation into a disk-backed mapping")
     parser.add_argument("--stream-mapped-keys", action="store_true", help="receive key coefficients into their mappings")
+    parser.add_argument("--stream-generated-client-keys", action="store_true",
+                        help="generate and send each seeded evaluation key in sequence on the client")
     parser.add_argument("--pin-refresh-rotations", help="retain only the specified comma-separated refresh rotations")
     parser.add_argument("--isolate-evaluator", type=Path, metavar="RENDER_NODE",
                         help="launch the evaluator in local namespaces with only this DRM render node")
@@ -532,7 +568,8 @@ def main():
         if args.lazy_refresh_cache_mib is None or re.fullmatch(r"-?\d+(?:,-?\d+)*", args.pin_refresh_rotations, re.ASCII) is None:
             parser.error("--pin-refresh-rotations requires --lazy-refresh-cache-mib and comma-separated integer offsets")
     key_options = {"stream_mapped_keys": args.stream_mapped_keys, "pin_offsets": args.pin_refresh_rotations,
-                   "file_backed_refresh_cache": args.file_backed_refresh_cache}
+                   "file_backed_refresh_cache": args.file_backed_refresh_cache,
+                   "stream_generated_client_keys": args.stream_generated_client_keys}
     isolated = args.isolate_evaluator is not None
     export, oracle, out = (path.resolve() for path in (args.export, args.oracle, args.out))
     try:

@@ -121,7 +121,9 @@ The existing client builds the whole refresh-key set before sending it. In one i
 
 The prototype emits each seeded key after generation. It reuses one Galois key buffer per modulus level and keeps the existing key encoding. In a ring-degree-512 test, the standard and mapped receivers recovered identical key bytes and the following ciphertext. They produced identical refreshed ciphertexts, and the client checked all 32 intended slots. The test confirmed a fresh seed for every refresh rotation and checked that a closed pipe returns an error. [Wire and refresh checks](radeon-streamed-client-keys.json)
 
-Apply the [client writer patch](radeon-streamed-client-keys.patch) to the streamed evaluator source and run `TestStreamSeededEvaluationKeys`. The writer still needs integration and timing in the full generation run.
+Apply the [client writer patch](radeon-streamed-client-keys.patch) and the [generation sender patch](radeon-streamed-client-generation.patch) after the [file-backed cache integration](radeon-mapped-refresh-generation.patch). Pass `--stream-generated-client-keys` to the capture runner and to `--verify-progress`. The startup record combines generation and writing time for each key set. The evaluator still reads the existing seeded wire format.
+
+Run `TestStreamSeededEvaluationKeys` and `TestStreamGeneratedSplitRequest` for the writer and the seeded request entry point. The isolated capture replay verified that the client received the flag, that the evaluator environment omitted it, and that both synthetic replies matched their expected encrypted feedback trace. The full Go entry-point check and trained Radeon capture remain to be measured with this option. [Wiring checks](radeon-streamed-client-keys.json)
 
 ## Reuse evaluation keys across prompts
 
