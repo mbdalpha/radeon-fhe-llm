@@ -234,6 +234,14 @@ A degree-256 CPU test measured total Go allocations during key receipt and mappi
 
 Apply the [streamed on-demand patch](radeon-streamed-lazy-refresh.patch) after the pinned-rotation patch and run `TestStreamedLazyRefreshWire` and `TestStreamMappedKeyWire`. Set `RADEON_STREAM_MAPPED_KEYS=1` with `RADEON_MAPPED_KEY_COMPONENTS=all` in the evaluator environment. With `RADEON_LAZY_REFRESH_CACHE_MIB=512`, the refresh map holds the received component. Pass `--stream-mapped-keys --lazy-refresh-cache-mib 512 --pin-refresh-rotations 1,2,3,4,1024` to the [profiled generation runner](radeon-signed-bit-live-stages.md#verify-and-profile-two-streamed-replies-on-the-radeon) to verify the combined mode. Pass the same options to `--verify-progress`. The timed full-model Radeon run remains queued.
 
+### Map rotation keys as the evaluator first uses them
+
+The prototype writes each generated rotation key directly into a temporary file mapping on first use. Later refreshes share the mapped rows, and Linux can reclaim the file-backed pages under memory pressure. The client sends the same seeded wire bytes.
+
+A degree-512 CPU test used three distinct encrypted inputs under the same key set. The cache expanded 15 rotation keys during the first refresh and reused them for both later refreshes. The test flushed the generated rows and requested page discard after the first refresh. All three output ciphertexts matched the eager control exactly, and the client checked all 96 decoded values. The test verified that every generated rotation row lay inside the 10,420,224-byte mapping. Device timing and peak resident memory remain to be measured. [File-backed cache checks](radeon-lazy-seeded-refresh.json)
+
+Apply the [file-backed rotation cache patch](radeon-mapped-refresh-rotations.patch) after the streamed on-demand patch. Run `TestMappedSeededRefreshCache` with the same Lattigo patch stack and Go test command used for the pinned-rotation tests.
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)

@@ -1,0 +1,286 @@
+diff --git a/ckks/lazy_seeded_refresh_keys.go b/ckks/lazy_seeded_refresh_keys.go
+--- a/ckks/lazy_seeded_refresh_keys.go
++++ b/ckks/lazy_seeded_refresh_keys.go
+@@ -9,6 +9,7 @@
+ 	"sync"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+@@ -23,6 +24,7 @@
+ 	params ckks.Parameters
+ 	relin  *rlwe.RelinearizationKey
+ 	budget uint64
++	mapped *mappedKeySpace
+ 
+ 	mu         sync.Mutex
+ 	rotations  map[uint64]*list.Element
+@@ -42,13 +44,32 @@
+ 		return nil, err
+ 	}
+ 	relin := *source.RelinearizationKey
+-	if err := expandSeededKeyCopy(&relin.EvaluationKey, params); err != nil {
++	if err := expandSeededKeyCopy(&relin.EvaluationKey, params, nil); err != nil {
+ 		return nil, err
+ 	}
+ 	return &lazySeededRefreshKeys{
+ 		source: source, params: params, relin: &relin, budget: budget,
+ 		rotations: make(map[uint64]*list.Element),
+ 	}, nil
++}
++
++func newMappedSeededRefreshKeys(source *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan,
++	directory string,
++) (*lazySeededRefreshKeys, mappedKeyCoefficients, error) {
++	keys, err := newLazySeededRefreshKeys(source, params, plan, 0)
++	if err != nil {
++		return nil, nil, err
++	}
++	var words int
++	for _, key := range source.GaloisKeys {
++		words += int(seededCoefficientBytes(&key.EvaluationKey, params.N()) / 8)
++	}
++	space, err := newMappedKeySpace(directory, params.N(), words)
++	if err != nil {
++		return nil, nil, err
++	}
++	keys.mapped = &space
++	return keys, space.mapping, nil
+ }
+ 
+ func (ks *lazySeededRefreshKeys) GetGaloisKeysList() []uint64 { return ks.source.GetGaloisKeysList() }
+@@ -98,7 +119,15 @@
+ 		return nil, err
+ 	}
+ 	key := *seeded
+-	if err := expandSeededKeyCopy(&key.EvaluationKey, ks.params); err != nil {
++	if ks.mapped != nil {
++		if err := ks.expandMappedRotation(&key); err != nil {
++			return nil, err
++		}
++		ks.expansions++
++		ks.rotations[element] = ks.mostRecent.PushFront(expandedRotationKey{key: &key})
++		return &key, nil
++	}
++	if err := expandSeededKeyCopy(&key.EvaluationKey, ks.params, nil); err != nil {
+ 		return nil, err
+ 	}
+ 	ks.expansions++
+@@ -116,14 +145,29 @@
+ 	return &key, nil
+ }
+ 
+-func expandSeededKeyCopy(key *rlwe.EvaluationKey, params ckks.Parameters) error {
++func (ks *lazySeededRefreshKeys) expandMappedRotation(key *rlwe.GaloisKey) error {
++	space := ks.mapped
++	available := space.words
++	workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, len(key.Value))}
++	for i := range workspace.Value {
++		poly := ringqp.Poly{Q: space.take(key.LevelQ() + 1), P: space.take(key.LevelP() + 1)}
++		workspace.Value[i] = []rlwe.VectorQP{{poly}}
++	}
++	if err := expandSeededKeyCopy(&key.EvaluationKey, ks.params, workspace); err != nil {
++		space.words = available
++		return err
++	}
++	return nil
++}
++
++func expandSeededKeyCopy(key *rlwe.EvaluationKey, params ckks.Parameters, workspace *rlwe.GadgetCiphertext) error {
+ 	// Expand replaces the entries in the inner slices. Clone those slices
+ 	// while sharing the read-only coefficient rows received from the client.
+ 	key.Value = slices.Clone(key.Value)
+ 	for i, row := range key.Value {
+ 		key.Value[i] = slices.Clone(row)
+ 	}
+-	return expandSeededKey(key, params, nil)
++	return expandSeededKey(key, params, workspace)
+ }
+ 
+ func seededCoefficientBytes(key *rlwe.EvaluationKey, degree int) uint64 {
+diff --git a/ckks/mapped_bootstrap_keys.go b/ckks/mapped_bootstrap_keys.go
+--- a/ckks/mapped_bootstrap_keys.go
++++ b/ckks/mapped_bootstrap_keys.go
+@@ -29,8 +29,10 @@
+ 	for _, level := range plan.rotations {
+ 		words += coefficientCount(level)
+ 	}
+-	words *= components
++	return newMappedKeySpace(directory, params.N(), words*components)
++}
+ 
++func newMappedKeySpace(directory string, degree, words int) (mappedKeySpace, error) {
+ 	file, err := os.CreateTemp(directory, ".ckks-evaluation-key-*")
+ 	if err != nil {
+ 		return mappedKeySpace{}, err
+@@ -48,7 +50,7 @@
+ 	if err != nil {
+ 		return mappedKeySpace{}, fmt.Errorf("map key backing file: %w", err)
+ 	}
+-	return mappedKeySpace{mapping, unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words), params.N()}, nil
++	return mappedKeySpace{mapping, unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words), degree}, nil
+ }
+ 
+ func (s *mappedKeySpace) take(limbs int) ring.Poly {
+diff --git a/ckks/mapped_refresh_cache_test.go b/ckks/mapped_refresh_cache_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/mapped_refresh_cache_test.go
+@@ -0,0 +1,155 @@
++package main
++
++import (
++	"bytes"
++	"math"
++	"testing"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++	"golang.org/x/sys/unix"
++)
++
++func TestMappedSeededRefreshCache(t *testing.T) {
++	const logN, logSlots = 9, 5
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logN, LogQ: []int{43, 50, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
++		Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, bootstrapping.ParametersLiteral{
++		LogN: utils.Pointy(logN), LogSlots: utils.Pointy(logSlots),
++		LogP: []int{56, 56}, EphemeralSecretWeight: utils.Pointy(32),
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	bootstrapParams := settings.BootstrappingParameters
++	plan := bootstrapSeededKeyPlan(settings, true)
++	source, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wire, err := source.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	var eager bootstrapping.EvaluationKeys
++	if err := eager.UnmarshalBinary(wire); err != nil {
++		t.Fatal(err)
++	}
++	directory := t.TempDir()
++	eagerMapping, err := mapSeededKeyExpansion(directory, eager.MemEvaluationKeySet, bootstrapParams, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer eagerMapping.close()
++	received, err := mapSeededKeyRows(directory, source.MemEvaluationKeySet, bootstrapParams, plan, mapReceivedSeededRows)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer received.close()
++	cache, generated, err := newMappedSeededRefreshKeys(source.MemEvaluationKeySet, bootstrapParams, plan, directory)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer generated.close()
++	eagerEval, err := bootstrapping.NewEvaluator(settings, &eager)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mappedEval, err := bootstrapping.NewEvaluatorWithKeySet(settings, source, cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cache.expansions != 0 {
++		t.Fatal("constructed evaluator expanded rotation keys")
++	}
++
++	encoder := ckks.NewEncoder(params)
++	encrypter := rlwe.NewEncryptor(params, secret)
++	decrypter := rlwe.NewDecryptor(params, secret)
++	values, decoded := make([]float64, 1<<logSlots), make([]float64, 1<<logSlots)
++	var firstPassExpansions int
++	for run := range 3 {
++		for i := range values {
++			values[i] = float64((i*i+17*i+31*run)%127-63) / 256
++		}
++		pt := ckks.NewPlaintext(params, 0)
++		pt.LogDimensions.Cols = logSlots
++		if err := encoder.Encode(values, pt); err != nil {
++			t.Fatal(err)
++		}
++		input, err := encrypter.EncryptNew(pt)
++		if err != nil {
++			t.Fatal(err)
++		}
++		want, err := eagerEval.Bootstrap(input.CopyNew())
++		if err != nil {
++			t.Fatal(err)
++		}
++		got, err := mappedEval.Bootstrap(input.CopyNew())
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !want.Equal(got) {
++			t.Fatalf("refresh %d differs from the eager ciphertext", run+1)
++		}
++		if err := encoder.Decode(decrypter.DecryptNew(got), decoded); err != nil {
++			t.Fatal(err)
++		}
++		for i, value := range decoded {
++			if math.IsNaN(value) || math.Abs(value-values[i]) > 2e-5 {
++				t.Fatalf("refresh %d slot %d decoded to %g, expected %g", run+1, i, value, values[i])
++			}
++		}
++		if run == 0 {
++			firstPassExpansions = cache.expansions
++			assertMappedRotationRows(t, cache, generated)
++			if err := unix.Msync(generated, unix.MS_SYNC); err != nil {
++				t.Fatal(err)
++			}
++			if err := unix.Madvise(generated, unix.MADV_DONTNEED); err != nil {
++				t.Fatal(err)
++			}
++		}
++		if firstPassExpansions == 0 || cache.expansions != firstPassExpansions || cache.retained != 0 {
++			t.Fatalf("refresh %d expanded %d rotations, hits %d, retained heap bytes %d", run+1, cache.expansions, cache.hits, cache.retained)
++		}
++		t.Logf("refresh=%d expansions=%d hits=%d values_checked=%d", run+1, cache.expansions, cache.hits, len(decoded))
++	}
++	after, err := source.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !bytes.Equal(wire, after) || cache.hits == 0 {
++		t.Fatal("seeded wire keys changed or the cache never served a key")
++	}
++	t.Logf("mapped_generated_bytes=%d unique_rotation_keys=%d", len(generated), len(cache.rotations))
++}
++
++func assertMappedRotationRows(t *testing.T, cache *lazySeededRefreshKeys, mapping mappedKeyCoefficients) {
++	t.Helper()
++	start := uintptr(unsafe.Pointer(unsafe.SliceData(mapping)))
++	end := start + uintptr(len(mapping))
++	for element, entry := range cache.rotations {
++		for _, digit := range entry.Value.(expandedRotationKey).key.Value {
++			uniform := digit[0][1]
++			for _, poly := range []ring.Poly{uniform.Q, uniform.P} {
++				for _, row := range poly.Coeffs {
++					address := uintptr(unsafe.Pointer(unsafe.SliceData(row)))
++					if address < start || address+uintptr(len(row))*8 > end {
++						t.Fatalf("rotation %d retained generated coefficients outside the mapping", element)
++					}
++				}
++			}
++		}
++	}
++}

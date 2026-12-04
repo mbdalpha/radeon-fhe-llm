@@ -89,5 +89,39 @@
   },
   "full_autonomous_latency_measured": false,
   "evaluator_patch_sha256": "a90f7ee83ec9b0c0fb327b43ea7d4d5b3767e34a80a65da3c129c413bf32983a",
-  "lattigo_patch_sha256": "96296d45cece07ce079b66b5ceb59c2727c1fddb325dc5005b933442f8c05c32"
+  "lattigo_patch_sha256": "96296d45cece07ce079b66b5ceb59c2727c1fddb325dc5005b933442f8c05c32",
+  "file_backed_rotation_cache_prototype": {
+    "scope": "CPU refreshes at ring degree 512. The eager and file-backed paths used the same seeded key set and ciphertext within each pair. The three pairs used distinct encryptions of different inputs.",
+    "ring_degree": 512,
+    "independently_encrypted_inputs": 3,
+    "seeded_key_sets": 1,
+    "all_output_ciphertexts_match_eager": true,
+    "seeded_wire_bytes_match": true,
+    "all_generated_rotation_rows_in_mapping": true,
+    "file_pages_discarded_after_first_refresh": true,
+    "generated_rotation_mapping_bytes": 10420224,
+    "unique_rotation_keys": 15,
+    "patch_sha256": "d275e0deff9df2bf99557bc4d33b9536be69099d22993f16431233b06822b56f",
+    "trials": [
+      {
+        "refresh": 1,
+        "cumulative_expansions": 15,
+        "cumulative_hits": 10,
+        "values_checked": 32
+      },
+      {
+        "refresh": 2,
+        "cumulative_expansions": 15,
+        "cumulative_hits": 35,
+        "values_checked": 32
+      },
+      {
+        "refresh": 3,
+        "cumulative_expansions": 15,
+        "cumulative_hits": 60,
+        "values_checked": 32
+      }
+    ],
+    "device_timing_measured": false
+  }
 }
