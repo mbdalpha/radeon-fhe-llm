@@ -374,6 +374,12 @@ At degree 65,536, the plan removes 48 GPU key switches and 48 GPU modulus-down c
 
 A separate reduced-ring check ran the final four comparison waves on 256 folded scores from each of the two archived autonomous replies. The first five waves used floating point. The test substituted encrypted unit factors for their masks. Both routing plans selected the expected group for both replies, including the cases with a 6 × 10⁻⁶ perturbation per score. The parallel routing used eight refreshes per case and left one level for feedback. The reference used nine refreshes. The largest parallel score error was 5.28 × 10⁻⁶. Full-vocabulary Radeon timing remains open. [Archived-reply results](radeon-routed-narrow-tail-cpu.json)
 
+#### Preserve complementary comparisons in the four-candidate fold
+
+The four-candidate bracket needs each opposite pair of comparison weights to sum to one. The original fold evaluates both directions independently. On a synthetic tie after CKKS refresh, the two weights could sum to a value more than 0.002 away from one. The corrected fold isolates the opposite comparisons, halves and repeats them in both packed halves, and subtracts the rotation to the opposite quarter. Adding 0.5 gives opposing weights that sum to one in exact arithmetic. The extra mask runs at the same CKKS level as the adjacent masks.
+
+The isolated fold checked 256 physical output slots per arm at ring degree 1,024 using five fresh keys. The original implementation exceeded the 2 × 10⁻⁴ group weight sum tolerance in three trials. The correction passed all five, with a worst error of 1.31 × 10⁻⁶. Both arms used three refreshes and retained levels three for scores and five for weights. With the correction, the four archived tail cases also passed with their previous refresh counts and mask levels. The full-vocabulary Radeon check is pending. [CPU measurements](radeon-four-candidate-complements.json)
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.

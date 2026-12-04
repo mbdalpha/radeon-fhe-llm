@@ -1,0 +1,192 @@
+{
+  "scope": "Reduced-ring CPU CKKS. Five fresh keys for one synthetic four-candidate fold and a separate four-case archived continuation check.",
+  "isolated_fold": {
+    "ring_degree": 1024,
+    "logical_input_scores": 128,
+    "compared_output_slots": 256,
+    "group_mass_limit": 0.0002,
+    "trial_keys": 5,
+    "trials": [
+      {
+        "control": {
+          "opposite_pair_sum_absolute_error": 0.00201868675,
+          "other_pair_sum_absolute_errors": [
+            6.00941519e-09,
+            5.47236678e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 5.9247961e-07,
+          "max_absolute_group_weight_sum_error": 0.000867603086,
+          "max_absolute_score_error": 8.70119716e-07,
+          "max_absolute_weight_period_error": 8.52074504e-07,
+          "near_tie_winner_weight": 1.0,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        },
+        "complementary_opposites": {
+          "opposite_pair_sum_absolute_error": 4.57130467e-09,
+          "other_pair_sum_absolute_errors": [
+            6.00941519e-09,
+            5.47236678e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 3.87489588e-07,
+          "max_absolute_group_weight_sum_error": 5.41473677e-07,
+          "max_absolute_score_error": 1.74476598e-08,
+          "max_absolute_weight_period_error": 8.51162504e-07,
+          "near_tie_winner_weight": 1.0,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        }
+      },
+      {
+        "control": {
+          "opposite_pair_sum_absolute_error": 0.00145460222,
+          "other_pair_sum_absolute_errors": [
+            7.69998576e-09,
+            8.62901417e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 8.53155494e-07,
+          "max_absolute_group_weight_sum_error": 0.000411858172,
+          "max_absolute_score_error": 4.13330326e-07,
+          "max_absolute_weight_period_error": 1.29927534e-06,
+          "near_tie_winner_weight": 0.999999978,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        },
+        "complementary_opposites": {
+          "opposite_pair_sum_absolute_error": 5.32933409e-09,
+          "other_pair_sum_absolute_errors": [
+            7.69998576e-09,
+            8.62901417e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 4.66777547e-07,
+          "max_absolute_group_weight_sum_error": 9.88095686e-07,
+          "max_absolute_score_error": 2.47866195e-08,
+          "max_absolute_weight_period_error": 1.04856704e-06,
+          "near_tie_winner_weight": 0.999999975,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        }
+      },
+      {
+        "control": {
+          "opposite_pair_sum_absolute_error": 0.00116392172,
+          "other_pair_sum_absolute_errors": [
+            6.46014864e-09,
+            6.92688484e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 4.51158897e-07,
+          "max_absolute_group_weight_sum_error": 5.98043478e-05,
+          "max_absolute_score_error": 6.93885253e-08,
+          "max_absolute_weight_period_error": 8.09007401e-07,
+          "near_tie_winner_weight": 1.00000001,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        },
+        "complementary_opposites": {
+          "opposite_pair_sum_absolute_error": 6.53543364e-09,
+          "other_pair_sum_absolute_errors": [
+            6.46014864e-09,
+            6.92688484e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 4.52071783e-07,
+          "max_absolute_group_weight_sum_error": 1.1532412e-06,
+          "max_absolute_score_error": 1.58797804e-08,
+          "max_absolute_weight_period_error": 8.06846507e-07,
+          "near_tie_winner_weight": 1.00000001,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        }
+      },
+      {
+        "control": {
+          "opposite_pair_sum_absolute_error": 0.00183873068,
+          "other_pair_sum_absolute_errors": [
+            6.56645027e-09,
+            4.67380712e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 2.30899064e-07,
+          "max_absolute_group_weight_sum_error": 0.000706179242,
+          "max_absolute_score_error": 7.20891575e-07,
+          "max_absolute_weight_period_error": 2.16809735e-06,
+          "near_tie_winner_weight": 1.00000001,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        },
+        "complementary_opposites": {
+          "opposite_pair_sum_absolute_error": 4.22706714e-09,
+          "other_pair_sum_absolute_errors": [
+            6.56645027e-09,
+            4.67380712e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 8.73532874e-07,
+          "max_absolute_group_weight_sum_error": 1.30694295e-06,
+          "max_absolute_score_error": 1.77761121e-08,
+          "max_absolute_weight_period_error": 1.64276064e-06,
+          "near_tie_winner_weight": 1.00000001,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        }
+      },
+      {
+        "control": {
+          "opposite_pair_sum_absolute_error": 0.00101342036,
+          "other_pair_sum_absolute_errors": [
+            7.86735199e-09,
+            5.63407021e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 6.94523208e-07,
+          "max_absolute_group_weight_sum_error": 0.00017011238,
+          "max_absolute_score_error": 1.83304445e-07,
+          "max_absolute_weight_period_error": 1.13923242e-06,
+          "near_tie_winner_weight": 1.0,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        },
+        "complementary_opposites": {
+          "opposite_pair_sum_absolute_error": 5.24458987e-09,
+          "other_pair_sum_absolute_errors": [
+            7.86735199e-09,
+            5.63407021e-09
+          ],
+          "bracket_max_absolute_error_against_decoded_inputs": 6.95940069e-07,
+          "max_absolute_group_weight_sum_error": 9.40164891e-07,
+          "max_absolute_score_error": 1.95042422e-08,
+          "max_absolute_weight_period_error": 9.16730462e-07,
+          "near_tie_winner_weight": 0.999999999,
+          "output_score_level": 3,
+          "output_weight_level": 5,
+          "refreshes": 3
+        }
+      }
+    ]
+  },
+  "archived_tail": {
+    "source": "radeon-routed-narrow-tail-cpu.json",
+    "encrypted_waves": 4,
+    "cases": 4,
+    "routing_arms": {
+      "reference": {
+        "refreshes_per_case": 9,
+        "output_mask_level": 2,
+        "maximum_mask_l1": 1.71551133e-07,
+        "maximum_stage_score_error": 5.27269824e-06
+      },
+      "parallel": {
+        "refreshes_per_case": 8,
+        "output_mask_level": 1,
+        "maximum_mask_l1": 9.3473828e-08,
+        "maximum_stage_score_error": 5.27091773e-06
+      }
+    }
+  },
+  "device_validation": "The complete 50,277-score candidate awaits its Radeon check."
+}
