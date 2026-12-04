@@ -1,0 +1,377 @@
+diff --git a/parameters.go b/parameters.go
+new file mode 100644
+index 0000000..57ff16e
+--- /dev/null
++++ b/parameters.go
+@@ -0,0 +1,34 @@
++package main
++
++import (
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++	"slices"
++)
++
++func residual(logN int) (ckks.Parameters, error) {
++	literal := bootstrapping.N15QP768H192H32.SchemeParams
++	literal.LogN = logN
++	literal.LogP = []int{51, 51, 51, 51}
++	literal.LogDefaultScale = 35
++	literal.LogQ = []int{43, 50}
++	for len(literal.LogQ) < 14 {
++		literal.LogQ = append(literal.LogQ, 35)
++	}
++	return ckks.NewParametersFromLiteral(literal)
++}
++
++func factored(params ckks.Parameters, logSlots int) (bootstrapping.Parameters, error) {
++	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++	literal.LogN = utils.Pointy(params.LogN())
++	literal.LogSlots = utils.Pointy(logSlots)
++	literal.LogP = []int{56, 56, 56, 56, 56}
++	literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++	literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++	return bootstrapping.NewParametersFromLiteral(params, literal)
++}
++
++func sameChains(a, b ckks.Parameters) bool {
++	return slices.Equal(a.Q(), b.Q()) && slices.Equal(a.P(), b.P())
++}
+diff --git a/refresh_test.go b/refresh_test.go
+new file mode 100644
+index 0000000..f24f665
+--- /dev/null
++++ b/refresh_test.go
+@@ -0,0 +1,331 @@
++package main
++
++import (
++	"encoding/json"
++	"math"
++	"math/big"
++	"math/cmplx"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type arm struct {
++	name          string
++	evaluator     *bootstrapping.Evaluator
++	logExtraSlots int
++	complex       bool
++	refreshes     int
++}
++
++func copyInputs(inputs []rlwe.Ciphertext) []rlwe.Ciphertext {
++	copies := make([]rlwe.Ciphertext, len(inputs))
++	for i := range inputs {
++		copies[i] = *inputs[i].CopyNew()
++	}
++	return copies
++}
++
++func isolateSlots(eval *bootstrapping.Evaluator, ct *rlwe.Ciphertext, logExtraSlots int) error {
++	if logExtraSlots == 0 {
++		return nil
++	}
++	params := eval.ResidualParameters
++	rotated := rlwe.NewCiphertext(params, 1, ct.Level())
++	for bit := 0; bit < logExtraSlots; bit++ {
++		shift := 1 << (ct.LogSlots() + bit)
++		if err := eval.Evaluator.Automorphism(ct, params.GaloisElement(shift), rotated); err != nil {
++			return err
++		}
++		if err := eval.Evaluator.Add(ct, rotated, ct); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func splitSpatial(t *testing.T, boot *bootstrapping.Evaluator, packed *rlwe.Ciphertext, logExtraSlots int) ([]rlwe.Ciphertext, int) {
++	t.Helper()
++	params := boot.ResidualParameters
++	ringQ := params.RingQ().AtLevel(packed.Level())
++	rotation := rlwe.NewCiphertext(params, 1, packed.Level())
++	parts := []rlwe.Ciphertext{*packed}
++	switches := 0
++	for bit := logExtraSlots - 1; bit >= 0; bit-- {
++		shift := 1 << (packed.LogSlots() + bit)
++		monomial := 1 << (params.LogMaxSlots() - packed.LogSlots() - bit - 1)
++		restore := ringQ.NewMonomialXi(-monomial)
++		ringQ.NTT(restore, restore)
++		ringQ.MForm(restore, restore)
++		next := make([]rlwe.Ciphertext, 0, 2*len(parts))
++		for i := range parts {
++			part := &parts[i]
++			if err := boot.Evaluator.Automorphism(part, params.GaloisElement(shift), rotation); err != nil {
++				t.Fatal(err)
++			}
++			switches++
++			even, err := boot.Evaluator.AddNew(part, rotation)
++			if err != nil {
++				t.Fatal(err)
++			}
++			odd, err := boot.Evaluator.SubNew(part, rotation)
++			if err != nil {
++				t.Fatal(err)
++			}
++			for _, polynomial := range odd.Value {
++				ringQ.MulCoeffsMontgomery(polynomial, restore, polynomial)
++			}
++			next = append(next, *even, *odd)
++		}
++		parts = next
++	}
++	return parts, switches
++}
++
++func divideFinalTransform(t *testing.T, boot *bootstrapping.Evaluator, divisor float64) *bootstrapping.Evaluator {
++	t.Helper()
++	if divisor == 1 {
++		return boot
++	}
++	paired := *boot
++	layout := paired.SlotsToCoeffsParameters
++	layout.Scaling = new(big.Float).Quo(layout.Scaling, big.NewFloat(divisor))
++	params := paired.BootstrappingParameters
++	matrix, err := dft.NewMatrixFromLiteral(params, layout, ckks.NewEncoder(params))
++	if err != nil {
++		t.Fatal(err)
++	}
++	paired.SlotsToCoeffsParameters, paired.S2CDFTMatrix = layout, matrix
++	return &paired
++}
++
++func mergeComplex(t *testing.T, eval *ckks.Evaluator, inputs []rlwe.Ciphertext) []rlwe.Ciphertext {
++	t.Helper()
++	pairs := make([]rlwe.Ciphertext, len(inputs)/2)
++	for i := range pairs {
++		imaginary, err := eval.MulNew(&inputs[2*i+1], complex(0, 1))
++		if err != nil {
++			t.Fatal(err)
++		}
++		sum, err := eval.AddNew(&inputs[2*i], imaginary)
++		if err != nil {
++			t.Fatal(err)
++		}
++		pairs[i] = *sum
++	}
++	return pairs
++}
++
++func splitComplex(t *testing.T, eval *ckks.Evaluator, inputs []rlwe.Ciphertext) []rlwe.Ciphertext {
++	t.Helper()
++	outputs := make([]rlwe.Ciphertext, 2*len(inputs))
++	for i := range inputs {
++		input := &inputs[i]
++		conjugate, err := eval.ConjugateNew(input)
++		if err != nil {
++			t.Fatal(err)
++		}
++		realPart, err := eval.AddNew(input, conjugate)
++		if err != nil {
++			t.Fatal(err)
++		}
++		imaginary, err := eval.SubNew(input, conjugate)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := eval.Mul(imaginary, complex(0, -1), imaginary); err != nil {
++			t.Fatal(err)
++		}
++		outputs[2*i], outputs[2*i+1] = *realPart, *imaginary
++	}
++	return outputs
++}
++
++func maximumError(t *testing.T, params ckks.Parameters, secret *rlwe.SecretKey,
++	outputs []rlwe.Ciphertext, reference [][]float64, gain float64) float64 {
++	t.Helper()
++	encoder, decryptor := ckks.NewEncoder(params), rlwe.NewDecryptor(params, secret)
++	if len(outputs) != len(reference) {
++		t.Fatalf("returned %d ciphertexts for %d inputs", len(outputs), len(reference))
++	}
++	peak := 0.0
++	for i := range outputs {
++		output := &outputs[i]
++		if output.Slots() != len(reference[i]) || output.Level() != params.MaxLevel() ||
++			!output.Scale.Equal(params.DefaultScale()) {
++			t.Fatal("refresh changed the required slots, level, or scale")
++		}
++		expanded := output.CopyNew()
++		expanded.LogDimensions = params.LogMaxDimensions()
++		values := make([]complex128, params.MaxSlots())
++		if err := encoder.Decode(decryptor.DecryptNew(expanded), values); err != nil {
++			t.Fatal(err)
++		}
++		for slot, value := range values {
++			peak = max(peak, cmplx.Abs(complex(gain, 0)*value-complex(reference[i][slot%len(reference[i])], 0)))
++		}
++	}
++	return peak
++}
++
++func TestFourActivationRefresh(t *testing.T) {
++	checkFourActivationRefresh(t, 10, 5, os.Getenv("RADEON_QUAD_INPUTS"))
++}
++
++func TestFullWidthFourActivationRefresh(t *testing.T) {
++	fixture := os.Getenv("RADEON_QUAD_FULL_INPUTS")
++	if fixture == "" {
++		t.Skip("set RADEON_QUAD_FULL_INPUTS to a four-row trained activation fixture")
++	}
++	checkFourActivationRefresh(t, 14, 10, fixture)
++}
++
++func checkFourActivationRefresh(t *testing.T, ringLog, slotsLog int, fixture string) {
++	t.Helper()
++	params, err := residual(ringLog)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var layouts [3]bootstrapping.Parameters
++	for i := range layouts {
++		layouts[i], err = factored(params, slotsLog+i)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !sameChains(layouts[0].BootstrappingParameters, layouts[i].BootstrappingParameters) {
++			t.Fatal("the compared layouts use different bootstrap moduli")
++		}
++	}
++	reference := make([][]float64, 4)
++	for i := range reference {
++		reference[i] = make([]float64, 1<<slotsLog)
++		for j := range reference[i] {
++			reference[i][j] = 0.2*math.Sin(float64(j+5*i+1)) + float64(i)*0.07
++		}
++	}
++	if fixture != "" {
++		data, err := os.ReadFile(fixture)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := json.Unmarshal(data, &reference); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if len(reference) != 4 {
++		t.Fatal("expected four input activations")
++	}
++	for _, row := range reference {
++		if len(row) != 1<<slotsLog {
++			t.Fatal("unexpected input activation width")
++		}
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keys, expanded, err := layouts[2].GenEvaluationKeys(secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	bootParams := layouts[2].BootstrappingParameters
++	keygen := rlwe.NewKeyGenerator(bootParams)
++	for _, layout := range layouts[:2] {
++		for _, element := range layout.GaloisElements(bootParams) {
++			if _, enrolled := keys.GaloisKeys[element]; !enrolled {
++				keys.GaloisKeys[element] = keygen.GenGaloisKeyNew(element, expanded)
++			}
++		}
++	}
++	var engines [3]*bootstrapping.Evaluator
++	for i, layout := range layouts {
++		engines[i], err = bootstrapping.NewEvaluator(layout, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	encoder, encrypter := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret)
++	inputs := make([]rlwe.Ciphertext, len(reference))
++	for i, values := range reference {
++		plain := ckks.NewPlaintext(params, 0)
++		plain.LogDimensions.Cols = slotsLog
++		if err := encoder.Encode(values, plain); err != nil {
++			t.Fatal(err)
++		}
++		input, err := encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		inputs[i] = *input
++	}
++	for _, candidate := range []arm{
++		{"separate", engines[0], 0, false, 4},
++		{"two at a time", engines[1], 1, false, 2},
++		{"two complex pairs", engines[0], 0, true, 2},
++		{"four spatial", engines[2], 2, false, 1},
++		{"four spatial and complex", engines[1], 1, true, 1},
++	} {
++		t.Run(candidate.name, func(t *testing.T) {
++			divisor := math.Exp2(float64(candidate.logExtraSlots))
++			if candidate.complex {
++				divisor *= 2
++			}
++			boot := divideFinalTransform(t, candidate.evaluator, divisor)
++			boot.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
++			batch := copyInputs(inputs)
++			if candidate.complex {
++				batch = mergeComplex(t, boot.Evaluator, batch)
++			}
++			outputs, err := boot.BootstrapMany(batch)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if boot.ModUpMeasurement.Calls != candidate.refreshes {
++				t.Fatalf("performed %d refreshes, want %d", boot.ModUpMeasurement.Calls, candidate.refreshes)
++			}
++			sharedPeak := 0.0
++			sharedSwitches := 0
++			if candidate.logExtraSlots > 0 {
++				stride := 1 << candidate.logExtraSlots
++				var shared []rlwe.Ciphertext
++				for i := 0; i < len(outputs); i += stride {
++					group, switches := splitSpatial(t, boot, &outputs[i], candidate.logExtraSlots)
++					shared = append(shared, group...)
++					sharedSwitches += switches
++				}
++				if sharedSwitches != candidate.refreshes*(stride-1) {
++					t.Fatal("shared extraction used an unexpected number of spatial rotations")
++				}
++				if candidate.complex {
++					shared = splitComplex(t, boot.Evaluator, shared)
++				}
++				sharedPeak = maximumError(t, params, secret, shared, reference, 1)
++				if !(sharedPeak <= 2e-5) {
++					t.Errorf("shared extraction physical-slot error %.9g exceeds the gate", sharedPeak)
++				}
++			}
++			dirty := 0.0
++			if !candidate.complex && candidate.logExtraSlots > 0 {
++				dirty = maximumError(t, params, secret, outputs, reference, divisor)
++				if dirty <= 1e-3 {
++					t.Fatal("the unisolated control did not expose neighboring packed data")
++				}
++			}
++			for i := range outputs {
++				if err := isolateSlots(boot, &outputs[i], candidate.logExtraSlots); err != nil {
++					t.Fatal(err)
++				}
++			}
++			if candidate.complex {
++				outputs = splitComplex(t, boot.Evaluator, outputs)
++			}
++			peak := maximumError(t, params, secret, outputs, reference, 1)
++			t.Logf("refreshes=%d slots_checked=%d max_raw_error=%.9g max_abs_error=%.9g shared_spatial_switches=%d shared_max_abs_error=%.9g",
++				boot.ModUpMeasurement.Calls, len(outputs)*params.MaxSlots(), dirty, peak, sharedSwitches, sharedPeak)
++			if !(peak <= 2e-5) {
++				t.Fatalf("the refreshed physical slots exceed the error gate")
++			}
++		})
++	}
++}

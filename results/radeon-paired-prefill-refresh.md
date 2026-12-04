@@ -156,6 +156,32 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=11GiB \
 	-modfile "$modfile" -run '^TestRadeonComplexPairedRefresh$' .
 ```
 
+## Refresh four independent activations together
+
+At ring degree 1,024 on the CPU, one CKKS bootstrap restored four encrypted activations to level 13 at scale 2³⁵. Two complex pairs used two bootstraps, and four separate outputs used four. The four-input hybrid puts two activations in each complex pair, then gives the pairs separate coefficient positions within one ciphertext. It folds a factor of one quarter into the final SlotsToCoeffs transform. One shared spatial rotation separates the two pairs. A conjugation separates each pair's real and imaginary lanes.
+
+The test decrypted all 2,048 physical slots across the four outputs in each extraction. The hybrid's largest errors were 1.12 × 10⁻⁶ for synthetic inputs and 1.21 × 10⁻⁷ for 32 channels from each of four trained block-15 activations. The all-spatial circuit also passed and used three shared extraction rotations. The test uses freshly encrypted inputs at level zero and checks the refresh and extraction. The complete normalization and recurrent path remains untested for these layouts. [CPU results and work counts](radeon-four-activation-refresh.json)
+
+At production ring degree 65,536, the hybrid's transform plan calls for 30 GPU giant-step key-switch products and 42 GPU modulus-downs for four inputs. Two complex pairs at the original width call for 44 and 68. The hybrid adds about 1.58 GiB of expanded refresh keys to the combined sparse and wide mapping. Its latency on the Radeon remains unmeasured. Four independent activations can occur during prompt processing. Successive output tokens depend on earlier replies.
+
+### Reproduce the four-input CPU check
+
+Set `patches` to the absolute path of this results directory. Prepare `lattigo` as in the [complete refresh comparison](radeon-modup.md#reproduce-the-complete-refresh-comparison), including its modulus-raise reuse and timing patches. Create a standalone test directory.
+
+```bash
+screen=$(mktemp -d)
+git -C "$screen" init -q
+git -C "$screen" apply "$patches/radeon-four-activation-refresh-test.patch"
+go -C "$screen" mod init four-refresh
+go -C "$screen" mod edit -require github.com/tuneinsight/lattigo/v6@v6.2.0 \
+    -replace "github.com/tuneinsight/lattigo/v6=$lattigo"
+go -C "$screen" mod tidy
+env CGO_ENABLED=0 GOMAXPROCS=1 go -C "$screen" test -p 1 -v -count=1 \
+    -run '^TestFourActivationRefresh$' .
+```
+
+Set `RADEON_QUAD_INPUTS` to a JSON file with four rows of 32 values to repeat the reduced-ring check on custom inputs. The trained check uses site 3 from positions 0 and 1 of both sequences in the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) block-15 fixture. The test patch also accepts four full 1,024-value rows through `RADEON_QUAD_FULL_INPUTS` with `-run '^TestFullWidthFourActivationRefresh$'`.
+
 ## Reproduce the refresh test
 
 Build the [factored evaluator](radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint) and create the trained block-4 reference fixture from the same adapted checkpoint. Start the Radeon heartbeat from the full evaluator instructions. Set `patches` to the repository's `results` directory and `reference` to the export's reference directory.

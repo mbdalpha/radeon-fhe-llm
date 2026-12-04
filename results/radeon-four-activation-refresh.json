@@ -1,0 +1,161 @@
+{
+  "measured_cpu_degree": 1024,
+  "input_values_per_activation": 32,
+  "input_activations": 4,
+  "output_level": 13,
+  "output_log2_scale": 35,
+  "maximum_error_gate": 2e-05,
+  "fresh_keys_per_input_set": true,
+  "test_patch_sha256": "1e74a0013e6629fc68317a63bfe81cbe5e928c4129803bde6b69dfb3cf40bf4e",
+  "trained_fixture": {
+    "activation_suffix_sha256": "ad726e13b3182f746d233643551ab74995ef5a433a0ba29a92315f946ce21bb8",
+    "block": 15,
+    "positions": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "site": 3,
+    "width": 32,
+    "max_abs": 0.01482037438513394
+  },
+  "cpu_checks": {
+    "synthetic": {
+      "separate": {
+        "refreshes": 4,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.06826787e-06
+      },
+      "two_at_a_time": {
+        "refreshes": 2,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.07533845e-06,
+        "maximum_unisolated_error": 0.409981601,
+        "shared_spatial_key_switches": 2,
+        "maximum_shared_extraction_error": 1.07533845e-06
+      },
+      "two_complex_pairs": {
+        "refreshes": 2,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.104174e-06
+      },
+      "four_spatial": {
+        "refreshes": 1,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.14084193e-06,
+        "maximum_unisolated_error": 0.864927231,
+        "shared_spatial_key_switches": 3,
+        "maximum_shared_extraction_error": 1.15172364e-06
+      },
+      "four_spatial_and_complex": {
+        "refreshes": 1,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.12063052e-06,
+        "shared_spatial_key_switches": 1,
+        "maximum_shared_extraction_error": 1.12063052e-06
+      }
+    },
+    "trained": {
+      "separate": {
+        "refreshes": 4,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.22116244e-07
+      },
+      "two_at_a_time": {
+        "refreshes": 2,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.11557301e-07,
+        "maximum_unisolated_error": 0.0148204159,
+        "shared_spatial_key_switches": 2,
+        "maximum_shared_extraction_error": 1.11557301e-07
+      },
+      "two_complex_pairs": {
+        "refreshes": 2,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 8.53532762e-08
+      },
+      "four_spatial": {
+        "refreshes": 1,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.40675274e-07,
+        "maximum_unisolated_error": 0.0277388296,
+        "shared_spatial_key_switches": 3,
+        "maximum_shared_extraction_error": 1.3522665e-07
+      },
+      "four_spatial_and_complex": {
+        "refreshes": 1,
+        "physical_slots_checked_per_extraction": 2048,
+        "maximum_per_output_extraction_error": 1.20672774e-07,
+        "shared_spatial_key_switches": 1,
+        "maximum_shared_extraction_error": 1.20672774e-07
+      }
+    }
+  },
+  "radeon_work_model": {
+    "ring_degree": 65536,
+    "input_values_per_activation": 1024,
+    "baseline_merged_1024_and_32768_slot_refresh_key_bytes": 9073328128,
+    "gpu_wall_time_measured": false,
+    "using_shared_spatial_extraction": true,
+    "trials": {
+      "separate": {
+        "logical_slots_in_bootstrap": 1024,
+        "dft_gpu_giant_key_switch_products": 88,
+        "dft_cpu_hoisted_baby_key_switch_products": 72,
+        "dft_gpu_modulus_downs": 136,
+        "cpu_trace_rotation_key_switches": 20,
+        "output_isolation_key_switches": 0,
+        "additional_expanded_refresh_key_bytes": 0
+      },
+      "two_at_a_time": {
+        "logical_slots_in_bootstrap": 2048,
+        "dft_gpu_giant_key_switch_products": 60,
+        "dft_cpu_hoisted_baby_key_switch_products": 36,
+        "dft_gpu_modulus_downs": 84,
+        "cpu_trace_rotation_key_switches": 8,
+        "output_isolation_key_switches": 2,
+        "additional_expanded_refresh_key_bytes": 1698693120
+      },
+      "two_complex_pairs": {
+        "logical_slots_in_bootstrap": 1024,
+        "dft_gpu_giant_key_switch_products": 44,
+        "dft_cpu_hoisted_baby_key_switch_products": 36,
+        "dft_gpu_modulus_downs": 68,
+        "cpu_trace_rotation_key_switches": 10,
+        "output_isolation_key_switches": 2,
+        "additional_expanded_refresh_key_bytes": 0
+      },
+      "four_spatial": {
+        "logical_slots_in_bootstrap": 4096,
+        "dft_gpu_giant_key_switch_products": 34,
+        "dft_cpu_hoisted_baby_key_switch_products": 22,
+        "dft_gpu_modulus_downs": 46,
+        "cpu_trace_rotation_key_switches": 3,
+        "output_isolation_key_switches": 3,
+        "additional_expanded_refresh_key_bytes": 2277507072
+      },
+      "four_spatial_and_complex": {
+        "logical_slots_in_bootstrap": 2048,
+        "dft_gpu_giant_key_switch_products": 30,
+        "dft_cpu_hoisted_baby_key_switch_products": 18,
+        "dft_gpu_modulus_downs": 42,
+        "cpu_trace_rotation_key_switches": 4,
+        "output_isolation_key_switches": 3,
+        "additional_expanded_refresh_key_bytes": 1698693120
+      }
+    }
+  }
+}
