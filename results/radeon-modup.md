@@ -146,6 +146,16 @@ CGO_ENABLED=0 RADEON_TEST_STAGING_GPU='CPU transfer model' \
 	go -C "$scratch" test -p 1 -parallel 1 -count=3 -v -run '^TestRadeonGadgetStaging$' .
 ```
 
+## Write decomposition digits directly into staging
+
+Each modulus shape borrows coefficient rows from the shared upload buffer for its decomposition output. The two-worker path uses the product readback buffer for inverse NTT scratch before the GPU writes the product. The device receives the same layout, and the host normalizes digit rows in place. The shape releases its row references before the OpenCL call.
+
+At ring degree 65,536, the calculated retained payload for keys, digits, products, and decomposition scratch falls from 710.5 MiB to 320 MiB per context after visiting the five factored DFT shapes. This saves another 390.5 MiB beyond the shared transfer buffer. The calculation excludes GPU buffers and other evaluator allocations.
+
+The reduced-ring check alternated six modulus shapes, including two auxiliary modulus counts. Three fresh-key runs matched all 909,312 residues against Lattigo across both decomposition modes. The test filled the existing staging buffer with noncanonical values before each reuse. Peak memory and latency on the Radeon remain unmeasured. [Buffer model and correctness checks](radeon-gadget-direct-decomposition.json)
+
+Apply the [direct-decomposition patch](radeon-gadget-direct-decomposition.patch) after the shared staging patch. Use the same `TestRadeonGadgetStaging` command to repeat the CPU transfer or device check.
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)

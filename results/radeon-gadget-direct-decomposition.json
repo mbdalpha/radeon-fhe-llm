@@ -1,0 +1,65 @@
+{
+  "scope": "Reduced-ring host implementation checked against Lattigo using the same synchronous CPU transfer model as the shared-staging check.",
+  "cpu_check": {
+    "ring_degree": 256,
+    "fresh_key_runs": 3,
+    "decomposition_modes": [
+      "serial",
+      "two-worker"
+    ],
+    "distinct_shapes": 6,
+    "products_per_mode_and_run": 12,
+    "matched_residue_words": 909312,
+    "shared_staging_capacity_bytes": 1310720,
+    "prefilled_existing_staging_with_noncanonical_words": true,
+    "checked_that_shapes_released_all_borrowed_rows": true
+  },
+  "production_capacity_model": {
+    "ring_degree": 65536,
+    "shapes": [
+      {
+        "level_q": 14,
+        "p_limbs": 5,
+        "digits": 3,
+        "old_inverse_ntt_bytes": 7864320,
+        "old_digit_bytes": 31457280
+      },
+      {
+        "level_q": 15,
+        "p_limbs": 5,
+        "digits": 4,
+        "old_inverse_ntt_bytes": 8388608,
+        "old_digit_bytes": 44040192
+      },
+      {
+        "level_q": 24,
+        "p_limbs": 5,
+        "digits": 5,
+        "old_inverse_ntt_bytes": 13107200,
+        "old_digit_bytes": 78643200
+      },
+      {
+        "level_q": 25,
+        "p_limbs": 5,
+        "digits": 6,
+        "old_inverse_ntt_bytes": 13631488,
+        "old_digit_bytes": 97517568
+      },
+      {
+        "level_q": 26,
+        "p_limbs": 5,
+        "digits": 6,
+        "old_inverse_ntt_bytes": 14155776,
+        "old_digit_bytes": 100663296
+      }
+    ],
+    "separate_transfer_and_decomposition_bytes": 1606942720,
+    "shared_transfer_separate_decomposition_bytes": 745013248,
+    "direct_decomposition_into_shared_staging_bytes": 335544320,
+    "retained_coefficient_arrays_saved_bytes": 409468928,
+    "scope": "Payload capacity after one context visits the five factored DFT shapes. Includes staged keys, digits and products, and shape-owned decomposition polynomials. Excludes GPU buffers and other host allocations."
+  },
+  "radeon_device_check_passed": false,
+  "production_rss_or_latency_measured": false,
+  "patch_sha256": "cb428685f8990d662bef032e0a292fc1f7c75980f2cd9d34c7664c8c7c9eed48"
+}

@@ -1,0 +1,203 @@
+diff --git a/ckks/opencl_gadget.go b/ckks/opencl_gadget.go
+index 3219740..8ec0fca 100644
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -14,7 +14,7 @@ import (
+ type gadgetGPUState struct {
+ 	gpu              *gpuProjection
+ 	ringQP           ringqp.Ring
+-	coefficients     ring.Poly
++	inverseNTT       ring.Poly
+ 	moduli, inverses []uint64
+ 	digits           []ringqp.Poly
+ }
+@@ -51,11 +51,14 @@ func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error)
+ 	ringQP := p.RingQP().AtLevel(levelQ, levelP)
+ 	state := &gadgetGPUState{
+ 		gpu: gpu, moduli: moduli, inverses: make([]uint64, len(moduli)),
+-		ringQP: ringQP, coefficients: ringQP.RingQ.NewPoly(),
++		ringQP: ringQP, inverseNTT: ring.Poly{Coeffs: make([][]uint64, levelQ+1)},
+ 		digits: make([]ringqp.Poly, count),
+ 	}
+ 	for i := range state.digits {
+-		state.digits[i] = ringQP.NewPoly()
++		state.digits[i] = ringqp.Poly{
++			Q: ring.Poly{Coeffs: make([][]uint64, levelQ+1)},
++			P: ring.Poly{Coeffs: make([][]uint64, levelP+1)},
++		}
+ 	}
+ 	for i, q := range moduli {
+ 		state.inverses[i] = ring.GenMRedConstant(q)
+@@ -75,6 +78,38 @@ func (e *gadgetGPUEvaluator) transferBuffers(words, digits int) (keys, input, ou
+ 	return e.staging[:keyWords:keyWords], e.staging[keyWords:inputEnd:inputEnd], e.staging[inputEnd:total:total]
+ }
+ 
++func bindGadgetRows(rows [][]uint64, backing []uint64, degree int) {
++	for i := range rows {
++		end := (i + 1) * degree
++		rows[i] = backing[i*degree : end : end]
++	}
++}
++
++func (e *gadgetGPUEvaluator) decomposeInto(state *gadgetGPUState, input ring.Poly, packedDigits, product []uint64) {
++	levelQ, levelP := state.ringQP.RingQ.Level(), state.ringQP.RingP.Level()
++	degree := state.ringQP.RingQ.N()
++	qWords := (levelQ + 1) * degree
++	words := degree * len(state.moduli)
++	for i, digit := range state.digits {
++		packed := packedDigits[i*words : (i+1)*words]
++		bindGadgetRows(digit.Q.Coeffs, packed[:qWords], degree)
++		bindGadgetRows(digit.P.Coeffs, packed[qWords:], degree)
++	}
++	if e.parallelDecomposing {
++		// The GPU fills the product buffer after both decomposition workers finish.
++		bindGadgetRows(state.inverseNTT.Coeffs, product[:qWords], degree)
++		decomposeTwoWay(e.Evaluator, state.ringQP, input, state.inverseNTT, state.digits)
++		clear(state.inverseNTT.Coeffs)
++		e.parallelCalls++
++	} else {
++		e.Evaluator.DecomposeNTT(levelQ, levelP, levelP+1, input, true, state.digits)
++	}
++	for _, digit := range state.digits {
++		clear(digit.Q.Coeffs)
++		clear(digit.P.Coeffs)
++	}
++}
++
+ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key *rlwe.GadgetCiphertext, output *rlwe.Element[ringqp.Poly]) error {
+ 	levelP := key.LevelP()
+ 	if !output.IsNTT || key.BaseTwoDecomposition != 0 || levelP < 1 ||
+@@ -87,20 +122,22 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 	}
+ 	degree := e.GetRLWEParameters().N()
+ 	words := degree * len(state.moduli)
++	// The blocking OpenCL transfers finish before another shape can use these buffers.
++	keys, packedDigits, product := e.transferBuffers(words, len(state.digits))
+ 	start := time.Now()
+-	digits := state.digits
+-	if e.parallelDecomposing {
+-		decomposeTwoWay(e.Evaluator, state.ringQP, input, state.coefficients, digits)
+-		e.parallelCalls++
+-	} else {
+-		e.Evaluator.DecomposeNTT(levelQ, levelP, levelP+1, input, true, digits)
+-	}
++	e.decomposeInto(state, input, packedDigits, product)
+ 	e.decomposition += time.Since(start)
+ 	start = time.Now()
+-	// The blocking OpenCL transfers finish before another shape can use these buffers.
+-	keys, packedDigits, product := e.transferBuffers(words, len(digits))
+-	for i, digit := range digits {
+-		packGadgetPolynomial(packedDigits[i*words:], digit, levelQ, levelP, state.moduli)
++	for i := range state.digits {
++		for limb, modulus := range state.moduli {
++			offset := i*words + limb*degree
++			row := packedDigits[offset : offset+degree]
++			for j, word := range row {
++				if word >= modulus {
++					row[j] = word % modulus
++				}
++			}
++		}
+ 		for component, poly := range key.Value[i][0] {
+ 			packGadgetPolynomial(keys[(2*i+component)*words:], poly, levelQ, levelP, state.moduli)
+ 		}
+diff --git a/ckks/opencl_gadget_staging_test.go b/ckks/opencl_gadget_staging_test.go
+index 028af27..1178c44 100644
+--- a/ckks/opencl_gadget_staging_test.go
++++ b/ckks/opencl_gadget_staging_test.go
+@@ -25,16 +25,17 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	const levelP = 4
+-	levels := []int{15, 26, 14, 24, 25, 15, 26, 14, 24, 25}
++	type gadgetLevels struct{ q, p int }
++	levels := []gadgetLevels{{15, 4}, {26, 4}, {10, 2}, {14, 4}, {24, 4}, {25, 4},
++		{15, 4}, {26, 4}, {14, 4}, {10, 2}, {24, 4}, {25, 4}}
+ 	generator := rlwe.NewKeyGenerator(params)
+ 	secret := generator.GenSecretKeyNew()
+ 	client := rlwe.NewEncryptor(params, secret)
+-	keys := make(map[int]*rlwe.GaloisKey)
+-	for _, levelQ := range levels {
+-		if keys[levelQ] == nil {
+-			keys[levelQ] = generator.GenGaloisKeyNew(params.GaloisElement(1), secret, rlwe.EvaluationKeyParameters{
+-				LevelQ: utils.Pointy(levelQ), LevelP: utils.Pointy(levelP),
++	keys := make(map[gadgetLevels]*rlwe.GaloisKey)
++	for _, level := range levels {
++		if keys[level] == nil {
++			keys[level] = generator.GenGaloisKeyNew(params.GaloisElement(1), secret, rlwe.EvaluationKeyParameters{
++				LevelQ: utils.Pointy(level.q), LevelP: utils.Pointy(level.p),
+ 			})
+ 		}
+ 	}
+@@ -45,10 +46,11 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 				shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: mode == "two-worker"}
+ 			defer backend.close()
+ 			compared, maxWords, separateWords := 0, 0, 0
+-			visited := make(map[int]bool)
+-			for _, levelQ := range levels {
++			visited := make(map[gadgetLevels]bool)
++			for _, level := range levels {
++				levelQ, levelP := level.q, level.p
+ 				coefficients := client.EncryptZeroNew(levelQ).Value[1]
+-				key := &keys[levelQ].GadgetCiphertext
++				key := &keys[level].GadgetCiphertext
+ 				qx, px := levelQ+1, levelP+1
+ 				words := params.N() * (qx + px)
+ 				staging := words * (3*((qx+px-1)/px) + 2)
+@@ -57,6 +59,9 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 					existing = &backend.staging[0]
+ 				}
+ 				preserve := staging <= cap(backend.staging)
++				for i := range backend.staging {
++					backend.staging[i] = ^uint64(0)
++				}
+ 				want := rlwe.NewElementExtended(params, 1, levelQ, levelP)
+ 				got := rlwe.NewElementExtended(params, 1, levelQ, levelP)
+ 				if err := eval.GadgetProductLazy(levelQ, coefficients, key, want); err != nil {
+@@ -66,15 +71,21 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 					t.Fatal(err)
+ 				}
+ 				if !want.Equal(got) {
+-					t.Fatalf("gadget result changed at Q level %d", levelQ)
++					t.Fatalf("gadget result changed at Q level %d and P level %d", levelQ, levelP)
++				}
++				shape := backend.shapes[[2]int{levelQ, levelP}]
++				checkReleasedGadgetRows(t, shape.inverseNTT.Coeffs)
++				for _, digit := range shape.digits {
++					checkReleasedGadgetRows(t, digit.Q.Coeffs)
++					checkReleasedGadgetRows(t, digit.P.Coeffs)
+ 				}
+ 				if preserve && existing != &backend.staging[0] {
+ 					t.Fatalf("staging allocation was replaced at Q level %d", levelQ)
+ 				}
+ 				maxWords = max(maxWords, staging)
+-				if !visited[levelQ] {
++				if !visited[level] {
+ 					separateWords += staging
+-					visited[levelQ] = true
++					visited[level] = true
+ 				}
+ 				if cap(backend.staging) != maxWords {
+ 					t.Fatalf("staging capacity is %d words, want %d", cap(backend.staging), maxWords)
+@@ -84,8 +95,20 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 			if backend.calls != len(levels) || len(backend.shapes) != len(keys) {
+ 				t.Fatal("gadget calls or GPU shapes were skipped")
+ 			}
++			if mode == "two-worker" && backend.parallelCalls != len(levels) {
++				t.Fatal("two-worker decomposition was skipped")
++			}
+ 			t.Logf("device=%s products=%d shapes=%d compared_words=%d old_layout_words=%d staging_words=%d",
+ 				strings.TrimSpace(device), backend.calls, len(backend.shapes), compared, separateWords, cap(backend.staging))
+ 		})
+ 	}
+ }
++
++func checkReleasedGadgetRows(t *testing.T, rows [][]uint64) {
++	t.Helper()
++	for _, row := range rows {
++		if row != nil {
++			t.Fatal("a modulus shape retained released coefficient storage")
++		}
++	}
++}
