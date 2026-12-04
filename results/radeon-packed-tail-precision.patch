@@ -1,0 +1,40 @@
+--- a/ckks/vocabulary_packed_tail.go
++++ b/ckks/vocabulary_packed_tail.go
+@@ -142,6 +142,12 @@
+ 		}
+ 	}
+ 	product.LogDimensions = scores.LogDimensions
++	if t.tail == shallowVocabularyTail {
++		if product.Level() < factorLevel {
++			return nil, fmt.Errorf("packed selector is missing levels for the vocabulary mask join")
++		}
++		return product, nil
++	}
+ 	const polishDepth = 2
+ 	if product.Level() < factorLevel+polishDepth {
+ 		product, err = t.refresh(product)
+@@ -208,12 +214,20 @@
+ 	if err := t.eval.Add(difference, diagonal, difference); err != nil {
+ 		return nil, err
+ 	}
+-	// The degree-7 polynomial evaluates (1 + sign(x))/2. Reserve
+-	// five row products and two levels for the terminal smoothstep.
++	// Integrate (1-x²)^15, normalize at the endpoints, and map to
++	// a loss in [0,1]. Move both mask-polish levels before the row products.
++	const unit = 144115188075855872.0
+ 	polish := bignum.NewPolynomial(bignum.Chebyshev, []float64{
+-		0.5, 1225.0 / 2048, 0, -245.0 / 2048, 0, 49.0 / 2048, 0, -5.0 / 2048,
++		0.5, 90324408810638025.0 / unit, 0, -26566002591364125.0 / unit,
++		0, 12397467875969925.0 / unit, 0, -6058912871714625.0 / unit,
++		0, 2827492673466825.0 / unit, 0, -1211782574342925.0 / unit,
++		0, 466070220901125.0 / unit, 0, -158058596653425.0 / unit,
++		0, 46487822545125.0 / unit, 0, -11646422911305.0 / unit,
++		0, 2431670717745.0 / unit, 0, -411152053725.0 / unit,
++		0, 54037127061.0 / unit, 0, -5175970025.0 / unit,
++		0, 321267105.0 / unit, 0, -9694845.0 / unit,
+ 	}, [2]float64{-1, 1})
+-	loss, err := t.compareComposition(difference, 7, []bignum.Polynomial{
++	loss, err := t.compareComposition(difference, 5, []bignum.Polynomial{
+ 		comparisonBoost(63), comparisonBoost(127), polish,
+ 	})
+ 	if err != nil {

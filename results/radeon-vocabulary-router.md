@@ -336,3 +336,18 @@ Apply the [two-refresh patch](radeon-packed-tail-shallow.patch) after the groupe
 ```bash
 OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-shallow.py "$scores" --head "$head"
 ```
+
+### Preserve the embedding on closer scores
+
+The six additional archived positions included a stressed case with a 4.82 × 10⁻⁶ gap at the 32-candidate tail. The degree-7 comparison plus final cubic still picked the same token. The weight left on other tokens increased the full-vocabulary embedding error to 9.89 × 10⁻⁶, above the 2 × 10⁻⁶ gate. The degree-31 comparison before the row products passed all 32 replay cases across the original and additional archives. Its largest error on the additional cases was 5.25 × 10⁻⁹. [Replay results](radeon-packed-tail-precision.json)
+
+The degree-31 polynomial replaces the three-level comparison polish and two-level final cubic with one five-level polynomial. The modeled tail still uses two refreshes and retains level three. A degree-1,024 CPU CKKS test of the polynomial alone consumed five levels and matched all 512 decrypted slots within 7.54 × 10⁻⁸. This check covers the polynomial and its output scale. The full candidate with real bootstraps and Radeon timing still needs validation. [Precision patch](radeon-packed-tail-precision.patch)
+
+A separate early-fold profile modeled eight wide refreshes instead of eleven. It passed 12 calibration cases. Two of eight recurrent replay cases exceeded the comparison range, and six of 12 additional cases missed the combined score or embedding gate. Keep the existing wide comparison schedule while testing the new tail.
+
+Apply the precision patch after the two-refresh patch. Replay the original archive and additional trained block fixture with the same tied head.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-precision.py \
+	"$scores" --head "$head" --additional-fixture "$fixture"
+```
