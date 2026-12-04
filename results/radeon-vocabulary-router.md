@@ -371,6 +371,20 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-precision.py \
 	"$scores" --head "$head" --additional-fixture "$fixture"
 ```
 
+### Refresh folded scores before two sparse comparisons
+
+Refresh the folded scores at widths 512 and 128 before evaluating their comparison polynomials. The existing gains, polynomials, and 32-candidate tail carry over. The full-selector level planner predicts 11 wide and nine sparse refreshes, down from 11 wide and ten sparse refreshes with the current packed tail.
+
+Three matched CPU CKKS pairs at ring degree 256 ran eight prefix refreshes with the existing schedule and seven with the earlier schedule. The benchmark began with 128 synthetic folded scores and used encrypted fixtures for the earlier prefix factors and tail mask. Both arms checked all 256 mask values and retained one level for projection. The largest mask L1 error was 6.12 × 10⁻⁸. The packed tail and complete Radeon generation remain to be tested with this schedule. [Patch and regression test](radeon-packed-tail-early.patch) · [Measured and modeled counts](radeon-packed-tail-early.json)
+
+Apply the patch to the [signed-bit evaluator](radeon-signed-bit-live-stages.md) and set `RADEON_SELECTOR_TAIL=packed-shallow-early`. Pass `--selector-tail packed-shallow-early` to the [checkpoint-renewal verifier](verify-radeon-autonomous-renewal.py) to check the predicted count on every reply alongside token and feedback verification.
+
+```bash
+python3 results/plan-radeon-selector-refresh.py --packed-shallow
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
+	-run '^TestEarlierPackedPrefixRefresh$' .
+```
+
 ### Reuse and scope refresh rotation keys
 
 The [middle-width planner](plan-radeon-middle-refresh.py) checks selectors with 2,048 to 16,384 active slots against the rotation keys enrolled for the current full and sparse contexts. It allows a missing DFT rotation to use two existing rotations at the required level. Each composed rotation adds an ordinary CPU key switch. The model also counts the extra Trace and repacking rotations required by a sparse context. Only the 2,048-slot context had a candidate with no increase in the modeled operation counts. Those candidates all used configured DFT factor scales below the 18-bit floor used in this screen. The floor is a constraint on the search. Encrypted precision and device latency require separate checks.

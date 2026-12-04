@@ -91,12 +91,38 @@ def route_tail(plan, tail_slots):
     }
 
 
+def packed_shallow_schedules(boosts, measured_tail):
+    tail_refreshes = {check["refreshes"] for check in measured_tail["checks"] if check["arm"] == "packed-shallow"}
+    if not measured_tail["passed"] or tail_refreshes != {2}:
+        raise ValueError("the packed tail evidence must show two refreshes in every checked candidate")
+    tail_slots = 32
+    # Keep the lane comparison and the folds down to 32 slots.
+    prefix = boosts[:(WIDE_SLOTS // tail_slots).bit_length()]
+    variants = {
+        "baseline": schedule(prefix, allow_early=False),
+        "early": schedule(prefix, allow_early=True),
+        "combined_polish": schedule(prefix, allow_early=True, polish_depths_by_stage=[
+            (5,) if stage == 4 else (POLISH_DEPTH, POLISH_DEPTH) for stage in range(len(prefix))
+        ]),
+    }
+    for plan in variants.values():
+        plan["sparse_context_refreshes"] += 2
+        plan["refreshes"] += 2
+    return {
+        "scope": "Modeled prefix refreshes with two sparse refreshes for the packed 32-candidate tail. The combined-polish arm changes the comparison polynomial at stage four.",
+        "tail_slots": tail_slots,
+        "tail_sparse_refreshes": 2,
+        **variants,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     result_dir = Path(__file__).resolve().parent
     parser.add_argument("--control", type=Path, default=result_dir / "radeon-projected-recurrent-feedback.json")
     parser.add_argument("--shorter", type=Path, default=result_dir / "radeon-short-comparisons-device.json")
     parser.add_argument("--shorter-trace", type=Path, help="optional OpenCL test log for checking each fold's output level")
+    parser.add_argument("--packed-shallow", action="store_true", help="plan the binary prefix ending at the packed 32-candidate tail")
     args = parser.parse_args()
     try:
         control = json.loads(args.control.read_text())
@@ -114,6 +140,10 @@ def main():
             expected = [(row["active_slots"] // 2, row["output_level"]) for row in measured["stages"][1:]]
             if actual != expected:
                 raise ValueError("level replay differs from the measured output levels by fold")
+        if args.packed_shallow:
+            tail = json.loads((result_dir / "radeon-packed-tail-shallow-device.json").read_text())
+            print(json.dumps(packed_shallow_schedules(boosts, tail), indent=2, allow_nan=False))
+            return
         planned = schedule(boosts, allow_early=True)
         fused_fold_screen = schedule(boosts, allow_early=True, fold_levels=1)
     except (OSError, KeyError, ValueError) as error:

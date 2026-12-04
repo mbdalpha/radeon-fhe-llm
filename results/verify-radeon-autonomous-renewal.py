@@ -60,13 +60,16 @@ def verify_schedule(log, frames, parallel, window, paired):
 def selector_refreshes(measured, selector_tail):
     if selector_tail == "serial":
         return measured["full_context_refreshes"], measured["sparse_context_refreshes"]
-    if selector_tail != "packed-shallow":
+    variants = {"packed-shallow": "baseline", "packed-shallow-early": "early"}
+    if selector_tail not in variants:
         raise ValueError(f"unknown selector tail {selector_tail}")
     planner = runpy.run_path(str(RESULTS / "plan-radeon-selector-refresh.py"))
-    serial = planner["schedule"](measured["comparison_boosts_by_stage"], allow_early=False)
+    boosts = measured["comparison_boosts_by_stage"]
+    serial = planner["schedule"](boosts, allow_early=False)
     planner["check_counts"](serial, measured)
-    prefix = planner["route_tail"](serial, 32)
-    return prefix["wide_context_refreshes"], prefix["sparse_context_refreshes"] + 2
+    tail = json.loads((RESULTS / "radeon-packed-tail-shallow-device.json").read_text())
+    plan = planner["packed_shallow_schedules"](boosts, tail)[variants[selector_tail]]
+    return plan["full_context_refreshes"], plan["sparse_context_refreshes"]
 
 
 def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail="serial"):
@@ -145,7 +148,7 @@ def main():
     evidence.add_argument("--trace-only", action="store_true", help="verify evaluator work without claiming client token parity")
     parser.add_argument("--reply-count", type=int, choices=(2, 4), default=4)
     parser.add_argument("--paired", action="store_true", help="require same-block refresh pairing at renewal")
-    parser.add_argument("--selector-tail", choices=("serial", "packed-shallow"), default="serial")
+    parser.add_argument("--selector-tail", choices=("serial", "packed-shallow", "packed-shallow-early"), default="serial")
     args = parser.parse_args()
     try:
         oracle = json.loads(args.oracle.read_text())

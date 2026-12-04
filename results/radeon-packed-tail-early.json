@@ -1,0 +1,133 @@
+{
+  "scope": "Measured reduced-ring CKKS prefix folds. Both arms start with the same 128 synthetic folded scores. Earlier prefix factors and the tail mask are supplied as encrypted fixtures.",
+  "ring_degree": 256,
+  "fresh_key_pairs": 3,
+  "mask_values_checked_per_arm": 256,
+  "full_packed_tail_in_reduced_test": false,
+  "radeon_generation_latency_measured": false,
+  "planned_full_selector": {
+    "baseline": {
+      "full_context_refreshes": 11,
+      "sparse_context_refreshes": 10,
+      "early_fold_stages": []
+    },
+    "early": {
+      "full_context_refreshes": 11,
+      "sparse_context_refreshes": 9,
+      "early_fold_stages": [
+        7,
+        9
+      ]
+    },
+    "combined_polish": {
+      "full_context_refreshes": 10,
+      "sparse_context_refreshes": 10,
+      "early_fold_stages": [
+        2,
+        6
+      ]
+    }
+  },
+  "pairs": [
+    {
+      "control": {
+        "refreshes": 8,
+        "refresh_widths": [
+          128,
+          64,
+          64,
+          32,
+          32,
+          16,
+          8,
+          8
+        ],
+        "mask_l1_error": 2.93220543e-08,
+        "handoff_level": 1,
+        "mask_level": 1
+      },
+      "early": {
+        "refreshes": 7,
+        "refresh_widths": [
+          128,
+          64,
+          64,
+          32,
+          16,
+          16,
+          8
+        ],
+        "mask_l1_error": 3.1285501e-08,
+        "handoff_level": 3,
+        "mask_level": 1
+      }
+    },
+    {
+      "control": {
+        "refreshes": 8,
+        "refresh_widths": [
+          128,
+          64,
+          64,
+          32,
+          32,
+          16,
+          8,
+          8
+        ],
+        "mask_l1_error": 2.95385233e-08,
+        "handoff_level": 1,
+        "mask_level": 1
+      },
+      "early": {
+        "refreshes": 7,
+        "refresh_widths": [
+          128,
+          64,
+          64,
+          32,
+          16,
+          16,
+          8
+        ],
+        "mask_l1_error": 2.51823235e-08,
+        "handoff_level": 3,
+        "mask_level": 1
+      }
+    },
+    {
+      "control": {
+        "refreshes": 8,
+        "refresh_widths": [
+          128,
+          64,
+          64,
+          32,
+          32,
+          16,
+          8,
+          8
+        ],
+        "mask_l1_error": 6.11904304e-08,
+        "handoff_level": 1,
+        "mask_level": 1
+      },
+      "early": {
+        "refreshes": 7,
+        "refresh_widths": [
+          128,
+          64,
+          64,
+          32,
+          16,
+          16,
+          8
+        ],
+        "mask_l1_error": 5.44347688e-08,
+        "handoff_level": 3,
+        "mask_level": 1
+      }
+    }
+  ],
+  "patch_sha256": "d95399f16f72dc4a4b45853dc11b8fdd28435af3c64e180490c41b1f65895b1e"
+}
