@@ -1,6 +1,7 @@
 """Capture two verified signed-bit replies and their Radeon selector profiles."""
 
 import argparse
+import errno
 import hashlib
 import json
 import math
@@ -9,6 +10,9 @@ from pathlib import Path
 import re
 import runpy
 import selectors
+import shlex
+import shutil
+import stat
 import subprocess
 import time
 
@@ -17,6 +21,7 @@ RESULTS = Path(__file__).resolve().parent
 REPLIES = 2
 TAIL = "packed-shallow"
 SAMPLE_SECONDS = 1.0
+ISOLATED_EVALUATOR = "/public/radeon-ckks"
 
 
 def digest(path, release_cache=False):
@@ -79,19 +84,93 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
     return env
 
 
-def evaluator_child(pid):
-    for children in Path(f"/proc/{pid}/task").glob("*/children"):
+def stage_isolated_evaluator(command, fits, env, out, render):
+    if re.fullmatch(r"/dev/dri/renderD[0-9]+", str(render)) is None or not stat.S_ISCHR(render.stat().st_mode):
+        raise ValueError("isolation requires a DRM render device")
+    vendor = Path(env.get("OCL_ICD_VENDORS", "")).resolve()
+    if not vendor.is_relative_to(Path("/nix/store")) or not (vendor / "rusticl.icd").is_file():
+        raise ValueError("isolation requires OCL_ICD_VENDORS to point to a Rusticl directory in the Nix store")
+    bash = Path(shutil.which("bash") or "").resolve()
+    if not bash.is_relative_to(Path("/nix/store")) or not bash.is_file():
+        raise ValueError("isolation requires bash in the Nix store")
+
+    public = out / "public"
+    model = public / "model"
+    sandbox = out / "sandbox"
+    model.mkdir(parents=True, mode=0o700)
+    sandbox.mkdir(mode=0o700)
+    binary = Path(command[0])
+    head = Path(command[command.index("-head") + 1])
+    gpu = command[command.index("-gpu") + 1]
+    model_start = command.index("-model")
+    weights = [Path(path) for path in command[model_start + 1::2]]
+    for source, target in [(binary, public / "radeon-ckks"), (head, public / "client-head.bin"),
+                           (fits, public / "fits.json"), *((path, model / path.name) for path in weights)]:
         try:
-            child_ids = children.read_text().split()
-        except OSError:
-            continue
-        for child in child_ids:
+            os.link(source.resolve(strict=True), target)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            shutil.copy2(source, target)
+    shutil.copyfile(RESULTS / "radeon-isolated-worker.sh", public / "worker.sh")
+    (public / "read-only-marker").touch()
+    private_marker = out / "client-only-marker"
+    private_marker.touch(mode=0o600)
+
+    forwarded = ("GOMAXPROCS", "GOMEMLIMIT", "RADEON_GPU_REFRESH", "RADEON_GPU_MODDOWN", "RADEON_MODUP_MODE",
+                 "RADEON_TEST_FACTORED_BOOTSTRAP", "RADEON_COMPACT_TIME_BRANCH", "RADEON_MAPPED_KEY_COMPONENTS",
+                 "RADEON_TRACE_ENCRYPTED_FEEDBACK", "RADEON_SELECTOR_TAIL", "RADEON_SELECTOR_REFRESH_PROFILE",
+                 "RADEON_STREAM_MAPPED_KEYS", "RADEON_LAZY_REFRESH_CACHE_MIB", "RADEON_LAZY_REFRESH_PIN_ROTATIONS")
+    worker_env = {name: env[name] for name in forwarded if name in env}
+    worker_env.update(OCL_ICD_VENDORS=str(vendor), RUSTICL_ENABLE="radeonsi",
+                      RADEON_VARIANCE_BIAS_FITS="/public/fits.json",
+                      RADEON_BOOTSTRAP_KEY_DIR="/scratch", RADEON_RESIDUAL_KEY_DIR="/scratch")
+    evaluate = [ISOLATED_EVALUATOR, "-evaluate", "-autonomous", "-block-log-n", "16", "-gpu", gpu,
+                "-head", "/public/client-head.bin"]
+    for path in weights:
+        evaluate.extend(("-model", f"/public/model/{path.name}"))
+    exports = "\n".join(f"export {name}={shlex.quote(value)}" for name, value in worker_env.items())
+    (public / "start-evaluator.sh").write_text(f"set -euo pipefail\n{exports}\nexec {shlex.join(evaluate)}\n")
+
+    launcher = out / "isolated-launcher"
+    sandbox_command = shlex.join([str(bash), str(RESULTS / "radeon-local-evaluator-sandbox.sh"),
+                                  str(public), str(sandbox), "--", str(bash), "/public/worker.sh"])
+    worker_command = shlex.join(["--", str(bash), "/public/start-evaluator.sh"])
+    launcher.write_text(
+        f"#!{bash}\nset -euo pipefail\n"
+        "readlink_tool=$(command -v readlink)\n"
+        'if [[ $readlink_tool != /nix/store/* ]]; then readlink_tool=$(readlink -- "$readlink_tool"); fi\n'
+        'client_net=$("$readlink_tool" "/proc/$PPID/ns/net")\n'
+        f"export RADEON_SANDBOX_RENDER_NODE={shlex.quote(str(render))}\n"
+        f'exec {sandbox_command} "$PPID" {shlex.quote(str(private_marker))} "$client_net" '
+        f'"$readlink_tool" {worker_command}\n'
+    )
+    launcher.chmod(0o700)
+    env["RADEON_TEST_CLIENT_ONLY"] = "1"
+    return [*command[:model_start], "-evaluator-launcher", str(launcher)]
+
+
+def evaluator_child(pid, isolated=False):
+    pending = [pid]
+    seen = {pid}
+    while pending:
+        for children in Path(f"/proc/{pending.pop()}/task").glob("*/children"):
             try:
-                args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+                child_ids = children.read_text().split()
             except OSError:
                 continue
-            if b"-evaluate" in args[1:]:
-                return int(child)
+            for child in map(int, child_ids):
+                if child in seen:
+                    continue
+                seen.add(child)
+                try:
+                    args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+                except OSError:
+                    continue
+                if b"-evaluate" in args[1:] and (not isolated or args[0] == os.fsencode(ISOLATED_EVALUATOR)):
+                    return child
+                if isolated:
+                    pending.append(child)
     return None
 
 
@@ -113,7 +192,7 @@ def process_memory(pid):
     return sample
 
 
-def capture(command, prompt, env, out, gpu_memory=None):
+def capture(command, prompt, env, out, gpu_memory=None, *, isolated=False):
     trace = out / "evaluator.log"
     arrivals, samples = [], []
     evaluator = None
@@ -131,7 +210,7 @@ def capture(command, prompt, env, out, gpu_memory=None):
                 selector.register(client.stdout, selectors.EVENT_READ)
                 while True:
                     available = selector.select(SAMPLE_SECONDS)
-                    evaluator = evaluator or evaluator_child(client.pid)
+                    evaluator = evaluator or evaluator_child(client.pid, isolated)
                     sample = {"seconds_from_launch": time.monotonic() - start,
                               "client": process_memory(client.pid), "evaluator": process_memory(evaluator)}
                     if gpu_memory is not None:
@@ -239,6 +318,13 @@ def verify_refresh_key_storage(trace, lazy_refresh_cache_mib, *, complete, strea
     return {**report, "lazy_refresh_keys": storage}
 
 
+def verify_isolation(trace, isolated):
+    if not isolated:
+        return {}
+    verify_boundary = runpy.run_path(str(RESULTS / "verify-radeon-isolated-generation.py"))["verify_boundary"]
+    return verify_boundary(trace)
+
+
 def complete_lines(path):
     try:
         data = path.read_bytes()
@@ -248,7 +334,8 @@ def complete_lines(path):
     return (complete + separator).decode().splitlines()
 
 
-def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *, stream_mapped_keys=False, pin_offsets=None):
+def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
+                    stream_mapped_keys=False, pin_offsets=None, isolated=False):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -309,11 +396,11 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *, st
     key_storage = verify_refresh_key_storage(prefix, lazy_refresh_cache_mib, complete=False,
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets)
     return {**status, **trace, **schedule, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
-            "selector_refresh_profiles": profiles, **key_storage}
+            "selector_refresh_profiles": profiles, **key_storage, **verify_isolation(prefix, isolated)}
 
 
 def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
-                   stream_mapped_keys=False, pin_offsets=None):
+                   stream_mapped_keys=False, pin_offsets=None, isolated=False):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
     arrivals = capture_report["arrivals"]
@@ -334,7 +421,7 @@ def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_
     return {**report, "reply_format": "RCB1", "delivery": "streamed", "wall_seconds_including_setup": wall,
             "time_to_first_reply_seconds": first, "time_between_replies_seconds": second - first,
             "selector_refresh_profiles": profiles,
-            "sampled_memory": summarize_memory(capture_report["samples"]), **key_storage}
+            "sampled_memory": summarize_memory(capture_report["samples"]), **key_storage, **verify_isolation(trace, isolated)}
 
 
 def main():
@@ -351,6 +438,8 @@ def main():
                         help="map received refresh-key coefficients and cap retained generated rotations in MiB")
     parser.add_argument("--stream-mapped-keys", action="store_true", help="receive key coefficients into their mappings")
     parser.add_argument("--pin-refresh-rotations", help="retain only the specified comma-separated refresh rotations")
+    parser.add_argument("--isolate-evaluator", type=Path, metavar="RENDER_NODE",
+                        help="launch the evaluator in local namespaces with only this DRM render node")
     args = parser.parse_args()
     if args.lazy_refresh_cache_mib is not None and not 0 <= args.lazy_refresh_cache_mib < 2**32:
         parser.error("--lazy-refresh-cache-mib requires a nonnegative 32-bit MiB count")
@@ -358,13 +447,14 @@ def main():
         if args.lazy_refresh_cache_mib is None or re.fullmatch(r"-?\d+(?:,-?\d+)*", args.pin_refresh_rotations, re.ASCII) is None:
             parser.error("--pin-refresh-rotations requires --lazy-refresh-cache-mib and comma-separated integer offsets")
     key_options = {"stream_mapped_keys": args.stream_mapped_keys, "pin_offsets": args.pin_refresh_rotations}
+    isolated = args.isolate_evaluator is not None
     export, oracle, out = (path.resolve() for path in (args.export, args.oracle, args.out))
     try:
         if args.verify_progress:
             if not out.is_dir():
                 raise ValueError("the capture directory does not exist")
             progress = verify_progress(out, json.loads(oracle.read_text()), digest(export / "fits.json"),
-                                       args.lazy_refresh_cache_mib, **key_options)
+                                       args.lazy_refresh_cache_mib, **key_options, isolated=isolated)
             print(json.dumps(progress, indent=2, allow_nan=False))
             return
         binary = args.binary.resolve()
@@ -374,8 +464,11 @@ def main():
             int(args.gpu_memory_counter.read_text())
         binary_sha256 = digest(binary)
         env = evaluator_environment(fits, out, args.lazy_refresh_cache_mib, **key_options)
-        capture_report = capture(command, plan["prompt_token_ids"], env, out, args.gpu_memory_counter)
-        result = verify_capture(out, capture_report, plan, fits_sha256, args.lazy_refresh_cache_mib, **key_options)
+        if isolated:
+            command = stage_isolated_evaluator(command, fits, env, out, args.isolate_evaluator)
+        capture_report = capture(command, plan["prompt_token_ids"], env, out, args.gpu_memory_counter, isolated=isolated)
+        result = verify_capture(out, capture_report, plan, fits_sha256, args.lazy_refresh_cache_mib,
+                                **key_options, isolated=isolated)
         if args.gpu_memory_counter is not None and "board_vram" not in result["sampled_memory"]:
             raise ValueError("no board VRAM samples were recorded")
         result.update(device=args.gpu, ring_degree=65536, binary_sha256=binary_sha256,

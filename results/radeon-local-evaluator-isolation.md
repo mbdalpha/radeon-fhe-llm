@@ -61,3 +61,9 @@ python results/verify-radeon-isolated-generation.py \
 ```
 
 The worker passed in the real namespace with a substitute wire payload and rejected controls that exposed a client PID, client file, or shared network namespace. The verifier accepted the worker's boundary record attached to the archived Radeon trace as a control. It rejected missing, late, and duplicate boundary records, a wrong token, and a wrong GPU conversion count. The isolated full-model run remains pending.
+
+## Profile streamed replies with an isolated evaluator
+
+Add `--isolate-evaluator /dev/dri/renderD128` to the [two-reply profiling command](radeon-signed-bit-live-stages.md#verify-and-profile-two-streamed-replies-on-the-radeon). Set `OCL_ICD_VENDORS` to the Nix-store directory containing `rusticl.icd`. The runner exposes the checked model files, vocabulary head, normalization fits, and evaluator executable in a read-only bundle. It keeps the client marker outside the bundle and stores key mappings in the evaluator's writable scratch. The client receives the encrypted replies over the existing pipes.
+
+The runner checks that the worker recorded the namespace boundary before enrollment. Its memory sampler follows the nested evaluator process. Pass the same isolation option to `--verify-progress` when checking an interrupted run. A local probe verified the actual namespace boundary and pipe transport. A second check combined the real worker record with synthetic replies and model traces. It rejected missing, late, and duplicate boundary records. Trained encrypted inference in this configuration remains queued. [Probe and replay results](radeon-profiled-generation-smoke.json)

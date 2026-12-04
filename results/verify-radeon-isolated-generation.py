@@ -11,15 +11,20 @@ RESULTS = Path(__file__).resolve().parent
 ISOLATION = "Radeon evaluator isolation verified: pid user network environment mounts capabilities render-node"
 
 
-def verify(oracle, fits_sha256, log, replies):
+def verify_boundary(log):
     lines = log.splitlines()
     worker = [i for i, line in enumerate(lines) if line.startswith("Radeon evaluator isolation verified:")]
     requests = [i for i, line in enumerate(lines) if line.startswith("Seeded request: ")]
     if len(worker) != 1 or lines[worker[0]] != ISOLATION or len(requests) != 1 or worker[0] >= requests[0]:
         raise ValueError("expected one verified evaluator namespace before encrypted enrollment")
+    return {"isolated_before_encrypted_enrollment": True}
+
+
+def verify(oracle, fits_sha256, log, replies):
+    boundary = verify_boundary(log)
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))["verify_run"]
     result = renewal(oracle, fits_sha256, log, replies, 2, False)
-    return {"isolated_before_encrypted_enrollment": True, **result}
+    return {**boundary, **result}
 
 
 def main():

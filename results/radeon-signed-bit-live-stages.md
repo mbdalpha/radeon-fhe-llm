@@ -91,6 +91,8 @@ Build the same evaluator with the [on-demand refresh-key patches](radeon-modup.m
 
 The verifier expects a 4,536,664,064-byte mapping from the enrolled key sizes. For a completed capture, it checks that the evaluator regenerated rotations and stayed within the cache budget. The report includes expansion and cache-hit counts. These checks cover mapped coefficients and retained rotation bytes. The memory samples also capture the client and evaluator resident memory and swap. A subprocess replay passed with simulated on-demand storage records at zero and 512 MiB. The trained Radeon run is queued behind the matched refresh check. [Replay scope](radeon-profiled-generation-smoke.json)
 
+Add `--isolate-evaluator /dev/dri/renderD128` to check the client and evaluator boundary in the same streaming run. Use the same flag with `--verify-progress`. [Namespace setup and proof](radeon-local-evaluator-isolation.md#profile-streamed-replies-with-an-isolated-evaluator)
+
 ## Reuse evaluation keys across prompts
 
 Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.

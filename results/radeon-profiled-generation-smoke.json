@@ -14,7 +14,7 @@
     "missing memory samples"
   ],
   "integrated_radeon_measurement_available": false,
-  "runner_sha256": "3cfbf4563a5530777ff398b750ebaf486a954003bb90614f6eb415d9ee6f4a4e",
+  "runner_sha256": "916bd977c178a24ac187919c7a4f5bc677768f70b6bd88265142877b35dff262",
   "progress_verifier": {
     "first_reply_verified_after_synthetic_client_exit_code": 3,
     "first_reply_archived_block_records": 48,
@@ -73,5 +73,23 @@
       "missing pin evidence",
       "wrong pin evidence"
     ]
+  },
+  "isolated_stream_replay": {
+    "scope": "Live NixOS namespace with a substitute pipe worker, plus replayed replies and model and selector trace records.",
+    "live_worker_boundary_checked": true,
+    "pipe_payload_echoed": true,
+    "read_only_model_bundle_checked": true,
+    "evaluator_memory_sampled_through_namespace_parent": true,
+    "replayed_client_replies": 2,
+    "incremental_and_terminal_verifier_passed": true,
+    "isolated_worker_recorded_before_enrollment": true,
+    "nonisolated_runner_regressions_passed": true,
+    "rejected_boundary_controls": [
+      "missing proof",
+      "duplicate proof",
+      "late proof"
+    ],
+    "trained_radeon_measurement_available": false,
+    "boundary_verifier_sha256": "db20fd0ad990fb18cf6540c4d168c9c8c0ceef2635c36bfc7fd962d340dcb4e0"
   }
 }
