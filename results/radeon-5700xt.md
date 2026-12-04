@@ -963,7 +963,7 @@ A third fit adjusted block 9's affine map to match the channel output. The optim
 
 To repeat the channel-output fit, add `--channel-fit-from "$run/extra-folds.json"` to the screening command and use different output paths.
 
-A corrected replay of block 9 and two polynomial refits also missed both thresholds on the reused validation split. [Replay measurements](radeon-ssm-gate-readapt.json)
+Block 9 missed both thresholds on the same validation split. [Corrected replay and two polynomial refits](radeon-ssm-gate-readapt.json) [Time-readout trial](radeon-ssm-time-readout-refit.md)
 
 #### Measure factored refresh over the full adapted checkpoint
 
