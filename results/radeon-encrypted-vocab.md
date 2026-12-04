@@ -651,9 +651,9 @@ env RADEON_FULL_REPLY_RING=1 GOMAXPROCS=1 go -C "$evaluator/ckks" \
 
 #### Request signed-bit replies from a separate evaluator
 
-The [session patch](radeon-signed-bit-session.patch) adds `-signed-bit-reply` to the autonomous generation client. The client requests format `RCG2` and expects eight complex slots at scale 2⁴⁰. The evaluator selects the reply encoder from the request header. Existing clients use `RCG1` with the original reply layout.
+The [session patch](radeon-signed-bit-session.patch) adds `-signed-bit-reply` to the autonomous generation client. The client requests format `RCB1` and expects eight complex slots at scale 2⁴⁰. The evaluator selects the reply encoder from the request header. The original reply layout uses `RCG1`. The [seeded switching-key experiment](#seed-the-bootstrap-switching-keys) uses `RCG2`. Both patched readers rejected the other experiment's header before parsing evaluation keys.
 
-The CPU subprocess test used the production ring degrees. The client sent evaluation keys and encrypted masks and retained its decryption key. The evaluator sent four 131,390-byte ciphertexts. The client decoded the three valid replies and rejected the ambiguous final reply atomically. It also rejected incorrect layout and scale, truncation, trailing data, and an unsuccessful evaluator exit. The test starts from constructed masks. Full-model Radeon generation with `RCG2` awaits verification. [Transport measurements](radeon-signed-bit-session.json)
+The CPU subprocess test used the production ring degrees. The client sent evaluation keys and encrypted masks and retained its decryption key. The evaluator sent four 131,390-byte ciphertexts. The client decoded the three valid replies and rejected the ambiguous final reply atomically. It also rejected incorrect layout and scale, truncation, trailing data, and an unsuccessful evaluator exit. The test starts from constructed masks. Full-model Radeon generation with `RCB1` awaits verification. [Transport measurements](radeon-signed-bit-session.json)
 
 The signed-bit acceptance range checks each coordinate individually. A normalized mask distributed across several tokens can pass that check and decode a token absent from the mask. For example, equal weights on tokens 1, 2, 4, 8, and 16 decode as token 0. Keep the existing selector precision checks when evaluating this format.
 
@@ -662,7 +662,7 @@ Apply the session patch to the evaluator from the autonomous generation check. W
 ```bash
 git -C "$evaluator" apply "$patches/radeon-signed-bit-session.patch"
 env GOMAXPROCS=1 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
-	-modfile "$modfile" -run '^TestSignedBitReply(AcrossProcesses|CLIRequiresAutonomousGenerate)$' .
+	-modfile "$modfile" -run '^TestSignedBit(Reply(AcrossProcesses|CLIRequiresAutonomousGenerate)|RequestHeaderRejectsSeededBridgeTag)$' .
 ```
 
 #### Check total and squared mask weight in the reply

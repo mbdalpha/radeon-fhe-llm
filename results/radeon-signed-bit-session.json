@@ -1,6 +1,6 @@
 {
   "scope": "CPU subprocess transport of constructed encrypted masks through the signed-bit request and reply boundaries.",
-  "request_version": "RCG2",
+  "request_version": "RCB1",
   "default_version": "RCG1",
   "model_ring_degree": 65536,
   "reply_ring_degree": 8192,
@@ -38,5 +38,26 @@
     "signed_bit_decoded_token": 0,
     "weight_on_decoded_token": 0
   },
-  "full_model_checked": false
+  "full_model_checked": false,
+  "request_header_checks": {
+    "signed_bit_patch": {
+      "accepted": [
+        "RCG1",
+        "RCB1"
+      ],
+      "rejected": [
+        "RCG2"
+      ]
+    },
+    "seeded_bridge_patch": {
+      "accepted": [
+        "RCG1",
+        "RCG2"
+      ],
+      "rejected": [
+        "RCB1"
+      ]
+    },
+    "checks_leave_payload_unread": true
+  }
 }

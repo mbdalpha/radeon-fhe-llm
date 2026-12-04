@@ -1,6 +1,6 @@
 diff --git a/ckks/autonomous_reply_format.go b/ckks/autonomous_reply_format.go
 new file mode 100644
-index 0000000..b3da10c
+index 0000000..e2c6855
 --- /dev/null
 +++ b/ckks/autonomous_reply_format.go
 @@ -0,0 +1,69 @@
@@ -14,7 +14,7 @@ index 0000000..b3da10c
 +	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
 +)
 +
-+var signedBitGenerationTag = [4]byte{'R', 'C', 'G', '2'}
++var signedBitGenerationTag = [4]byte{'R', 'C', 'B', '1'}
 +
 +type autonomousReplyFormat struct {
 +	tag      [4]byte
@@ -423,16 +423,17 @@ index 0000000..ff1db51
 +}
 diff --git a/ckks/signed_bit_session_test.go b/ckks/signed_bit_session_test.go
 new file mode 100644
-index 0000000..fe37425
+index 0000000..95de49c
 --- /dev/null
 +++ b/ckks/signed_bit_session_test.go
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,261 @@
 +package main
 +
 +import (
 +	"bufio"
 +	"bytes"
 +	"context"
++	"encoding/binary"
 +	"errors"
 +	"io"
 +	"os"
@@ -591,7 +592,7 @@ index 0000000..fe37425
 +			t.Fatalf("%s yielded a batch or unexpected error: %v", control.name, err)
 +		}
 +	}
-+	t.Logf("RCG2: %d bytes in %d replies; three expected tokens, ambiguous batch withheld, five transport controls rejected", len(body), len(frames))
++	t.Logf("%s: %d bytes in %d replies; three expected tokens, ambiguous batch withheld, five transport controls rejected", signedBitGenerationTag, len(body), len(frames))
 +}
 +
 +func TestSignedBitWireEvaluator(t *testing.T) {
@@ -663,6 +664,28 @@ index 0000000..fe37425
 +		if err == nil || !bytes.Contains(output, []byte("-signed-bit-reply requires -autonomous -generate")) {
 +			t.Fatalf("%v: unexpected command outcome %q: %v", args, output, err)
 +		}
++	}
++}
++
++func TestSignedBitRequestHeaderRejectsSeededBridgeTag(t *testing.T) {
++	for _, fixture := range []struct {
++		tag  string
++		want bool
++	}{
++		{"RCG1", true}, {"RCG2", false}, {"RCB1", true},
++	} {
++		t.Run(fixture.tag, func(t *testing.T) {
++			request := encryptedGenerationRequest{[4]byte([]byte(fixture.tag)), 1, 1}
++			var input bytes.Buffer
++			if err := binary.Write(&input, binary.LittleEndian, request); err != nil {
++				t.Fatal(err)
++			}
++			input.WriteByte(0xa5)
++			_, err := readEncryptedGenerationRequest(&input)
++			if (err == nil) != fixture.want || input.Len() != 1 {
++				t.Fatalf("tag %s, expected acceptance %t before payload, got %v and %d remaining bytes", fixture.tag, fixture.want, err, input.Len())
++			}
++		})
 +	}
 +}
 diff --git a/ckks/split.go b/ckks/split.go
