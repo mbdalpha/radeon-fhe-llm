@@ -1,0 +1,52 @@
+{
+  "scope": "One session per arm on two trained blocks, with two encrypted frames and lookahead always enabled. The cached arm writes the public archives on frame one and reads them on frame two.",
+  "lookahead": {
+    "wall_seconds_including_key_setup": 247.82890496800246,
+    "preparation_wait_seconds_by_frame": [
+      5.745,
+      15.331
+    ],
+    "active_preparation_seconds_by_frame": [
+      11.903,
+      21.678
+    ],
+    "evaluation_seconds_including_refresh": 155.997,
+    "refresh_seconds": 63.480000000000004,
+    "maximum_hidden_error": 2.68e-06,
+    "verified_values": 2048,
+    "gpu_modulus_down_conversions": 136,
+    "gpu_modulus_down_fallbacks": 0
+  },
+  "cached_lookahead": {
+    "wall_seconds_including_key_setup": 239.74116796000453,
+    "preparation_wait_seconds_by_frame": [
+      7.593,
+      0.735
+    ],
+    "active_preparation_seconds_by_frame": [
+      16.156,
+      1.605
+    ],
+    "evaluation_seconds_including_refresh": 162.36,
+    "refresh_seconds": 66.355,
+    "maximum_hidden_error": 2.62e-06,
+    "verified_values": 2048,
+    "gpu_modulus_down_conversions": 136,
+    "gpu_modulus_down_fallbacks": 0
+  },
+  "cache_files": 8,
+  "archive_bytes": 1677722624,
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "trained_blocks": [
+    15,
+    16
+  ],
+  "execution_order": [
+    "lookahead",
+    "cached_lookahead"
+  ],
+  "sessions_per_mode": 1,
+  "host_io_pressure_some_avg10_percent_before_run": 37.77,
+  "cache_contents": "Encoded public model projection coefficients"
+}

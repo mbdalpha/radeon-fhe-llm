@@ -1,0 +1,613 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index 285f3b0..ae95285 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -223,6 +223,10 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ }
+ 
+ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
++	return prepareCachedBlock(params, f, gpus, compactFit, packed, nil)
++}
++
++func prepareCachedBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices, cache *projectionCache) (blockEvaluator, error) {
+ 	var b blockEvaluator
+ 	if f.parallelBranches {
+ 		if compactFit == nil || packed == nil {
+@@ -236,18 +240,18 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 		b.parallelBranches = true
+ 	}
+ 	if compactFit != nil {
+-		compact, err := newCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel])
++		compact, err := newCachedCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel], cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+ 		compact.fit = *compactFit
+ 		b.compactTime = &compact
+ 	} else {
+-		win, err := prepareProjection(params, f.time.win, f.width, blockBaby, timeProjectionLevel)
++		win, err := cache.prepare(params, f.time.win, nil, f.width, blockBaby, timeProjectionLevel)
+ 		if err != nil {
+ 			return b, err
+ 		}
+-		wout, err := prepareProjection(params, f.time.wout, f.width, blockBaby, timeOutputLevel)
++		wout, err := cache.prepare(params, f.time.wout, nil, f.width, blockBaby, timeOutputLevel)
+ 		if err != nil {
+ 			return b, err
+ 		}
+@@ -259,7 +263,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 	}
+ 	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
+ 	if packed != nil {
+-		channel, err := preparePackedChannel(params, f, blockBaby)
++		channel, err := prepareCachedPackedChannel(params, f, blockBaby, cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+@@ -269,7 +273,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 	tiles := make([]channelTile, f.hidden/f.width)
+ 	for i := range tiles {
+ 		first, last := i*f.width, (i+1)*f.width
+-		kr, err := preparePairedProjection(params, f.wk[first*f.width:last*f.width], f.wr[first*f.width:last*f.width],
++		kr, err := cache.prepare(params, f.wk[first*f.width:last*f.width], f.wr[first*f.width:last*f.width],
+ 			f.width, blockBaby, channelProjectionLevel)
+ 		if err != nil {
+ 			return b, err
+@@ -278,7 +282,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 		for row := range f.width {
+ 			copy(weights[row*f.width:], f.wv[row*f.hidden+first:row*f.hidden+last])
+ 		}
+-		wv, err := prepareProjection(params, weights, f.width, blockBaby, channelOutputLevel)
++		wv, err := cache.prepare(params, weights, nil, f.width, blockBaby, channelOutputLevel)
+ 		if err != nil {
+ 			return b, err
+ 		}
+diff --git a/ckks/compact_time_mix.go b/ckks/compact_time_mix.go
+index 20c7ce9..7305b34 100644
+--- a/ckks/compact_time_mix.go
++++ b/ckks/compact_time_mix.go
+@@ -19,17 +19,21 @@ type compactTimeMix struct {
+ }
+ 
+ func newCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection) (compactTimeMix, error) {
++	return newCachedCompactTimeMix(params, weights, width, baby, winGPU, woutGPU, nil)
++}
++
++func newCachedCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection, cache *projectionCache) (compactTimeMix, error) {
+ 	var out compactTimeMix
+ 	real, imaginary := make([]float64, len(weights.win)), make([]float64, len(weights.win))
+ 	for i, value := range weights.win {
+ 		current := weights.mix[i%width]
+ 		real[i], imaginary[i] = value*current, -value*(1-current)
+ 	}
+-	win, err := preparePairedProjection(params, real, imaginary, width, baby, compactTimeInputLevel)
++	win, err := cache.prepare(params, real, imaginary, width, baby, compactTimeInputLevel)
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	wout, err := prepareProjection(params, weights.wout, width, baby, timeOutputLevel)
++	wout, err := cache.prepare(params, weights.wout, nil, width, baby, timeOutputLevel)
+ 	if err != nil {
+ 		return out, err
+ 	}
+diff --git a/ckks/packed_channel.go b/ckks/packed_channel.go
+index d52bbd2..86dfadd 100644
+--- a/ckks/packed_channel.go
++++ b/ckks/packed_channel.go
+@@ -17,6 +17,10 @@ type packedChannel struct {
+ }
+ 
+ func preparePackedChannel(params ckks.Parameters, weights blockWeights, baby int) (packedChannel, error) {
++	return prepareCachedPackedChannel(params, weights, baby, nil)
++}
++
++func prepareCachedPackedChannel(params ckks.Parameters, weights blockWeights, baby int, cache *projectionCache) (packedChannel, error) {
+ 	const inputLevel, outputLevel = 6, 2
+ 	var out packedChannel
+ 	width, hidden := weights.width, weights.hidden
+@@ -24,26 +28,26 @@ func preparePackedChannel(params ckks.Parameters, weights blockWeights, baby int
+ 		baby < 1 || width%baby != 0 || params.MaxLevel() < inputLevel {
+ 		return out, fmt.Errorf("invalid four-tile channel projection dimensions")
+ 	}
+-	makeProjection := func(level int, weight func(row, shift int) complex128) (*projection, error) {
++	makeProjection := func(level int, kind projectionLayout, weight func(row, shift int) complex128, matrices ...[]float64) (*projection, error) {
+ 		layout := &projection{params: params, slots: hidden, inputs: width, stride: 1, baby: baby,
+ 			level: level, diagonals: make([][]uint64, width/baby)}
+-		return packProjectionDiagonals(layout, weight)
++		return cache.get(layout, kind, func() (*projection, error) { return packProjectionDiagonals(layout, weight) }, matrices...)
+ 	}
+-	pair, err := makeProjection(inputLevel, func(row, shift int) complex128 {
++	pair, err := makeProjection(inputLevel, packedChannelPair, func(row, shift int) complex128 {
+ 		// Every contiguous input tile represents the same hidden channels.
+ 		col := (row + shift) & (width - 1)
+ 		index := row*width + col
+ 		return complex(weights.wk[index], weights.wr[index])
+-	})
++	}, weights.wk, weights.wr)
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	readout, err := makeProjection(outputLevel, func(row, shift int) complex128 {
++	readout, err := makeProjection(outputLevel, packedChannelReadout, func(row, shift int) complex128 {
+ 		// The tile sum collects each wraparound contribution at its
+ 		// logical output row, even when it came through an adjacent tile.
+ 		column := (row + shift) & (hidden - 1)
+ 		return complex(weights.wv[(row&(width-1))*hidden+column], 0)
+-	})
++	}, weights.wv)
+ 	if err != nil {
+ 		return out, err
+ 	}
+diff --git a/ckks/split.go b/ckks/split.go
+index 0bfa16a..898984d 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"bufio"
+ 	"encoding/binary"
++	"errors"
+ 	"fmt"
+ 	"io"
+ 	"math"
+@@ -403,10 +404,17 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		runtime.ReadMemStats(&memory)
+ 		fmt.Fprintf(os.Stderr, "Radeon evaluator Go heap after setup: %d bytes\n", memory.HeapAlloc)
+ 	}
++	cacheDir := os.Getenv("RADEON_PROJECTION_CACHE_DIR")
++	if cacheDir != "" {
++		if err := os.MkdirAll(cacheDir, 0o700); err != nil {
++			return fmt.Errorf("create projection cache: %w", err)
++		}
++	}
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 		prefetchProjections: os.Getenv("RADEON_PREFETCH_PROJECTIONS") == "1",
++		cacheDir:            cacheDir,
+ 	}
+ 	w := bufio.NewWriterSize(reply, 1<<20)
+ 	if autonomous {
+@@ -447,16 +455,26 @@ type splitModel struct {
+ 	windowedScan        bool
+ 	moddown             *gpuModDown
+ 	prefetchProjections bool
++	cacheDir            string
+ }
+ 
+ type preparedSplitBlock struct {
+ 	block    blockEvaluator
+ 	duration time.Duration
++	cache    *projectionCache
++}
++
++func (item preparedSplitBlock) close() error {
++	if item.cache == nil {
++		return nil
++	}
++	return item.cache.close()
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights, feedback *encryptedFeedbackTrace) error {
+ 	prepare := func(i int) (preparedSplitBlock, error) { return m.prepareSplitBlock(i, firstWeights) }
+-	apply := func(i int, item preparedSplitBlock, wait time.Duration) error {
++	apply := func(i int, item preparedSplitBlock, wait time.Duration) (err error) {
++		defer func() { err = errors.Join(err, item.close()) }()
+ 		var blockFeedback *encryptedFeedbackTrace
+ 		if i == 0 {
+ 			blockFeedback = feedback
+@@ -502,7 +520,7 @@ func runSplitLookahead(count int, prepare func(int) (preparedSplitBlock, error),
+ 		next := <-ready
+ 		wait = time.Since(waiting)
+ 		if applyErr != nil {
+-			return applyErr
++			return errors.Join(applyErr, next.item.close())
+ 		}
+ 		if next.err != nil {
+ 			return next.err
+@@ -532,9 +550,14 @@ func (m *splitModel) prepareSplitBlock(i int, firstWeights *blockWeights) (prepa
+ 	if m.timeBiases != nil {
+ 		compactFit = &m.timeBiases[i]
+ 	}
+-	block, err := prepareBlock(m.params, weights, m.gpus, compactFit, m.packed)
++	var cache *projectionCache
++	if m.cacheDir != "" {
++		cache = &projectionCache{dir: m.cacheDir}
++	}
++	item := preparedSplitBlock{cache: cache}
++	block, err := prepareCachedBlock(m.params, weights, m.gpus, compactFit, m.packed, cache)
+ 	if err != nil {
+-		return preparedSplitBlock{}, fmt.Errorf("prepare model block %d: %w", i, err)
++		return preparedSplitBlock{}, errors.Join(fmt.Errorf("prepare model block %d: %w", i, err), item.close())
+ 	}
+ 	// Keep the original polynomial when it already leaves enough levels
+ 	// for the channel projection after refresh.
+@@ -542,7 +565,8 @@ func (m *splitModel) prepareSplitBlock(i int, firstWeights *blockWeights) (prepa
+ 	if m.biases != nil && m.params.MaxLevel()-originalDepth < channelProjectionLevel {
+ 		block.channelBias = &m.biases[i]
+ 	}
+-	return preparedSplitBlock{block: block, duration: time.Since(preparationStarted)}, nil
++	item.block, item.duration = block, time.Since(preparationStarted)
++	return item, nil
+ }
+ 
+ func (m *splitModel) applyPreparedSplitBlock(i int, item preparedSplitBlock, inputs []*rlwe.Ciphertext, steps int, wait time.Duration, feedback *encryptedFeedbackTrace) error {
+@@ -558,6 +582,9 @@ func (m *splitModel) applyPreparedSplitBlock(i int, item preparedSplitBlock, inp
+ 		fmt.Fprintf(os.Stderr, "Block %d projection preparation: %s active, %s wait\n", i,
+ 			item.duration.Round(time.Millisecond), wait.Round(time.Millisecond))
+ 	}
++	if item.cache != nil {
++		fmt.Fprintf(os.Stderr, "Block %d projection cache: %d encoded, %d mapped\n", i, item.cache.encoded, len(item.cache.mappings))
++	}
+ 	block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
+ 	if block.parallelBranches {
+ 		fmt.Fprintf(os.Stderr, "Block %d shares input normalization across both branches\n", i)
+diff --git a/ckks/split_lookahead_test.go b/ckks/split_lookahead_test.go
+index 99f5c70..4449b18 100644
+--- a/ckks/split_lookahead_test.go
++++ b/ckks/split_lookahead_test.go
+@@ -6,6 +6,8 @@ import (
+ 	"slices"
+ 	"testing"
+ 	"time"
++
++	"golang.org/x/sys/unix"
+ )
+ 
+ func TestSplitLookahead(t *testing.T) {
+@@ -92,4 +94,28 @@ func TestSplitLookahead(t *testing.T) {
+ 			t.Fatalf("applied %v, error %v", applied, err)
+ 		}
+ 	})
++
++	t.Run("releases an unused projection mapping after evaluation fails", func(t *testing.T) {
++		data, err := unix.Mmap(-1, 0, unix.Getpagesize(), unix.PROT_READ, unix.MAP_PRIVATE|unix.MAP_ANONYMOUS)
++		if err != nil {
++			t.Fatal(err)
++		}
++		cache := &projectionCache{mappings: [][]byte{data}}
++		t.Cleanup(func() {
++			if err := cache.close(); err != nil {
++				t.Error(err)
++			}
++		})
++		prepare := func(i int) (preparedSplitBlock, error) {
++			if i == 1 {
++				return preparedSplitBlock{cache: cache}, nil
++			}
++			return preparedSplitBlock{}, nil
++		}
++		failed := errors.New("cannot evaluate ciphertext")
++		err = runSplitLookahead(2, prepare, func(int, preparedSplitBlock, time.Duration) error { return failed })
++		if !errors.Is(err, failed) || len(cache.mappings) != 0 {
++			t.Fatalf("returned %v with %d unused mappings", err, len(cache.mappings))
++		}
++	})
+ }
+diff --git a/ckks/weight_archive.go b/ckks/weight_archive.go
+new file mode 100644
+index 0000000..98aaf56
+--- /dev/null
++++ b/ckks/weight_archive.go
+@@ -0,0 +1,223 @@
++//go:build linux
++
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"golang.org/x/sys/unix"
++)
++
++var projectionArchiveMagic = [8]byte{'R', 'C', 'P', 'D', 'I', 'A', 'G', '2'}
++
++type projectionLayout uint32
++
++const (
++	regularProjection projectionLayout = iota
++	packedChannelPair
++	packedChannelReadout
++)
++
++type projectionArchiveSpec struct {
++	Magic                              [8]byte
++	Parameters, Source                 [32]byte
++	Slots, Inputs, Stride, Baby, Level uint32
++	Layout                             projectionLayout
++}
++
++type projectionArchiveHeader struct {
++	Spec    projectionArchiveSpec
++	Payload [32]byte
++}
++
++func newProjectionArchiveSpec(p *projection, source [32]byte, layout projectionLayout) (projectionArchiveSpec, error) {
++	params, slots, inputs, stride, baby, level := p.params, p.slots, p.inputs, p.stride, p.baby, p.level
++	if binary.NativeEndian.Uint16([]byte{1, 0}) != 1 {
++		return projectionArchiveSpec{}, fmt.Errorf("projection archive requires a little-endian host")
++	}
++	if slots < 2 || slots&(slots-1) != 0 || slots > params.MaxSlots() ||
++		inputs < 2 || inputs&(inputs-1) != 0 || inputs > slots || stride < 1 || stride > slots/inputs ||
++		baby < 1 || inputs%baby != 0 || level < 1 || level > params.MaxLevel() {
++		return projectionArchiveSpec{}, fmt.Errorf("invalid projection archive parameters")
++	}
++	data, err := params.MarshalBinary()
++	if err != nil {
++		return projectionArchiveSpec{}, err
++	}
++	return projectionArchiveSpec{Magic: projectionArchiveMagic, Parameters: sha256.Sum256(data), Source: source,
++		Slots: uint32(slots), Inputs: uint32(inputs), Stride: uint32(stride), Baby: uint32(baby), Level: uint32(level), Layout: layout}, nil
++}
++
++func (s projectionArchiveSpec) groups() int {
++	return int(s.Inputs / s.Baby)
++}
++
++func (s projectionArchiveSpec) groupWords() int {
++	return int(s.Baby) * (int(s.Level) + 1) * 2 * int(s.Slots)
++}
++
++func writeProjectionArchive(path string, spec projectionArchiveSpec, p *projection) error {
++	if len(p.diagonals) != spec.groups() {
++		return fmt.Errorf("invalid projection archive group count")
++	}
++	file, err := os.CreateTemp(filepath.Dir(path), ".projection-archive-")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	defer file.Close()
++
++	header := projectionArchiveHeader{Spec: spec}
++	if err := binary.Write(file, binary.LittleEndian, header); err != nil {
++		return err
++	}
++	hash := sha256.New()
++	stream := io.MultiWriter(file, hash)
++	for _, diagonal := range p.diagonals {
++		if len(diagonal) != spec.groupWords() {
++			return fmt.Errorf("invalid projection archive group length")
++		}
++		data := unsafe.Slice((*byte)(unsafe.Pointer(&diagonal[0])), 8*len(diagonal))
++		if _, err := stream.Write(data); err != nil {
++			return err
++		}
++	}
++	copy(header.Payload[:], hash.Sum(nil))
++	if _, err := file.Seek(0, io.SeekStart); err != nil {
++		return err
++	}
++	if err := binary.Write(file, binary.LittleEndian, header); err != nil {
++		return err
++	}
++	if err := file.Sync(); err != nil {
++		return err
++	}
++	if err := file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), path)
++}
++
++func openProjectionArchive(path string, params ckks.Parameters, expected projectionArchiveSpec) (*projection, []byte, error) {
++	file, err := os.Open(path)
++	if err != nil {
++		return nil, nil, err
++	}
++	defer file.Close()
++	info, err := file.Stat()
++	if err != nil {
++		return nil, nil, err
++	}
++	var header projectionArchiveHeader
++	headerBytes := binary.Size(header)
++	dataSize := headerBytes + 8*expected.groups()*expected.groupWords()
++	if !info.Mode().IsRegular() || info.Size() != int64(dataSize) {
++		return nil, nil, fmt.Errorf("projection archive has the wrong file type or length")
++	}
++	if err := binary.Read(file, binary.LittleEndian, &header); err != nil {
++		return nil, nil, err
++	}
++	if header.Spec != expected {
++		return nil, nil, fmt.Errorf("projection archive does not match model, parameters or shape")
++	}
++	data, err := unix.Mmap(int(file.Fd()), 0, dataSize, unix.PROT_READ, unix.MAP_PRIVATE)
++	if err != nil {
++		return nil, nil, err
++	}
++	payload := data[headerBytes:]
++	if sha256.Sum256(payload) != header.Payload {
++		return nil, nil, errors.Join(fmt.Errorf("projection archive checksum differs"), unix.Munmap(data))
++	}
++	words := unsafe.Slice((*uint64)(unsafe.Pointer(&payload[0])), len(payload)/8)
++	groups := make([][]uint64, expected.groups())
++	for i := range groups {
++		start, stop := i*expected.groupWords(), (i+1)*expected.groupWords()
++		groups[i] = words[start:stop:stop]
++	}
++	slots, inputs := int(expected.Slots), int(expected.Inputs)
++	return &projection{params: params, slots: slots, inputs: inputs, stride: int(expected.Stride),
++		baby: int(expected.Baby), level: int(expected.Level), diagonals: groups}, data, nil
++}
++
++// A cache owns read-only coefficient mappings for one model block.
++type projectionCache struct {
++	dir      string
++	mappings [][]byte
++	encoded  int
++}
++
++func (a *projectionCache) close() error {
++	var err error
++	for _, data := range a.mappings {
++		err = errors.Join(err, unix.Munmap(data))
++	}
++	a.mappings = nil
++	return err
++}
++
++func (a *projectionCache) prepare(params ckks.Parameters, weights, imaginary []float64, slots, baby, level int) (*projection, error) {
++	if a == nil || a.dir == "" {
++		return preparePairedProjection(params, weights, imaginary, slots, baby, level)
++	}
++	if slots < 2 || len(weights)%slots != 0 || (imaginary != nil && len(weights) != len(imaginary)) {
++		return nil, fmt.Errorf("invalid projection cache matrix dimensions")
++	}
++	inputs := len(weights) / slots
++	if inputs == 0 {
++		return nil, fmt.Errorf("projection archive has no input channels")
++	}
++	p := &projection{params: params, slots: slots, inputs: inputs, stride: slots / inputs, baby: baby, level: level}
++	return a.get(p, regularProjection, func() (*projection, error) {
++		return preparePairedProjection(params, weights, imaginary, slots, baby, level)
++	}, weights, imaginary)
++}
++
++func (a *projectionCache) get(p *projection, layout projectionLayout, prepare func() (*projection, error), matrices ...[]float64) (*projection, error) {
++	if a == nil || a.dir == "" {
++		return prepare()
++	}
++	spec, err := newProjectionArchiveSpec(p, projectionSourceDigest(matrices...), layout)
++	if err != nil {
++		return nil, err
++	}
++	header, err := binary.Append(nil, binary.LittleEndian, spec)
++	if err != nil {
++		return nil, err
++	}
++	key := sha256.Sum256(header)
++	path := filepath.Join(a.dir, fmt.Sprintf("%x.rcdiag", key))
++	mapped, data, err := openProjectionArchive(path, p.params, spec)
++	if err == nil {
++		a.mappings = append(a.mappings, data)
++		return mapped, nil
++	}
++	if !errors.Is(err, os.ErrNotExist) {
++		return nil, fmt.Errorf("open projection cache %x: %w", key, err)
++	}
++	p, err = prepare()
++	if err != nil {
++		return nil, err
++	}
++	if err := writeProjectionArchive(path, spec, p); err != nil {
++		return nil, fmt.Errorf("write projection cache %x: %w", key, err)
++	}
++	a.encoded++
++	return p, nil
++}
++
++func projectionSourceDigest(matrices ...[]float64) [32]byte {
++	hash := sha256.New()
++	for _, values := range matrices {
++		bytes := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(values))), 8*len(values))
++		hash.Write(bytes)
++	}
++	return [32]byte(hash.Sum(nil))
++}
+diff --git a/ckks/weight_archive_packed_test.go b/ckks/weight_archive_packed_test.go
+new file mode 100644
+index 0000000..54b3993
+--- /dev/null
++++ b/ckks/weight_archive_packed_test.go
+@@ -0,0 +1,92 @@
++package main
++
++import (
++	"encoding/binary"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestPackedProjectionArchiveRoundTrip(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{50, 35, 35, 35, 35, 35, 35}, LogP: []int{45}, LogDefaultScale: 30,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	const width, baby = 8, 4
++	const hidden = width * 4
++	weights := blockWeights{width: width, hidden: hidden,
++		wk: make([]float64, width*hidden), wr: make([]float64, width*hidden), wv: make([]float64, width*hidden)}
++	for i := range weights.wk {
++		weights.wk[i] = float64(i%13-6) / 20
++		weights.wr[i] = float64(i%17-8) / 20
++		weights.wv[i] = float64(i%19-9) / 20
++	}
++	fresh, err := preparePackedChannel(params, weights, baby)
++	if err != nil {
++		t.Fatal(err)
++	}
++	compare := func(a, b *projection) {
++		t.Helper()
++		if a.stride != b.stride || a.inputs != b.inputs || a.level != b.level ||
++			!slices.Equal(a.galoisElements(), b.galoisElements()) ||
++			!slices.EqualFunc(a.diagonals, b.diagonals, func(x, y []uint64) bool { return slices.Equal(x, y) }) {
++			t.Fatal("the archived projection changed the packed geometry or coefficients")
++		}
++	}
++	cacheDir := t.TempDir()
++	prepare := func(f blockWeights, encoded, mapped int) {
++		t.Helper()
++		cache := &projectionCache{dir: cacheDir}
++		defer func() {
++			if err := cache.close(); err != nil {
++				t.Error(err)
++			}
++		}()
++		packed, err := prepareCachedPackedChannel(params, f, baby, cache)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if cache.encoded != encoded || len(cache.mappings) != mapped {
++			t.Fatalf("encoded %d and mapped %d projections", cache.encoded, len(cache.mappings))
++		}
++		if encoded != 1 {
++			compare(fresh.pair, packed.pair)
++		}
++		compare(fresh.readout, packed.readout)
++	}
++	prepare(weights, 2, 0)
++	prepare(weights, 0, 2)
++	modified := weights
++	modified.wk = slices.Clone(weights.wk)
++	modified.wk[0] += 0.125
++	prepare(modified, 1, 1)
++
++	files, err := filepath.Glob(filepath.Join(cacheDir, "*.rcdiag"))
++	if err != nil || len(files) != 3 {
++		t.Fatalf("expected three cache entries, found %d: %v", len(files), err)
++	}
++	for _, path := range files {
++		file, err := os.OpenFile(path, os.O_WRONLY, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		_, err = file.WriteAt([]byte{0xff, 0xff, 0xff, 0xff}, int64(binary.Size(projectionArchiveHeader{})))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := file.Close(); err != nil {
++			t.Fatal(err)
++		}
++	}
++	cache := &projectionCache{dir: cacheDir}
++	_, err = prepareCachedPackedChannel(params, weights, baby, cache)
++	if err == nil || !strings.Contains(err.Error(), "archive checksum differs") || len(cache.mappings) != 0 {
++		t.Fatalf("cache accepted damaged coefficients: %v", err)
++	}
++}
