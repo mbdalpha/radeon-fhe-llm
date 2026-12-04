@@ -1,0 +1,210 @@
+diff --git a/ckks/gadget_key_copy_test.go b/ckks/gadget_key_copy_test.go
+new file mode 100644
+index 0000000..29d1d57
+--- /dev/null
++++ b/ckks/gadget_key_copy_test.go
+@@ -0,0 +1,160 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonDirectGadgetKeyCopy(t *testing.T) {
++	report := os.Getenv("RADEON_GADGET_KEY_COPY_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_GADGET_KEY_COPY_REPORT to compare complete refreshes")
++	}
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(fixture.samples) < 2 {
++		t.Fatal("refresh comparison needs two trained samples")
++	}
++	values := [][]float64{fixture.samples[0].timeNorm, fixture.samples[1].timeResidual, fixture.samples[1].output}
++	width, digest := fixture.width, fixture.digest
++	fixture = blockFixture{}
++	debug.FreeOSMemory()
++
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encrypter := rlwe.NewEncryptor(params, secret)
++	decrypter := rlwe.NewDecryptor(params, secret)
++	residual := ckks.NewEvaluator(params, nil)
++	inputs := make([]*rlwe.Ciphertext, len(values))
++	for i, vector := range values {
++		plain := ckks.NewPlaintext(params, min(i, 1))
++		plain.LogDimensions.Cols = blockLogSlots
++		if i == 2 {
++			plain.Scale = plain.Scale.Mul(rlwe.NewScale(1.017))
++		}
++		if err := encoder.Encode(vector, plain); err != nil {
++			t.Fatal(err)
++		}
++		inputs[i], err = encrypter.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := mapSeededKeyExpansion(filepath.Dir(report), keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := mapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	device := os.Getenv("RADEON_TEST_GPU")
++	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	moddown, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer moddown.close()
++	boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
++		gadgetGPUEvaluator: gadget, moddown: moddown,
++	})
++	debug.FreeOSMemory()
++
++	type armMeasurement struct {
++		RefreshSeconds float64 `json:"refresh_seconds"`
++		PackingSeconds float64 `json:"packing_seconds"`
++		MaxError       float64 `json:"max_abs_error"`
++	}
++	type pairedMeasurement struct {
++		Activation int            `json:"activation"`
++		First      string         `json:"first_arm"`
++		Control    armMeasurement `json:"normalize_keys"`
++		Candidate  armMeasurement `json:"copy_keys"`
++	}
++	pairs := make([]pairedMeasurement, 0, 6)
++	for round := range 7 {
++		activation := max(0, round-1) % len(inputs)
++		var measurements [2]armMeasurement
++		var outputs [2]*rlwe.Ciphertext
++		for offset := range outputs {
++			arm := (round + offset) % 2
++			gadget.copyKeyRows = arm == 1
++			products, reductions := gadget.calls, moddown.calls
++			raises, combined := boot.ModUpMeasurement.Calls, boot.ModUpMeasurement.CombinedCalls
++			beforePack := gadget.pack
++			start := time.Now()
++			output, err := refreshCiphertext(residual, boot, inputs[activation])
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			packed := gadget.pack - beforePack
++			if gadget.calls-products != 22 || moddown.calls-reductions != 34 || boot.ModUpMeasurement.Calls-raises != 1 ||
++				boot.ModUpMeasurement.CombinedCalls-combined != 1 || moddown.fallbacks != 0 || moddown.failure != nil {
++				t.Fatal("refresh did not execute all expected Radeon and modulus-raise operations")
++			}
++			if output.Level() != params.MaxLevel() || !output.Scale.Equal(params.DefaultScale()) || output.Slots() != blockWidth {
++				t.Fatal("refresh changed the required layout")
++			}
++			gap, err := checkBlockValues(encoder, decrypter, output, values[activation], 2e-5, 5e-3)
++			if err != nil {
++				t.Fatal(err)
++			}
++			measurements[arm] = armMeasurement{elapsed.Seconds(), packed.Seconds(), gap.MaxAbsolute}
++			outputs[arm] = output.CopyNew()
++		}
++		if !outputs[0].Equal(outputs[1]) {
++			t.Fatalf("round %d returned different ciphertext coefficients or metadata", round)
++		}
++		first := [2]string{"normalize_keys", "copy_keys"}[round%2]
++		if round > 0 {
++			pairs = append(pairs, pairedMeasurement{activation, first, measurements[0], measurements[1]})
++		}
++		t.Logf("round %d, %s first: normalize %.3fs, copy %.3fs, exact ciphertext match",
++			round, first, measurements[0].RefreshSeconds, measurements[1].RefreshSeconds)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": digest,
++		"mapped_key_bytes": len(mapping), "checked_values_per_arm_per_pair": width,
++		"gpu_key_switches_per_refresh": 22, "gpu_modulus_downs_per_refresh": 34,
++		"combined_modulus_raises_per_refresh": 1, "exact_ciphertext_match": true,
++		"timed_pairs": pairs,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/opencl_gadget.go b/ckks/opencl_gadget.go
+index 47beb7c..6991004 100644
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -25,6 +25,7 @@ type gadgetGPUEvaluator struct {
+ 	device              string
+ 	shapes              map[[2]int]*gadgetGPUState
+ 	parallelDecomposing bool
++	copyKeyRows         bool
+ 
+ 	calls, parallelCalls                      int
+ 	decomposition, pack, keyUpload, groupTime time.Duration
+@@ -91,7 +92,12 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 	for i, digit := range digits {
+ 		packGadgetPolynomial(state.input[i*words:], digit, levelQ, levelP, state.moduli)
+ 		for component, poly := range key.Value[i][0] {
+-			packGadgetPolynomial(state.keys[(2*i+component)*words:], poly, levelQ, levelP, state.moduli)
++			dst := state.keys[(2*i+component)*words:]
++			if e.copyKeyRows {
++				copyGadgetKeyRows(dst, poly, levelQ, levelP)
++			} else {
++				packGadgetPolynomial(dst, poly, levelQ, levelP, state.moduli)
++			}
+ 		}
+ 	}
+ 	e.pack += time.Since(start)
+@@ -120,6 +126,17 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 	return nil
+ }
+ 
++// The project kernel's Montgomery reduction needs a product below q*2^64.
++// The packed digit is below q, so the key can use its original uint64 words.
++func copyGadgetKeyRows(dst []uint64, poly ringqp.Poly, levelQ, levelP int) {
++	for _, row := range poly.Q.Coeffs[:levelQ+1] {
++		dst = dst[copy(dst, row):]
++	}
++	for _, row := range poly.P.Coeffs[:levelP+1] {
++		dst = dst[copy(dst, row):]
++	}
++}
++
+ func packGadgetPolynomial(dst []uint64, poly ringqp.Poly, q, p int, moduli []uint64) {
+ 	for i, row := range poly.Q.Coeffs[:q+1] {
+ 		packGadgetLimb(dst[i*len(row):], row, moduli[i])

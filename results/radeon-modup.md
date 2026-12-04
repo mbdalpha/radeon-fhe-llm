@@ -88,6 +88,29 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	-modfile "$build/trained.mod" -run '^TestRadeonCombinedModUpRefresh$' .
 ```
 
+## Copy evaluation-key coefficients during refresh
+
+The Radeon gadget product takes one decomposition digit and one evaluation-key coefficient per modular product. The host still reduces every digit below its modulus `q`. That keeps the product below `q × 2⁶⁴` for any 64-bit key coefficient. The existing Montgomery kernel returns a canonical residue using that bound, so the host can copy key rows directly into the upload buffer.
+
+At ring degree 65,536, the RX 5700 XT returned identical ciphertexts in all six timed pairs. Each arm ran 22 GPU key switches, 34 GPU modulus-down conversions, and one combined modulus raise per refresh. GPU modulus-down had zero fallbacks. The largest decrypted error over the 1,024 checked values per refresh was 2.77 × 10⁻⁶.
+
+Median packing time fell from 0.922 s to 0.694 s. Copying was faster in all six pairs. The ranges were 0.863–0.949 s for normalization and 0.682–0.707 s for copying. The packing counter includes digit packing and the host copy of the result. Full-refresh medians were 14.812 s and 14.031 s. The full-refresh ranges overlapped, and the candidate took longer in one pair. This leaves the full-refresh latency effect uncertain.
+
+The comparison reused three encrypted trained activations and one key. It alternated which arm ran first and excluded one warm-up pair. Recent host I/O pressure was 43.52% at setup. The timer covers complete refreshes after key setup. Encrypted generation latency remains unmeasured with this change. [Timed rounds and scope](radeon-gadget-key-copy.json) · [Test patch](radeon-gadget-key-copy-test.patch)
+
+Prepare the evaluator, patched Lattigo, and module file from the autonomous generation recipe. Keep the OpenCL setup and Radeon heartbeat from the complete-refresh comparison. Set `reference` to the directory containing the trained block-4 fixture. Apply the test patch and run the paired comparison. [Autonomous evaluator recipe](radeon-encrypted-vocab.md#check-full-model-autonomous-generation)
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-gadget-key-copy-test.patch"
+
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
+	RADEON_TEST_GPU='RX 5700 XT' RADEON_TEST_FACTORED_BOOTSTRAP=1 \
+	RADEON_DFT_FIXTURE="$reference/pbd430a-block-04.bin" \
+	RADEON_GADGET_KEY_COPY_REPORT="$PWD/radeon-gadget-key-copy.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -v -count=1 -timeout 15m \
+	-modfile "$run/evaluator.mod" -run '^TestRadeonDirectGadgetKeyCopy$' .
+```
+
 ## Use the combined key in a split session
 
 The RX 5700 XT ran trained checkpoint blocks 4 and 5 through two encrypted replies. The client matched all 2,048 hidden values against its reference, with a largest reported absolute error of 1.99 × 10⁻⁶. The evaluator used the combined key in all four refreshes. It completed all 88 GPU key-switch products and all 136 GPU modulus-down conversions, with zero fallbacks. It retained the same file-backed mapping for both replies. This run measures correctness across separate requests. [Split-session measurements](radeon-modup-session.json)

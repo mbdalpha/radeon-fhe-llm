@@ -1,0 +1,134 @@
+{
+  "checked_values_per_arm_per_pair": 1024,
+  "combined_modulus_raises_per_refresh": 1,
+  "device": "RX 5700 XT",
+  "exact_ciphertext_match": true,
+  "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+  "gpu_key_switches_per_refresh": 22,
+  "gpu_modulus_downs_per_refresh": 34,
+  "mapped_key_bytes": 5248122880,
+  "ring_degree": 65536,
+  "timed_pairs": [
+    {
+      "activation": 0,
+      "first_arm": "copy_keys",
+      "normalize_keys": {
+        "refresh_seconds": 14.954561837,
+        "packing_seconds": 0.91964198,
+        "max_abs_error": 2.4184307110264314e-06
+      },
+      "copy_keys": {
+        "refresh_seconds": 12.428087392,
+        "packing_seconds": 0.706576064,
+        "max_abs_error": 2.4184307110264314e-06
+      }
+    },
+    {
+      "activation": 1,
+      "first_arm": "normalize_keys",
+      "normalize_keys": {
+        "refresh_seconds": 13.886917768,
+        "packing_seconds": 0.949155674,
+        "max_abs_error": 2.4417107633706303e-06
+      },
+      "copy_keys": {
+        "refresh_seconds": 13.822551694,
+        "packing_seconds": 0.688286963,
+        "max_abs_error": 2.4417107633706303e-06
+      }
+    },
+    {
+      "activation": 2,
+      "first_arm": "copy_keys",
+      "normalize_keys": {
+        "refresh_seconds": 14.165027459,
+        "packing_seconds": 0.923685926,
+        "max_abs_error": 2.7703333074112144e-06
+      },
+      "copy_keys": {
+        "refresh_seconds": 14.435761362,
+        "packing_seconds": 0.684135179,
+        "max_abs_error": 2.7703333074112144e-06
+      }
+    },
+    {
+      "activation": 0,
+      "first_arm": "normalize_keys",
+      "normalize_keys": {
+        "refresh_seconds": 14.668556985,
+        "packing_seconds": 0.863111332,
+        "max_abs_error": 2.4184307110264314e-06
+      },
+      "copy_keys": {
+        "refresh_seconds": 14.239049631,
+        "packing_seconds": 0.699702699,
+        "max_abs_error": 2.4184307110264314e-06
+      }
+    },
+    {
+      "activation": 1,
+      "first_arm": "copy_keys",
+      "normalize_keys": {
+        "refresh_seconds": 15.355807262999999,
+        "packing_seconds": 0.93612198,
+        "max_abs_error": 2.4417107633706303e-06
+      },
+      "copy_keys": {
+        "refresh_seconds": 13.773773336,
+        "packing_seconds": 0.701912016,
+        "max_abs_error": 2.4417107633706303e-06
+      }
+    },
+    {
+      "activation": 2,
+      "first_arm": "normalize_keys",
+      "normalize_keys": {
+        "refresh_seconds": 15.265057807,
+        "packing_seconds": 0.904324442,
+        "max_abs_error": 2.7703333074112144e-06
+      },
+      "copy_keys": {
+        "refresh_seconds": 14.627280078,
+        "packing_seconds": 0.681637705,
+        "max_abs_error": 2.7703333074112144e-06
+      }
+    }
+  ],
+  "timed_pairs_count": 6,
+  "warmup_pairs_excluded": 1,
+  "distinct_encrypted_activations": 3,
+  "fresh_secret_keys": 1,
+  "host_io_pressure_some_avg10_percent_at_setup": 43.52,
+  "timed_region": "Complete factored refresh including key and digit packing, GPU upload, kernel and readback. The packing counter includes copying output words.",
+  "gpu_modulus_down_fallbacks": 0,
+  "summary": {
+    "packing_seconds": {
+      "normalize_median": 0.9216639529999999,
+      "normalize_range": [
+        0.863111332,
+        0.949155674
+      ],
+      "copy_median": 0.693994831,
+      "copy_range": [
+        0.681637705,
+        0.706576064
+      ],
+      "copy_wins": 6,
+      "paired_median_reduction_percent": 24.82191122852997
+    },
+    "refresh_seconds": {
+      "normalize_median": 14.811559411000001,
+      "normalize_range": [
+        13.886917768,
+        15.355807262999999
+      ],
+      "copy_median": 14.030800662499999,
+      "copy_range": [
+        12.428087392,
+        14.627280078
+      ],
+      "copy_wins": 5,
+      "paired_median_reduction_percent": 3.5530527594097245
+    }
+  }
+}
