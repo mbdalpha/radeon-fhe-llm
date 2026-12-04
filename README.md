@@ -44,6 +44,8 @@ A Radeon component test reused encoded public embedding weights for encrypted to
 
 The four-candidate selector completed its fold schedule on the RX 5700 XT. The test timed out during the next-block feedback refresh. The selected token and feedback accuracy remain unverified. [Recorded refresh and fold counts](results/radeon-four-candidate-incomplete.json)
 
+The [tail adapter screen](results/radeon-tail-adapter.md) tests whether an affine or quadratic readout can replace late recurrent blocks while preserving held-out next-token quality.
+
 ## Reproduce the two-block check
 
 Use Linux with a working OpenCL ICD, a C compiler, Go 1.24 or newer, and Python 3.12. The commands below use the Mesa Rusticl AMD driver.
