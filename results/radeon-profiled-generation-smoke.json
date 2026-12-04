@@ -14,5 +14,22 @@
     "missing memory samples"
   ],
   "integrated_radeon_measurement_available": false,
-  "runner_sha256": "790e74df68c0f26d9bbfa88adc9e3f95c24975c1c0a194e6f3ff19763d9c555a"
+  "runner_sha256": "b55854734170d648031dbaba0e372c059cb910e10b376107322ad06d8af6d2ed",
+  "progress_verifier": {
+    "first_reply_verified_after_synthetic_client_exit_code": 3,
+    "first_reply_archived_block_records": 48,
+    "complete_replay_prefix_verified_replies": 2,
+    "full_run_verified_by_progress_mode": false,
+    "new_result_written_by_progress_mode": false,
+    "cli_checked": true,
+    "ignored_torn_record_suffixes": true,
+    "withheld_client_reply_without_arrival_record": true,
+    "rejected_controls": [
+      "wrong reply token",
+      "malformed arrival",
+      "wrong selector GPU work",
+      "wrong model refresh schedule"
+    ]
+  },
+  "trace_verifier_sha256": "82c59edab201fd082acd0e346a7af53f1326f9cd441797c2d00641216ee20c58"
 }

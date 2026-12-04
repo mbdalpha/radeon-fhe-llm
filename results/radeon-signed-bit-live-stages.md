@@ -64,6 +64,15 @@ timeout --signal=TERM --kill-after=20s 3h \
 
 The runner saves streamed replies, arrival timestamps, memory samples, and the evaluator log as it runs. It writes `result.json` after the client exits and all checks pass. The harness has passed with archived model-block records and synthetic selector counters. The integrated Radeon measurement remains queued. [Runner checks](radeon-profiled-generation-smoke.json)
 
+To inspect a live or interrupted capture, run the verifier against its existing directory. It checks each complete client reply against the oracle, its arrival record, the ordered model trace, and the selector's GPU work. It returns the verified reply count without requiring a final process status or writing a result file. The complete result still requires a successful client exit and the end-of-run counters.
+
+```bash
+python3 "$patches/run-radeon-profiled-generation.py" \
+	--verify-progress --export "$adapted" \
+	--oracle "$patches/tuned-radeon-factored-wider-prefill.json" \
+	--out "$run/profiled"
+```
+
 ## Reuse evaluation keys across prompts
 
 Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.

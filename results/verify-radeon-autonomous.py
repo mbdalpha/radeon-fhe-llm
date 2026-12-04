@@ -24,7 +24,8 @@ TRACE_PATTERNS = (
 )
 
 
-def verify_trace(log, prefix_count, reply_count, *, require_feedback=False, selector_refreshes=None):
+def verify_trace(log, prefix_count, reply_count, *, require_feedback=False, selector_refreshes=None,
+                 require_modulus_down_summary=True):
     events = []
     errors = []
     for line in log.splitlines():
@@ -50,7 +51,8 @@ def verify_trace(log, prefix_count, reply_count, *, require_feedback=False, sele
         expected.extend((("projection", (PROJECTION_GROUPS,)), ("selection", None)))
         if step + 1 < reply_count and (require_feedback or feedback):
             expected.extend(("feedback", (stage,)) for stage in FEEDBACK_STAGES)
-    expected.append(("modulus-down", None))
+    if require_modulus_down_summary:
+        expected.append(("modulus-down", None))
 
     for index, ((kind, values), (wanted, prefix)) in enumerate(zip(events, expected), start=1):
         if kind != wanted or (prefix is not None and values[:len(prefix)] != prefix):
@@ -88,7 +90,7 @@ def verify_trace(log, prefix_count, reply_count, *, require_feedback=False, sele
         wide, sparse = selector_refreshes
         if selections != [(wide, sparse)] * reply_count:
             errors.append(f"expected {wide} wide and {sparse} sparse selector refreshes for every reply")
-    if len(conversions) != 1 or conversions[0][0] <= 0 or conversions[0][1] != 0:
+    if require_modulus_down_summary and (len(conversions) != 1 or conversions[0][0] <= 0 or conversions[0][1] != 0):
         errors.append("the model refresh context must run GPU modulus-down without fallback")
     return {
         "checked_trace_events": len(events),

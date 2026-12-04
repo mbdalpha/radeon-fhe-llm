@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import runpy
@@ -175,6 +176,94 @@ def summarize_memory(samples):
     return summary
 
 
+def verify_selector_profiles(trace, count):
+    summarize = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))["summarize_selector_refreshes"]
+    profiles = summarize(trace)
+    if len(profiles["completed_selectors"]) != count or profiles["unfinished_selector"]:
+        raise ValueError(f"expected {count} complete selector refresh profiles")
+    measured = json.loads((RESULTS / "radeon-shared-sparse-refresh.json").read_text())["pairs_warmup_first"][0]
+    for reply in profiles["completed_selectors"]:
+        for context, arm in (("wide", "full_width"), ("sparse", "sparse")):
+            profile = reply["refreshes"][context]
+            work, refreshes = profile["work"], profile["completed"]
+            if (work["mod_down_fallbacks"] != 0
+                    or work["gpu_products"] != refreshes * measured[arm]["gpu_key_switches"]
+                    or work["gpu_mod_downs"] != refreshes * measured[arm]["gpu_mod_downs"]):
+                raise ValueError("selector GPU work differs from the factored profile")
+    return profiles["completed_selectors"]
+
+
+def complete_lines(path):
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return []
+    complete, separator, _ = data.rpartition(b"\n")
+    return (complete + separator).decode().splitlines()
+
+
+def verify_progress(out, oracle, fits_sha256):
+    autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
+    renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
+    baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
+    selector = json.loads((RESULTS / "radeon-short-comparisons-device.json").read_text())
+    expected = autonomous["verify_baseline"](oracle, baseline, fits_sha256, REPLIES)
+    if oracle["parallel_blocks"] != baseline["parallel_blocks"]:
+        raise ValueError("the oracle uses a different shared normalization schedule")
+    planned_refreshes = renewal["selector_refreshes"](selector, TAIL)
+
+    # The capture writes a token record before its arrival record. Read them
+    # in reverse order so a capture that's still writing can be inspected.
+    arrivals = [json.loads(line) for line in complete_lines(out / "reply-arrivals.jsonl")]
+    replies = complete_lines(out / "client-replies.jsonl")
+    count = len(arrivals)
+    if count > REPLIES or len(replies) > REPLIES or len(replies) < count:
+        raise ValueError("inconsistent streamed reply and arrival records")
+    observed_state = {"trace_errors": []}
+    autonomous["verify_replies"]("\n".join(replies), expected[:len(replies)], observed_state)
+    if observed_state["trace_errors"]:
+        raise ValueError(observed_state["trace_errors"][0])
+    previous = 0.0
+    for index, arrival in enumerate(arrivals, start=1):
+        seconds = arrival["seconds_from_launch"]
+        selections = arrival["completed_selections"]
+        if (type(selections) is not int or selections != index or type(seconds) not in (int, float)
+                or not math.isfinite(seconds) or seconds <= previous):
+            raise ValueError("invalid or out-of-order streamed reply arrival")
+        previous = seconds
+    status = {
+        "reply_format": "RCB1",
+        "selector_tail": TAIL,
+        "planned_replies": REPLIES,
+        "verified_prefix_replies": count,
+        "unpaired_client_records": len(replies) - count,
+        "full_run_verified": False,
+    }
+    if count == 0:
+        return status
+
+    lines = complete_lines(out / "evaluator.log")
+    selections = [index for index, line in enumerate(lines) if line.startswith("Encrypted selection: ")]
+    if len(selections) < count:
+        raise ValueError("a client reply has no completed selector in the evaluator trace")
+    prefix = "\n".join(lines[:selections[count-1]+1])
+    trace = autonomous["verify_trace"](prefix, len(oracle["prompt_token_ids"]), count,
+                                       require_feedback=True, selector_refreshes=planned_refreshes,
+                                       require_modulus_down_summary=False)
+    errors = trace.pop("trace_errors")
+    if errors:
+        raise ValueError(errors[0])
+    full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
+    frames = list(full["evaluation_frames"](len(oracle["prompt_token_ids"]), count))
+    schedule = renewal["verify_schedule"](prefix, frames, oracle["parallel_blocks"], full["SCAN_WINDOW"], False)
+    budget = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
+    if trace["encrypted_client_request_bytes"] != [budget["total_request_bytes"]]:
+        raise ValueError("the encrypted request size differs from the enrolled wire profile")
+    profiles = verify_selector_profiles(prefix, count)
+    return {**status, **trace, **schedule, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
+            "selector_refresh_profiles": profiles}
+
+
 def verify_capture(out, capture_report, oracle, fits_sha256):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
@@ -190,35 +279,33 @@ def verify_capture(out, capture_report, oracle, fits_sha256):
     replies = (out / "client-replies.jsonl").read_text()
     verify_run = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))["verify_run"]
     report = verify_run(oracle, fits_sha256, trace, replies, REPLIES, paired=False, selector_tail=TAIL)
-    summarize = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))["summarize_selector_refreshes"]
-    profiles = summarize(trace)
-    if len(profiles["completed_selectors"]) != REPLIES or profiles["unfinished_selector"]:
-        raise ValueError("the run did not finish two complete refresh profiles")
-    measured = json.loads((RESULTS / "radeon-shared-sparse-refresh.json").read_text())["pairs_warmup_first"][0]
-    for reply in profiles["completed_selectors"]:
-        for context, arm in (("wide", "full_width"), ("sparse", "sparse")):
-            profile = reply["refreshes"][context]
-            work, count = profile["work"], profile["completed"]
-            if (work["mod_down_fallbacks"] != 0
-                    or work["gpu_products"] != count * measured[arm]["gpu_key_switches"]
-                    or work["gpu_mod_downs"] != count * measured[arm]["gpu_mod_downs"]):
-                raise ValueError("selector GPU work differs from the factored profile")
+    profiles = verify_selector_profiles(trace, REPLIES)
     return {**report, "reply_format": "RCB1", "delivery": "streamed", "wall_seconds_including_setup": wall,
             "time_to_first_reply_seconds": first, "time_between_replies_seconds": second - first,
-            "selector_refresh_profiles": profiles["completed_selectors"],
+            "selector_refresh_profiles": profiles,
             "sampled_memory": summarize_memory(capture_report["samples"])}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("binary", "export", "oracle", "out"):
+    for name in ("export", "oracle", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--binary", type=Path, help="start a profiled streamed generation run")
+    mode.add_argument("--verify-progress", action="store_true", help="verify the completed reply prefix of an existing capture")
     parser.add_argument("--gpu", default="RX 5700 XT")
     parser.add_argument("--gpu-memory-counter", type=Path, help="optional AMDGPU mem_info_vram_used sysfs file")
     parser.add_argument("--release-verified-weights", action="store_true", help="drop clean model pages after checksum reads")
     args = parser.parse_args()
-    binary, export, oracle, out = (path.resolve() for path in (args.binary, args.export, args.oracle, args.out))
+    export, oracle, out = (path.resolve() for path in (args.export, args.oracle, args.out))
     try:
+        if args.verify_progress:
+            if not out.is_dir():
+                raise ValueError("the capture directory does not exist")
+            progress = verify_progress(out, json.loads(oracle.read_text()), digest(export / "fits.json"))
+            print(json.dumps(progress, indent=2, allow_nan=False))
+            return
+        binary = args.binary.resolve()
         out.mkdir(mode=0o700)
         command, plan, fits, fits_sha256 = prepare(binary, export, oracle, args.gpu, args.release_verified_weights)
         if args.gpu_memory_counter is not None:
