@@ -1,0 +1,199 @@
+{
+  "scope": "Read-only runtime observation of one live RX 5700 XT evaluator. Block evaluation already includes refresh time. Procfs storage and swap data cover the sampled later blocks and the start of the final selector, without attribution for earlier slow blocks.",
+  "fourth_model_pass": [
+    {
+      "block": 0,
+      "evaluation_including_refresh_seconds": 56.936,
+      "refresh_seconds": 31.279,
+      "preparation_seconds": 6.068
+    },
+    {
+      "block": 1,
+      "evaluation_including_refresh_seconds": 61.669,
+      "refresh_seconds": 35.227,
+      "preparation_seconds": 6.263
+    },
+    {
+      "block": 2,
+      "evaluation_including_refresh_seconds": 56.767,
+      "refresh_seconds": 32.366,
+      "preparation_seconds": 10.934
+    },
+    {
+      "block": 3,
+      "evaluation_including_refresh_seconds": 58.285,
+      "refresh_seconds": 32.555,
+      "preparation_seconds": 10.797
+    },
+    {
+      "block": 4,
+      "evaluation_including_refresh_seconds": 56.49,
+      "refresh_seconds": 31.23,
+      "preparation_seconds": 10.961
+    },
+    {
+      "block": 5,
+      "evaluation_including_refresh_seconds": 36.874,
+      "refresh_seconds": 16.003,
+      "preparation_seconds": 11.488
+    },
+    {
+      "block": 6,
+      "evaluation_including_refresh_seconds": 58.43,
+      "refresh_seconds": 32.034,
+      "preparation_seconds": 11.199
+    },
+    {
+      "block": 7,
+      "evaluation_including_refresh_seconds": 58.403,
+      "refresh_seconds": 32.98,
+      "preparation_seconds": 12.739
+    },
+    {
+      "block": 8,
+      "evaluation_including_refresh_seconds": 36.836,
+      "refresh_seconds": 15.76,
+      "preparation_seconds": 11.099
+    },
+    {
+      "block": 9,
+      "evaluation_including_refresh_seconds": 238.412,
+      "refresh_seconds": 140.953,
+      "preparation_seconds": 22.525
+    },
+    {
+      "block": 10,
+      "evaluation_including_refresh_seconds": 215.411,
+      "refresh_seconds": 129.514,
+      "preparation_seconds": 38.882
+    },
+    {
+      "block": 11,
+      "evaluation_including_refresh_seconds": 216.329,
+      "refresh_seconds": 115.077,
+      "preparation_seconds": 37.005
+    },
+    {
+      "block": 12,
+      "evaluation_including_refresh_seconds": 223.929,
+      "refresh_seconds": 132.209,
+      "preparation_seconds": 36.586
+    },
+    {
+      "block": 13,
+      "evaluation_including_refresh_seconds": 83.128,
+      "refresh_seconds": 58.015,
+      "preparation_seconds": 38.53
+    },
+    {
+      "block": 14,
+      "evaluation_including_refresh_seconds": 36.394,
+      "refresh_seconds": 16.309,
+      "preparation_seconds": 11.453
+    },
+    {
+      "block": 15,
+      "evaluation_including_refresh_seconds": 36.864,
+      "refresh_seconds": 16.652,
+      "preparation_seconds": 11.436
+    },
+    {
+      "block": 16,
+      "evaluation_including_refresh_seconds": 35.349,
+      "refresh_seconds": 16.19,
+      "preparation_seconds": 12.655
+    },
+    {
+      "block": 17,
+      "evaluation_including_refresh_seconds": 37.954,
+      "refresh_seconds": 17.433,
+      "preparation_seconds": 11.887
+    },
+    {
+      "block": 18,
+      "evaluation_including_refresh_seconds": 37.355,
+      "refresh_seconds": 17.062,
+      "preparation_seconds": 12.819
+    },
+    {
+      "block": 19,
+      "evaluation_including_refresh_seconds": 38.32,
+      "refresh_seconds": 16.893,
+      "preparation_seconds": 13.024
+    },
+    {
+      "block": 20,
+      "evaluation_including_refresh_seconds": 37.096,
+      "refresh_seconds": 17.236,
+      "preparation_seconds": 12.079
+    },
+    {
+      "block": 21,
+      "evaluation_including_refresh_seconds": 35.428,
+      "refresh_seconds": 16.55,
+      "preparation_seconds": 11.506
+    },
+    {
+      "block": 22,
+      "evaluation_including_refresh_seconds": 35.578,
+      "refresh_seconds": 15.527,
+      "preparation_seconds": 12.406
+    },
+    {
+      "block": 23,
+      "evaluation_including_refresh_seconds": 34.97,
+      "refresh_seconds": 16.012,
+      "preparation_seconds": 11.561
+    }
+  ],
+  "fourth_pass_evaluation_medians_seconds": {
+    "blocks_9_through_13": 216.329,
+    "other_blocks": 37.355
+  },
+  "vocabulary_projection_seconds_by_pass": [
+    15.324,
+    14.419,
+    16.441,
+    70.421
+  ],
+  "later_model_window": {
+    "samples": 11,
+    "elapsed_seconds": 63.412,
+    "evaluator_major_faults": 3101,
+    "evaluator_storage_read_bytes": 248442880,
+    "evaluator_swap_kib_range": [
+      6980408,
+      6996908
+    ],
+    "evaluator_cpu_seconds": 103.36,
+    "host_swap_input_bytes": 15572992,
+    "host_swap_output_bytes": 57344,
+    "host_io_full_pressure_percent_of_window": 35.856
+  },
+  "final_selector_start_window": {
+    "samples": 21,
+    "elapsed_seconds": 128.782,
+    "evaluator_major_faults": 913516,
+    "evaluator_storage_read_bytes": 7241809920,
+    "evaluator_swap_kib_range": [
+      1459588,
+      5568020
+    ],
+    "evaluator_cpu_seconds": 169.25,
+    "host_swap_input_bytes": 3713843200,
+    "host_swap_output_bytes": 155774976,
+    "host_io_full_pressure_percent_of_window": 36.222
+  },
+  "isolated_page_check": {
+    "advice_calls": 1,
+    "heap_key_and_wrong_level_skipped": true,
+    "mapped_bytes_equal": true,
+    "requested_key_bytes": 163840,
+    "resident_pages_after": 40,
+    "resident_pages_before": 0,
+    "synthetic_ring_degree": 1024
+  },
+  "read_ahead_patch_sha256": "9de06806532e7d0a439b6fbfe200b07a97a6a5e9c4b1f9d8a39b22dd98d18b89",
+  "paired_radeon_refresh_count_requested_per_arm_after_warmup": 5,
+  "read_ahead_device_latency_validated": false
+}

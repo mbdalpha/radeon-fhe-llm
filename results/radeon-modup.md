@@ -111,6 +111,14 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	-modfile "$run/evaluator.mod" -run '^TestRadeonDirectGadgetKeyCopy$' .
 ```
 
+## Read ahead one evaluation key during decomposition
+
+At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)
+
+The experiment requests Linux read-ahead for one contiguous mapped gadget key before decomposing the ciphertext. It checks that both key components occupy the mapped range at the requested level. An isolated degree-1,024 check brought all 40 pages of a 163,840-byte test key into memory and verified its unchanged bytes. It skipped a heap key and a key at a different level. [Read-ahead test patch](radeon-mapped-selector-read-ahead.patch)
+
+Apply the patch after the [cold-key cache test](radeon-encrypted-vocab.md#measure-the-cost-of-cold-refresh-keys). Run `TestMappedGadgetReadAheadPages` with `RADEON_READ_AHEAD_TEST_DIR` set to a directory on the storage being tested. Run `TestRadeonMappedSelectorReadAhead` with the same score fixture and parameters as the cold-key benchmark. Both timed arms request eviction and record starting page residency, storage reads, and full refresh time. They verify identical ciphertexts and work counts. Radeon timing with the new advice is pending.
+
 ## Use the combined key in a split session
 
 The RX 5700 XT ran trained checkpoint blocks 4 and 5 through two encrypted replies. The client matched all 2,048 hidden values against its reference, with a largest reported absolute error of 1.99 × 10⁻⁶. The evaluator used the combined key in all four refreshes. It completed all 88 GPU key-switch products and all 136 GPU modulus-down conversions, with zero fallbacks. It retained the same file-backed mapping for both replies. This run measures correctness across separate requests. [Split-session measurements](radeon-modup-session.json)

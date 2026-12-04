@@ -1,0 +1,288 @@
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -25,6 +25,7 @@
+ 	device              string
+ 	shapes              map[[2]int]*gadgetGPUState
+ 	parallelDecomposing bool
++	readAhead           *mappedGadgetReadAhead
+ 
+ 	calls, parallelCalls                      int
+ 	decomposition, pack, keyUpload, groupTime time.Duration
+@@ -78,6 +79,9 @@
+ 	}
+ 	degree := e.GetRLWEParameters().N()
+ 	words := degree * len(state.moduli)
++	if e.readAhead != nil {
++		e.readAhead.advise(key, levelQ)
++	}
+ 	start := time.Now()
+ 	digits := state.digits
+ 	if e.parallelDecomposing {
+--- a/ckks/selector_sparse_gpu_test.go
++++ b/ckks/selector_sparse_gpu_test.go
+@@ -25,6 +25,14 @@
+ )
+ 
+ func TestRadeonMappedSelectorCache(t *testing.T) {
++	checkMappedSelectorCache(t, false)
++}
++
++func TestRadeonMappedSelectorReadAhead(t *testing.T) {
++	checkMappedSelectorCache(t, true)
++}
++
++func checkMappedSelectorCache(t *testing.T, readAhead bool) {
+ 	report := os.Getenv("RADEON_MATCHED_SPARSE_GPU_REPORT")
+ 	if report == "" {
+ 		t.Skip("set RADEON_MATCHED_SPARSE_GPU_REPORT for the matched refresh test")
+@@ -150,6 +158,8 @@
+ 		GPUModDowns      int     `json:"gpu_mod_downs"`
+ 		StorageReadBytes uint64  `json:"storage_read_bytes"`
+ 		ResidentPages    uint64  `json:"pages_resident_before_evaluation"`
++		AdviceCalls      int     `json:"advice_calls,omitempty"`
++		AdviceBytes      uint64  `json:"advice_bytes,omitempty"`
+ 	}
+ 	type measuredPair struct {
+ 		Cold sample `json:"cold"`
+@@ -164,7 +174,7 @@
+ 			armIndex := (round + step) % len(arms)
+ 			arm := &arms[armIndex]
+ 			switches, downs, ups := arm.gadget.calls, arm.moddown.calls, arm.boot.ModUpMeasurement.Calls
+-			if round > 0 && armIndex == 0 {
++			if round > 0 && (readAhead || armIndex == 0) {
+ 				if err := unix.Madvise(mapping, unix.MADV_PAGEOUT); err != nil {
+ 					t.Fatal(err)
+ 				}
+@@ -177,6 +187,12 @@
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
++			var advice mappedGadgetReadAhead
++			arm.gadget.readAhead = nil
++			if readAhead && armIndex == 1 {
++				advice.mapping = mapping
++				arm.gadget.readAhead = &advice
++			}
+ 			start := time.Now()
+ 			amplified, err := eval.MulNew(input, gain)
+ 			if err != nil {
+@@ -193,6 +209,10 @@
+ 				t.Fatal(err)
+ 			}
+ 			elapsed := time.Since(start)
++			arm.gadget.readAhead = nil
++			if readAhead && armIndex == 1 && (advice.calls == 0 || advice.failed != 0) {
++				t.Fatalf("read-ahead submitted %d requests with %d failures", advice.calls, advice.failed)
++			}
+ 			afterRead, err := selectorStorageReads()
+ 			if err != nil || afterRead < beforeRead {
+ 				t.Fatalf("storage counter: %d to %d: %v", beforeRead, afterRead, err)
+@@ -217,7 +237,8 @@
+ 			}
+ 			passed = passed && maxError < 2e-5
+ 			results[armIndex] = sample{elapsed.Seconds(), maxError,
+-				int(arm.gadget.calls - switches), int(arm.moddown.calls - downs), afterRead - beforeRead, resident}
++				int(arm.gadget.calls - switches), int(arm.moddown.calls - downs), afterRead - beforeRead, resident,
++				advice.calls, advice.bytes}
+ 			t.Logf("round %d with %d context slots: %.2f s, max error %.9g",
+ 				round, 1<<arm.logSlots, elapsed.Seconds(), maxError)
+ 		}
+@@ -233,7 +254,7 @@
+ 			separated++
+ 		}
+ 	}
+-	if err := writeJSONReport(report, map[string]any{
++	result := map[string]any{
+ 		"scope":                         "Cold and warm runs of the same full-width GPU refresh and trained ciphertext. Pair zero warms both conditions. Page eviction is outside the timer.",
+ 		"fixture_sha256":                fmt.Sprintf("%x", sha256.Sum256(raw)),
+ 		"ring_degree":                   params.N(),
+@@ -243,7 +264,21 @@
+ 		"pairs_warmup_first":            pairs,
+ 		"pairs_with_cache_separation":   separated,
+ 		"passed":                        passed,
+-	}); err != nil {
++	}
++	if readAhead {
++		type readAheadPair struct {
++			Control   sample `json:"cold_control"`
++			ReadAhead sample `json:"cold_read_ahead"`
++		}
++		trials := make([]readAheadPair, len(pairs))
++		for i, pair := range pairs {
++			trials[i] = readAheadPair{pair.Cold, pair.Warm}
++		}
++		result["scope"] = "Matched cold-key full-width refreshes with and without advising the current evaluation key before decomposition. Both arms request eviction before each timed refresh. The first pair is an untimed warm-up."
++		result["pairs_warmup_first"] = trials
++		delete(result, "pairs_with_cache_separation")
++	}
++	if err := writeJSONReport(report, result); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	if !passed {
+--- /dev/null
++++ b/ckks/mapped_gadget_read_ahead.go
+@@ -0,0 +1,51 @@
++package main
++
++import (
++	"os"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"golang.org/x/sys/unix"
++)
++
++type mappedGadgetReadAhead struct {
++	mapping       mappedKeyCoefficients
++	calls, failed int
++	bytes         uint64
++}
++
++func (r *mappedGadgetReadAhead) advise(key *rlwe.GadgetCiphertext, levelQ int) {
++	span := mappedGadgetSpan(r.mapping, key, levelQ)
++	if len(span) == 0 {
++		return
++	}
++	if err := unix.Madvise(span, unix.MADV_WILLNEED); err != nil {
++		r.failed++
++		return
++	}
++	r.calls++
++	r.bytes += uint64(len(span))
++}
++
++// The both-component mapper stores all the rows of each expanded key consecutively.
++// Membership and size checks exclude ordinary heap keys and partially mapped keys.
++func mappedGadgetSpan(mapping mappedKeyCoefficients, key *rlwe.GadgetCiphertext, levelQ int) []byte {
++	if len(mapping) == 0 || key.LevelQ() != levelQ || key.LevelP() < 1 ||
++		key.BaseTwoDecomposition != 0 || key.Degree() != 1 {
++		return nil
++	}
++	first := key.Value[0][0][0].Q.Coeffs[0]
++	last := key.Value[len(key.Value)-1][0][1].P.Coeffs[key.LevelP()]
++	if len(first) == 0 || len(last) != len(first) {
++		return nil
++	}
++	base := uintptr(unsafe.Pointer(&mapping[0]))
++	start := uintptr(unsafe.Pointer(&first[0]))
++	end := uintptr(unsafe.Pointer(&last[len(last)-1])) + unsafe.Sizeof(last[0])
++	bytes := uintptr(2*len(key.Value)*(levelQ+key.LevelP()+2)*len(first)) * unsafe.Sizeof(first[0])
++	if start < base || end < start || end-base > uintptr(len(mapping)) ||
++		end-start != bytes || (start-base)%uintptr(os.Getpagesize()) != 0 {
++		return nil
++	}
++	return mapping[start-base : end-base]
++}
+--- /dev/null
++++ b/ckks/mapped_gadget_read_ahead_test.go
+@@ -0,0 +1,110 @@
++package main
++
++import (
++	"crypto/sha256"
++	"fmt"
++	"os"
++	"testing"
++	"time"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"golang.org/x/sys/unix"
++)
++
++func checkMappedGadgetReadAhead(t *testing.T, dir string) error {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, Q: []uint64{8796090007553, 1125899908022273, 34359214081},
++		P: []uint64{2251799813554177, 2251799815520257}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		return err
++	}
++	key := rlwe.NewGadgetCiphertext(params, 1, 2, 1, 0)
++	size := 2 * len(key.Value) * (params.QCount() + params.PCount()) * params.N() * 8
++	const offset = 1 << 20
++	data := make([]byte, size)
++	for i := range data {
++		data[i] = byte(i * 47)
++	}
++	want := sha256.Sum256(data)
++	file, err := os.CreateTemp(dir, "advice-check-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	defer file.Close()
++	if _, err := file.WriteAt(data, offset); err != nil {
++		return err
++	}
++	if err := file.Sync(); err != nil {
++		return err
++	}
++	if err := unix.Fadvise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED); err != nil {
++		return err
++	}
++	mapping, err := unix.Mmap(int(file.Fd()), 0, offset+size, unix.PROT_READ, unix.MAP_SHARED)
++	if err != nil {
++		return err
++	}
++	defer unix.Munmap(mapping)
++	context := &mappedGadgetReadAhead{mapping: mapping}
++	heap := rlwe.NewGadgetCiphertext(params, 1, 2, 1, 0)
++	context.advise(heap, 2)
++	coefficients := unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[offset])), size/8)
++	bind := func(polynomial *ring.Poly) {
++		for i := range polynomial.Coeffs {
++			polynomial.Coeffs[i] = coefficients[:params.N():params.N()]
++			coefficients = coefficients[params.N():]
++		}
++	}
++	for _, digit := range key.Value {
++		for i := range digit[0] {
++			bind(&digit[0][i].Q)
++			bind(&digit[0][i].P)
++		}
++	}
++	if len(coefficients) != 0 || context.calls != 0 || context.failed != 0 || len(mappedGadgetSpan(mapping, key, 1)) != 0 {
++		return fmt.Errorf("mapping shape or negative controls failed")
++	}
++	span := mappedGadgetSpan(mapping, key, 2)
++	if len(span) != size || &span[0] != &mapping[offset] {
++		return fmt.Errorf("advice span differs from the packed key")
++	}
++	before, err := selectorKeyResidentPages(span)
++	if err != nil {
++		return err
++	}
++	if before != 0 {
++		t.Skipf("backing filesystem kept %d pages resident after eviction", before)
++	}
++	context.advise(key, 2)
++	var after uint64
++	for tries := 0; tries < 40; tries++ {
++		after, err = selectorKeyResidentPages(span)
++		if err != nil || after == uint64(size/os.Getpagesize()) {
++			break
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	if err != nil || after != uint64(size/os.Getpagesize()) || context.calls != 1 || context.failed != 0 || context.bytes != uint64(size) {
++		return fmt.Errorf("advice did not populate the key: %d pages, %d calls, %v", after, context.calls, err)
++	}
++	if sha256.Sum256(span) != want {
++		return fmt.Errorf("mapped key bytes changed")
++	}
++	t.Logf("advised %d bytes; resident pages: %d before and %d after; key bytes unchanged", size, before, after)
++	return nil
++}
++
++func TestMappedGadgetReadAheadPages(t *testing.T) {
++	dir := os.Getenv("RADEON_READ_AHEAD_TEST_DIR")
++	if dir == "" {
++		dir = t.TempDir()
++	}
++	if err := checkMappedGadgetReadAhead(t, dir); err != nil {
++		t.Fatal(err)
++	}
++}
