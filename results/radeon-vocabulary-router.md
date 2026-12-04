@@ -253,11 +253,23 @@ The eight-candidate CPU run with OpenFHE's standard profiles selected the expect
 
 The optional correction applies the cubic x²(3 − 2x) to the encrypted mask before the tied-embedding projection. Its derivative vanishes at zero and one, so small residual weights shrink quadratically. The circuit uses two extra CKKS levels and cannot recover a winner that the comparison already flipped.
 
-Two fresh-key runs with the CPU TOY profile used the same encrypted argmax mask for both arms. Both preserved the winner and checked all 1,024 feedback values. The maximum absolute embedding errors fell from 6.10 × 10⁻⁷ and 1.17 × 10⁻⁶ to below 10⁻¹⁰ in each run. A separate constructed mask moved 2.88 × 10⁻⁴ of the winning weight to the candidate with the most different embedding of the eight. Correcting that mask reduced the maximum embedding error from 1.35 × 10⁻⁴ to 1.17 × 10⁻⁷. The constructed mask tests feedback around a correct winner. It uses the measured residual magnitude from the standard run, with an intentionally chosen error direction. The standard-profile correction, full tail and Radeon latency remain unmeasured. [Matched masks and standard control](radeon-openfhe-mask-polish.json)
+Two fresh-key runs with the CPU TOY profile used the same encrypted argmax mask for both arms. Both preserved the winner and checked all 1,024 feedback values. The maximum absolute embedding errors fell from 6.10 × 10⁻⁷ and 1.17 × 10⁻⁶ to below 10⁻¹⁰ in each run. A separate constructed mask moved 2.88 × 10⁻⁴ of the winning weight to the candidate with the most different embedding of the eight. Correcting that mask reduced the maximum embedding error from 1.35 × 10⁻⁴ to 1.17 × 10⁻⁷. The constructed mask tests feedback around a correct winner. It uses the measured residual magnitude from the standard run, with an intentionally chosen error direction. [Matched masks and standard control](radeon-openfhe-mask-polish.json)
+
+The corrected eight-score run with OpenFHE's standard profiles also passed. On the same encrypted mask, the cubic reduced L1 error from 2.16 × 10⁻³ to 4.78 × 10⁻⁶ and the largest error across the 1,024 embedding values from 3.37 × 10⁻⁴ to 4.50 × 10⁻⁷. This is one CPU case. The 256-score attempt aborted under a 10 GiB address-space cap before writing a result. The failure phase and cause remain unknown. [Standard-profile result](radeon-openfhe-mask-polish.json)
+
+The packed embedding projection now encodes and consumes one diagonal at a time. At ring degree 2,048, the original and streamed paths returned byte-identical ciphertexts for both eight and 256 slots. The 256-slot projection retained one encoded diagonal at a time, down from 256. The check starts with an encrypted mask and ends with all 1,024 trained embedding values. The full 256-score selector and Radeon performance remain unverified. [Matched projection results](radeon-openfhe-mask-polish.json)
 
 ```bash
 OMP_NUM_THREADS=1 python3 results/bench-radeon-openfhe-tail.py "$run/tail-fixture.json" \
-	--head "$head" --toy --ring-degree 2048 --packed-embedding --polish-mask
+	--head "$head" --toy --ring-degree 2048 --packed-embedding --polish-mask --phase-progress
+```
+
+To repeat the projection comparison, save the previous probe and pass it to the matched check with the same tail fixture and head.
+
+```bash
+git show a091327:results/bench-radeon-openfhe-tail.py > "$run/openfhe-control.py"
+OMP_NUM_THREADS=1 python3 results/check-radeon-openfhe-feedback-stream.py \
+	"$run/openfhe-control.py" "$run/tail-fixture.json" "$head"
 ```
 
 ### Check a single native blind rotation per sign

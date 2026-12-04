@@ -6,7 +6,9 @@ from importlib.metadata import version
 import json
 import math
 from pathlib import Path
+import resource
 import struct
+import sys
 import time
 
 import openfhe as fhe
@@ -16,7 +18,7 @@ def baby_steps(slots):
     return 1 << (slots.bit_length() // 2)
 
 
-def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish):
+def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish, *, progress=None):
     ckks_security = fhe.HEStd_NotSet if toy else fhe.HEStd_128_classic
     fhew_security = fhe.TOY if toy else fhe.STD128
     log_fhew_modulus = 20
@@ -32,6 +34,8 @@ def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish):
         params.SetRingDim(ring_degree)
 
     context = fhe.GenCryptoContext(params)
+    if progress:
+        progress("ckks_context", ring_degree=context.GetRingDimension(), levels=depth)
     for feature in (fhe.PKE, fhe.KEYSWITCH, fhe.LEVELEDSHE, fhe.ADVANCEDSHE, fhe.SCHEMESWITCH):
         context.Enable(feature)
     keys = context.KeyGen()
@@ -44,7 +48,11 @@ def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish):
     switch.SetComputeArgmin(True)
     lwe_secret = context.EvalSchemeSwitchingSetup(switch)
     lwe = context.GetBinCCForSchemeSwitch()
+    if progress:
+        progress("fhew_context", dimension=lwe.Getn())
     context.EvalSchemeSwitchingKeyGen(keys, lwe_secret)
+    if progress:
+        progress("switching_keys")
     if packed_embedding:
         if context.GetRingDimension() < 2048:
             raise ValueError("the packed embedding requires 1024 CKKS slots")
@@ -59,6 +67,8 @@ def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish):
         raise ValueError(f"FHEW modulus provides {natural_precision} nominal steps, need {plaintext_modulus}")
     scale_sign = plaintext_modulus / (2 * half_range)
     context.EvalCompareSwitchPrecompute(plaintext_modulus, scale_sign)
+    if progress:
+        progress("comparison_precomputed")
     return context, keys, {
         "ckks_ring_degree": context.GetRingDimension(),
         "fhew_dimension": lwe.Getn(),
@@ -102,32 +112,28 @@ def packed_feedback(context, mask, embedding_rows):
     expanded = mask.Clone()
     expanded.SetSlots(width)
     baby = baby_steps(slots)
-    diagonals = []
     level = expanded.GetLevel()
-    for giant in range(0, slots, baby):
-        group = []
-        for offset in range(baby):
-            values = [embedding_rows[(j + offset) % slots][(j - giant) % width] for j in range(width)]
-            group.append(context.MakeCKKSPackedPlaintext(values, 1, level, None, width))
-        diagonals.append(group)
-
     started = time.monotonic()
+    encoding_seconds = 0.0
     rotated = [expanded, *(context.EvalRotate(expanded, offset) for offset in range(1, baby))]
-    groups = []
-    for group_index, group in enumerate(diagonals):
-        product = context.EvalMult(rotated[0], group[0])
-        for ciphertext, diagonal in zip(rotated[1:], group[1:], strict=True):
-            product = context.EvalAdd(product, context.EvalMult(ciphertext, diagonal))
-        if group_index:
-            product = context.EvalRotate(product, group_index * baby)
-        groups.append(product)
-    result = groups[0]
-    for group in groups[1:]:
-        result = context.EvalAdd(result, group)
+    result = None
+    for giant in range(0, slots, baby):
+        subtotal = None
+        for offset, ciphertext in enumerate(rotated):
+            encoding_started = time.monotonic()
+            values = [embedding_rows[(j + offset) % slots][(j - giant) % width] for j in range(width)]
+            diagonal = context.MakeCKKSPackedPlaintext(values, 1, level, None, width)
+            encoding_seconds += time.monotonic() - encoding_started
+            product = context.EvalMult(ciphertext, diagonal)
+            del diagonal
+            subtotal = product if subtotal is None else context.EvalAdd(subtotal, product)
+        if giant:
+            subtotal = context.EvalRotate(subtotal, giant)
+        result = subtotal if result is None else context.EvalAdd(result, subtotal)
     result = context.ModReduce(result)
     if (result.GetSlots(), result.GetLevel(), result.GetNoiseScaleDeg()) != (width, level + 1, 1):
         raise ValueError("packed embedding did not preserve the expected layout and scale degree")
-    return result, time.monotonic() - started
+    return result, time.monotonic() - started - encoding_seconds, encoding_seconds
 
 
 def polish_mask(context, mask):
@@ -147,17 +153,20 @@ def polish_mask(context, mask):
 def project_feedback(context, mask, embedding_rows, packed_embedding):
     slots = len(embedding_rows)
     if packed_embedding:
-        result, feedback_seconds = packed_feedback(context, mask, embedding_rows)
+        result, feedback_seconds, encoding_seconds = packed_feedback(context, mask, embedding_rows)
         hidden_channels = [result]
         feedback_rotations = baby_steps(slots)-1 + slots//baby_steps(slots)-1
     else:
+        encoding_started = time.monotonic()
         coefficients = [context.MakeCKKSPackedPlaintext(list(column)) for column in zip(*embedding_rows, strict=True)]
+        encoding_seconds = time.monotonic() - encoding_started
         started = time.monotonic()
         hidden_channels = [context.EvalInnerProduct(mask, coefficient, slots) for coefficient in coefficients]
         feedback_seconds = time.monotonic() - started
         feedback_rotations = None
     return hidden_channels, {
         "embedding_slice_seconds": feedback_seconds,
+        "embedding_encoding_seconds": encoding_seconds,
         "embedding_output_ciphertexts": len(hidden_channels),
         "packed_embedding_rotations": feedback_rotations,
         "embedding_output_level": hidden_channels[0].GetLevel(),
@@ -188,18 +197,26 @@ def verify_feedback(context, keys, mask, expected, embedding_rows, hidden_channe
     }
 
 
-def exercise(context, keys, values, expected, embedding_rows, packed_embedding, polish):
+def exercise(context, keys, values, expected, embedding_rows, packed_embedding, polish, *, progress=None):
     slots = len(values)
     encrypted = context.Encrypt(keys.publicKey, context.MakeCKKSPackedPlaintext(values))
+    if progress:
+        progress("argmax_started")
     started = time.monotonic()
     hidden, mask = context.EvalMaxSchemeSwitching(encrypted, keys.publicKey, slots, slots)
     duration = time.monotonic() - started
+    if progress:
+        progress("argmax_finished")
     channels, projection = project_feedback(context, mask, embedding_rows, packed_embedding)
+    if progress:
+        progress("raw_feedback_finished")
     if polish:
         started = time.monotonic()
         polished = polish_mask(context, mask)
         seconds = time.monotonic() - started
         polished_channels, polished_projection = project_feedback(context, polished, embedding_rows, packed_embedding)
+        if progress:
+            progress("polished_feedback_finished")
 
     observed_score = context.Decrypt(keys.secretKey, hidden).GetRealPackedValue()[0]
     metrics = {
@@ -219,6 +236,11 @@ def exercise(context, keys, values, expected, embedding_rows, packed_embedding, 
     return metrics
 
 
+def report_progress(phase, **details):
+    print(json.dumps({"phase": phase, "linux_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+                      **details}), file=sys.stderr, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path)
@@ -230,16 +252,21 @@ def main():
     parser.add_argument("--packed-embedding", action="store_true")
     parser.add_argument("--polish-mask", action="store_true",
                         help="also measure x²(3−2x) on the same encrypted argmax mask")
+    parser.add_argument("--phase-progress", action="store_true",
+                        help="report reached phases and Linux peak RSS on standard error")
     args = parser.parse_args()
     fixture_bytes = args.fixture.read_bytes()
     fixture = json.loads(fixture_bytes)
     trials = sorted(fixture["trials"], key=lambda t: max(t["tail_scores"]) - sorted(t["tail_scores"])[-2])
     if not 1 <= args.cases <= len(trials):
         parser.error("invalid number of cases")
+    progress = report_progress if args.phase_progress else None
+    if progress:
+        progress("setup_started", slots=args.slots)
     started = time.monotonic()
     context, keys, config = setup(args.slots, args.ring_degree, args.toy,
                                   fixture["signed_half_range"], fixture["signed_bits"],
-                                  args.packed_embedding, args.polish_mask)
+                                  args.packed_embedding, args.polish_mask, progress=progress)
     setup_seconds = time.monotonic() - started
     attempts = []
     for trial in trials[:args.cases]:
@@ -248,7 +275,8 @@ def main():
             embedding = embedding_slice(file, tokens, 1024 if args.packed_embedding else 8)
         attempts.append({
             "split": trial["split"], "case_index": trial["row"], "input_error_shift": trial["adversarial_score_shift"],
-            **exercise(context, keys, values, expected, embedding, args.packed_embedding, args.polish_mask),
+            **exercise(context, keys, values, expected, embedding, args.packed_embedding,
+                       args.polish_mask, progress=progress),
         })
     print(json.dumps({
         "scope": "OpenFHE CPU encrypted argmax beginning with fresh encryption of score data after an ideal CKKS prefix.",
