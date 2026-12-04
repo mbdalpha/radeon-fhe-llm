@@ -259,3 +259,18 @@ The interval check allows 6 × 10⁻⁶ error per input score and assumes exact 
 python3 results/screen-radeon-native-sign.py "$run/tail-fixture.json" \
 	> "$run/native-sign.json"
 ```
+
+### Pack the last five comparison waves into one stage
+
+The final 32 candidates fit all 1,024 pairwise differences in the existing sparse CKKS layout. A diagonal transpose supplies one operand. The other operand is the periodic input vector. After the sign polynomial, multiply comparison weights down the rows. Each result column represents one candidate and repeats across the slots. The mask can return to the existing vocabulary layout without a separate permutation. Related work uses all-pairs SIMD comparison for encrypted ranking and argmax. [Mazzone et al., preprint](https://arxiv.org/abs/2412.15126)
+
+The 32-candidate slot test checked all 32,768 physical slots. Its transpose uses 63 plaintext diagonals and 14 rotations. The same transform takes 26 rotations if each offset is composed from the existing projection offsets. The column product takes five more rotations. These are counts from the plaintext layout. Actual key levels, ciphertext precision, and latency still need an encrypted test.
+
+The float64 replay ran the existing polynomial prefix and projected the final vocabulary mask through all 1,024 feedback channels. Both packed product variants met the token, mask, and embedding checks on all 20 cases, including eight held-out cases. The simple product's largest feedback error was 7.35 × 10⁻¹². The serial suffix left its polynomial interval on two held-out cases. A 128-candidate packed stage also passed the replay and requires a wider refresh context. The 32-candidate stage fits the sparse context already selected by the evaluator. [Layout and complete-mask replay](radeon-packed-tail-selector.json)
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail.py "$run/tail-fixture.json" \
+	--head "$head" --polynomials results/screen-radeon-hierarchical-selector.py
+OPENBLAS_NUM_THREADS=1 python3 results/replay-radeon-packed-tail.py "$scores" \
+	--head "$head" --polynomials results/screen-radeon-hierarchical-selector.py --candidates 32
+```

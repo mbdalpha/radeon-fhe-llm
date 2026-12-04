@@ -1,0 +1,1774 @@
+{
+  "layout_and_ideal_prefix": {
+    "scope": "Float64 replay after an ideal exact comparison prefix. All candidate pairs in a suffix share one polynomial. Slot indexing is checked on periodic vectors. No encryption, device time, or refresh count was measured.",
+    "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+    "source_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+    "embedding_max_error_limit": 2e-06,
+    "mask_l1_limit": 0.0002,
+    "boards": [
+      {
+        "candidates": 8,
+        "packed_comparisons_including_diagonal": 64,
+        "slot_layout_check": {
+          "checked_physical_slots": 32768,
+          "transpose_rotations": 6,
+          "transpose_plaintext_diagonals": 15,
+          "reduction_rotations": 3
+        },
+        "uniform": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 28,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 2.059128570985891e-06,
+              "max_embedding_error_in_range": 1.867587895304501e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.776356839401024e-15,
+              "max_embedding_error_in_range": 7.216449660063518e-16
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 4.118252901919028e-06,
+              "max_embedding_error_in_range": 3.735171944796445e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 3.552713678800501e-15,
+              "max_embedding_error_in_range": 1.3877787807814457e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 26,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.4679875646484992e-06,
+              "max_embedding_error_in_range": 3.267390525918401e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 9.540286480267682e-07,
+              "max_embedding_error_in_range": 4.124658408155568e-07
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 27,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.0295648837074464e-06,
+              "max_embedding_error_in_range": 9.337944262277631e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 9.600351397488772e-14,
+              "max_embedding_error_in_range": 2.836619827917275e-14
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 3,
+            "polishes": 1,
+            "mask_multiplicative_depth": 3,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.25801649284578e-11,
+              "max_embedding_error_in_range": 7.350299188746412e-12
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 7.970291093783902e-13,
+              "max_embedding_error_in_range": 2.1815882433884326e-14
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 5,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.930204167726988e-07,
+              "max_embedding_error_in_range": 2.3304957278216798e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.5281081708565758e-22,
+              "max_embedding_error_in_range": 0.0
+            }
+          }
+        ],
+        "one_ciphertext_at_degree_65536": true,
+        "best_by_mask": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 643.0070550188794,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 24,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 3.0198066269804984e-14,
+              "max_embedding_error_in_range": 2.733924198139448e-15
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.7763568394009806e-15,
+              "max_embedding_error_in_range": 3.608224830031759e-16
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 643.0070550188794,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 6.039613253960852e-14,
+              "max_embedding_error_in_range": 5.4817261840867104e-15
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 3.552713678800501e-15,
+              "max_embedding_error_in_range": 6.938893903907228e-16
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 643.0070550188794,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 22,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.0290847964616615e-06,
+              "max_embedding_error_in_range": 3.267390525918401e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.0288487697753132e-06,
+              "max_embedding_error_in_range": 2.446915950138351e-07
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 643.0070550188794,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 23,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.31520950849617e-14,
+              "max_embedding_error_in_range": 2.3647750424515834e-14
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 7.14807302076298e-14,
+              "max_embedding_error_in_range": 1.96787031114809e-14
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 643.0070550188794,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 3,
+            "modeled_total_multiplicative_depth": 19,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 3.1372331177336916e-08,
+              "max_embedding_error_in_range": 2.793030076317371e-09
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 9.005163281726495e-11,
+              "max_embedding_error_in_range": 2.09859560285075e-12
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 643.0070550188794,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 5,
+            "modeled_total_multiplicative_depth": 21,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.4283109104791902e-15,
+              "max_embedding_error_in_range": 1.7867651802561113e-16
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 8.09940183100452e-21,
+              "max_embedding_error_in_range": 0.0
+            }
+          }
+        ]
+      },
+      {
+        "candidates": 16,
+        "packed_comparisons_including_diagonal": 256,
+        "slot_layout_check": {
+          "checked_physical_slots": 32768,
+          "transpose_rotations": 10,
+          "transpose_plaintext_diagonals": 31,
+          "reduction_rotations": 4
+        },
+        "uniform": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 28,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.4560242254105977e-06,
+              "max_embedding_error_in_range": 1.320584472885855e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 9.104279327600574e-15,
+              "max_embedding_error_in_range": 3.608224830031759e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 2.912046330849627e-06,
+              "max_embedding_error_in_range": 2.6411670230042095e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.8207657603852567e-14,
+              "max_embedding_error_in_range": 7.216449660063518e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9921485248324633,
+              "max_embedding_error_in_range": 0.08978531532813776
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9984316470406155,
+              "max_embedding_error_in_range": 0.19810905598252632
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 27,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 7.302132878703589e-07,
+              "max_embedding_error_in_range": 6.60953868025782e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 3.815309175204291e-09,
+              "max_embedding_error_in_range": 1.30962157784964e-09
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 3,
+            "polishes": 1,
+            "mask_multiplicative_depth": 4,
+            "modeled_total_multiplicative_depth": 26,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.260225836664693e-11,
+              "max_embedding_error_in_range": 7.350163880315286e-12
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 8.183453914511849e-13,
+              "max_embedding_error_in_range": 2.603472992745992e-14
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 26,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.930204167726988e-07,
+              "max_embedding_error_in_range": 2.3304957278216798e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.5281081708565758e-22,
+              "max_embedding_error_in_range": 0.0
+            }
+          }
+        ],
+        "one_ciphertext_at_degree_65536": true,
+        "best_by_mask": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 496.1440242398378,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 24,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.457683075829911e-13,
+              "max_embedding_error_in_range": 7.67025332137905e-14
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 9.104242464918983e-15,
+              "max_embedding_error_in_range": 1.8041124150158794e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 496.1440242398378,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.6915358003188885e-12,
+              "max_embedding_error_in_range": 1.5341894421538882e-13
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.8207657603852567e-14,
+              "max_embedding_error_in_range": 3.608224830031759e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 496.1440242398378,
+            "range": "fit_1_125",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.7336711693561396,
+              "max_embedding_error_in_range": 0.06651590197231531
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.36408600943275266,
+              "max_embedding_error_in_range": 0.07212016933453158
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 279.08101363490874,
+            "range": "fit_2",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 23,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 3.448723061348827e-09,
+              "max_embedding_error_in_range": 9.722820881741256e-10
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 3.964864729411035e-09,
+              "max_embedding_error_in_range": 1.2253521530780631e-09
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 496.1440242398378,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 4,
+            "modeled_total_multiplicative_depth": 20,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 2.7194997342937874e-07,
+              "max_embedding_error_in_range": 2.4211299074969328e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.5464902691759112e-09,
+              "max_embedding_error_in_range": 3.604321355266116e-11
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 496.1440242398378,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 22,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.1103819788084844e-13,
+              "max_embedding_error_in_range": 1.3393799958016928e-14
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 2.3910092840854975e-18,
+              "max_embedding_error_in_range": 1.0842021724855044e-19
+            }
+          }
+        ]
+      },
+      {
+        "candidates": 32,
+        "packed_comparisons_including_diagonal": 1024,
+        "slot_layout_check": {
+          "checked_physical_slots": 32768,
+          "transpose_rotations": 14,
+          "transpose_plaintext_diagonals": 63,
+          "reduction_rotations": 5,
+          "using_existing_width_1024_projection_rotations": {
+            "composed_transpose_rotations": 26,
+            "physical_slots_checked_per_rotation": 32768
+          }
+        },
+        "uniform": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 28,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.029565520034399e-06,
+              "max_embedding_error_in_range": 9.337947098897459e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 7.242846679445923e-13,
+              "max_embedding_error_in_range": 2.3042678876095124e-13
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 2.059128565878865e-06,
+              "max_embedding_error_in_range": 1.8675878905860532e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.5543122344826029e-15,
+              "max_embedding_error_in_range": 6.106226635438361e-16
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9925063297379692,
+              "max_embedding_error_in_range": 0.08820673636413152
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.0066681052506945,
+              "max_embedding_error_in_range": 0.1920174973106307
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 23,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 10,
+              "max_mask_l1_error_in_range": 0.22612967650392635,
+              "max_embedding_error_in_range": 0.020509212333755092
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 5,
+              "max_mask_l1_error_in_range": 0.0028788480894495756,
+              "max_embedding_error_in_range": 0.0005688520958350707
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 3,
+            "polishes": 1,
+            "mask_multiplicative_depth": 5,
+            "modeled_total_multiplicative_depth": 27,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.26448909307908e-11,
+              "max_embedding_error_in_range": 7.349902804432151e-12
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 8.599787548746118e-13,
+              "max_embedding_error_in_range": 3.430589146091734e-14
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 27,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.930204167726988e-07,
+              "max_embedding_error_in_range": 2.3304957278216798e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.5281081708565758e-22,
+              "max_embedding_error_in_range": 0.0
+            }
+          }
+        ],
+        "one_ciphertext_at_degree_65536": true,
+        "best_by_mask": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 388.37460516188816,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 24,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.4944414354131165e-12,
+              "max_embedding_error_in_range": 2.297051437949449e-13
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 7.415646648649184e-13,
+              "max_embedding_error_in_range": 1.5419610033262643e-13
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 388.37460516188816,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.7121859485769239e-12,
+              "max_embedding_error_in_range": 1.5529244556944377e-13
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.554312234482012e-15,
+              "max_embedding_error_in_range": 3.0531133177191805e-16
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 388.37460516188816,
+            "range": "fit_1_125",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.7171779808223079,
+              "max_embedding_error_in_range": 0.0635078541024266
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.43504604110402684,
+              "max_embedding_error_in_range": 0.07731717613688899
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 388.37460516188816,
+            "range": "fit_1_125",
+            "boosts": 1,
+            "polishes": 2,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 21,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 10,
+              "max_mask_l1_error_in_range": 0.27689415149550717,
+              "max_embedding_error_in_range": 0.0251134510164103
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 5,
+              "max_mask_l1_error_in_range": 0.005503680930052924,
+              "max_embedding_error_in_range": 0.0010899343179672782
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 388.37460516188816,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 5,
+            "modeled_total_multiplicative_depth": 21,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 3.2764567370333913e-07,
+              "max_embedding_error_in_range": 2.9169799136904984e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 3.2531822790993053e-09,
+              "max_embedding_error_in_range": 7.581775485210329e-11
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 388.37460516188816,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 23,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.6108638920241556e-13,
+              "max_embedding_error_in_range": 1.9443648080486042e-14
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.0576877475003055e-17,
+              "max_embedding_error_in_range": 4.336808689942018e-19
+            }
+          }
+        ]
+      },
+      {
+        "candidates": 64,
+        "packed_comparisons_including_diagonal": 4096,
+        "slot_layout_check": {
+          "checked_physical_slots": 32768,
+          "transpose_rotations": 22,
+          "transpose_plaintext_diagonals": 127,
+          "reduction_rotations": 6
+        },
+        "uniform": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 28,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 7.471286364093031e-07,
+              "max_embedding_error_in_range": 6.736603323787005e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.718653758571037e-08,
+              "max_embedding_error_in_range": 6.771515626002866e-09
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.456024272264023e-06,
+              "max_embedding_error_in_range": 1.3205845153518858e-07
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 8.884259811874492e-15,
+              "max_embedding_error_in_range": 3.552713678800501e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.457176663211364,
+              "max_embedding_error_in_range": 0.1390874727426265
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.4111911634399135,
+              "max_embedding_error_in_range": 0.16316887885090592
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 17,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9938933057579159,
+              "max_embedding_error_in_range": 0.08994423970572821
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9994078902685763,
+              "max_embedding_error_in_range": 0.19782245092350143
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 3,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 28,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.272715845691212e-11,
+              "max_embedding_error_in_range": 7.349399734624118e-12
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 9.423573033017662e-13,
+              "max_embedding_error_in_range": 6.272760089132134e-14
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 28,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.930204167726988e-07,
+              "max_embedding_error_in_range": 2.3304957278216798e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.5281081708565758e-22,
+              "max_embedding_error_in_range": 0.0
+            }
+          }
+        ],
+        "one_ciphertext_at_degree_65536": true,
+        "best_by_mask": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 373.11284616845626,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 24,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.8831368437595475e-08,
+              "max_embedding_error_in_range": 6.3023344876178555e-09
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.8337972276504293e-08,
+              "max_embedding_error_in_range": 5.212925591191464e-09
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 373.11284616845626,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.5507617464740925e-12,
+              "max_embedding_error_in_range": 1.4065137943219952e-13
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 8.884165999735632e-15,
+              "max_embedding_error_in_range": 1.7763568394002505e-15
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.457176663211364,
+              "max_embedding_error_in_range": 0.1390874727426265
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.4111911634399135,
+              "max_embedding_error_in_range": 0.16316887885090592
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 373.11284616845626,
+            "range": "fit_1_125",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 17,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.8185621668811365,
+              "max_embedding_error_in_range": 0.07407980937635211
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.5563694388649789,
+              "max_embedding_error_in_range": 0.10965073587777541
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 373.11284616845626,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 22,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 3.699059780703669e-07,
+              "max_embedding_error_in_range": 3.293216261149312e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 5.198525720955625e-09,
+              "max_embedding_error_in_range": 1.2115739314588758e-10
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 373.11284616845626,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 24,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 2.052199912164411e-13,
+              "max_embedding_error_in_range": 2.4782259577804666e-14
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 2.7013279040479116e-17,
+              "max_embedding_error_in_range": 1.734723475976807e-18
+            }
+          }
+        ]
+      },
+      {
+        "candidates": 128,
+        "packed_comparisons_including_diagonal": 16384,
+        "slot_layout_check": {
+          "checked_physical_slots": 32768,
+          "transpose_rotations": 30,
+          "transpose_plaintext_diagonals": 255,
+          "reduction_rotations": 7
+        },
+        "uniform": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 18,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9986755818528026,
+              "max_embedding_error_in_range": 0.10085237894338067
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9998885686537347,
+              "max_embedding_error_in_range": 0.19849023664356422
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.0295678394279123e-06,
+              "max_embedding_error_in_range": 9.337970183209698e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 3.07520124663731e-12,
+              "max_embedding_error_in_range": 1.1939338406818933e-12
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 5.505256702406116,
+              "max_embedding_error_in_range": 1.45977526118017
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 5.374268279381592,
+              "max_embedding_error_in_range": 1.8517377428605801
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 17,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.059753509877783,
+              "max_embedding_error_in_range": 0.09440492637141319
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 1.0703088619534715,
+              "max_embedding_error_in_range": 0.17262126296637137
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 3,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 8.289213759836456e-11,
+              "max_embedding_error_in_range": 7.348389258199362e-12
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.1068923555511494e-12,
+              "max_embedding_error_in_range": 1.2712053631958042e-13
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 2,
+            "polishes": 2,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 29,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 1.930204167726988e-07,
+              "max_embedding_error_in_range": 2.3304957278216798e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 8,
+              "max_mask_l1_error_in_range": 1.5281081708565758e-22,
+              "max_embedding_error_in_range": 0.0
+            }
+          }
+        ],
+        "one_ciphertext_at_degree_65536": true,
+        "best_by_mask": [
+          {
+            "mask": "loss_sum_degree_128",
+            "gain": 343.00136938352864,
+            "range": "fit_1_125",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 8,
+            "modeled_total_multiplicative_depth": 18,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.9204230268800077,
+              "max_embedding_error_in_range": 0.08346546736546025
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.7312778324415049,
+              "max_embedding_error_in_range": 0.1451626281706807
+            }
+          },
+          {
+            "mask": "loss_sum_degree_256",
+            "gain": 343.00136938352864,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 5.591347112477855e-12,
+              "max_embedding_error_in_range": 1.2058132270453825e-12
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 3.0391096911371594e-12,
+              "max_embedding_error_in_range": 8.6014528832834e-13
+            }
+          },
+          {
+            "mask": "loss_sum_degree_32",
+            "gain": 64.0,
+            "range": "uniform",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 6,
+            "modeled_total_multiplicative_depth": 16,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 5.505256702406116,
+              "max_embedding_error_in_range": 1.45977526118017
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 8,
+              "winner_matches": 8,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 5.374268279381592,
+              "max_embedding_error_in_range": 1.8517377428605801
+            }
+          },
+          {
+            "mask": "loss_sum_degree_64",
+            "gain": 343.00136938352864,
+            "range": "fit_1_125",
+            "boosts": 1,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 17,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.8235090654750856,
+              "max_embedding_error_in_range": 0.07267017226665176
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 0,
+              "max_mask_l1_error_in_range": 0.5653991843895678,
+              "max_embedding_error_in_range": 0.07215241363951141
+            }
+          },
+          {
+            "mask": "product",
+            "gain": 343.00136938352864,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 7,
+            "modeled_total_multiplicative_depth": 23,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 5.952663569840282e-07,
+              "max_embedding_error_in_range": 5.2995646178735645e-08
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 1.777505331777416e-08,
+              "max_embedding_error_in_range": 4.1427549238304273e-10
+            }
+          },
+          {
+            "mask": "squared_loss_product",
+            "gain": 343.00136938352864,
+            "range": "fit_1_125",
+            "boosts": 2,
+            "polishes": 1,
+            "mask_multiplicative_depth": 9,
+            "modeled_total_multiplicative_depth": 25,
+            "calibration": {
+              "cases": 12,
+              "within_polynomial_range": 12,
+              "winner_matches": 12,
+              "passed": 12,
+              "max_mask_l1_error_in_range": 5.315330530120297e-13,
+              "max_embedding_error_in_range": 6.417782971723796e-14
+            },
+            "heldout": {
+              "cases": 8,
+              "within_polynomial_range": 6,
+              "winner_matches": 6,
+              "passed": 6,
+              "max_mask_l1_error_in_range": 5.379301744913718e-16,
+              "max_embedding_error_in_range": 1.3877787807814457e-17
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "measured_approximate_prefix_replay": [
+    {
+      "scope": "Float64 replay of the current polynomial prefix with the remaining waves replaced by a single packed comparison stage. Both arms include the complete prefix mask and all tied-embedding coefficients. The exact-tail control forces the correct surviving lane. Ciphertext noise, device time, and refresh schedules are unmeasured.",
+      "archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+      "candidates": 32,
+      "serial_prefix_waves": 11,
+      "mask_l1_limit": 0.0002,
+      "embedding_error_limit": 2e-06,
+      "max_input_score_stress": 6e-06,
+      "outputs": {
+        "calibration": {
+          "prefix_in_range": 12,
+          "prefix_kept_score_winner": 12,
+          "serial": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 3.7407854591720024e-12,
+            "max_feedback_embedding_error": 3.3304160329627054e-13
+          },
+          "exact_tail": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 2.5224267119483557e-13,
+            "max_feedback_embedding_error": 1.1240151509322243e-14
+          },
+          "product": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 8.264511297539572e-11,
+            "max_feedback_embedding_error": 7.349937917682708e-12,
+            "suffix_winners_matched": 12,
+            "max_absolute_suffix_mask_difference": 4.136369025076192e-11
+          },
+          "squared_loss_product": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 1.9302041699506203e-07,
+            "max_feedback_embedding_error": 2.3304957312975185e-08,
+            "suffix_winners_matched": 12,
+            "max_absolute_suffix_mask_difference": 1.2867258404411144e-07
+          }
+        },
+        "heldout": {
+          "prefix_in_range": 8,
+          "prefix_kept_score_winner": 8,
+          "serial": {
+            "cases": 8,
+            "cases_in_polynomial_range": 6,
+            "full_mask_winners_matched": 6,
+            "passed": 6,
+            "max_full_mask_l1_error": 2.5451862839531714e-13,
+            "max_feedback_embedding_error": 1.1360539646488552e-14
+          },
+          "exact_tail": {
+            "cases": 8,
+            "cases_in_polynomial_range": 8,
+            "full_mask_winners_matched": 8,
+            "passed": 8,
+            "max_full_mask_l1_error": 2.5451862839531714e-13,
+            "max_feedback_embedding_error": 1.1360539646488552e-14
+          },
+          "product": {
+            "cases": 8,
+            "cases_in_polynomial_range": 8,
+            "full_mask_winners_matched": 8,
+            "passed": 8,
+            "max_full_mask_l1_error": 8.602007994795368e-13,
+            "max_feedback_embedding_error": 3.435673177469769e-14,
+            "suffix_winners_matched": 8,
+            "max_absolute_suffix_mask_difference": 4.716227408607665e-13
+          },
+          "squared_loss_product": {
+            "cases": 8,
+            "cases_in_polynomial_range": 8,
+            "full_mask_winners_matched": 8,
+            "passed": 8,
+            "max_full_mask_l1_error": 2.5451862839531714e-13,
+            "max_feedback_embedding_error": 1.1360539646488552e-14,
+            "suffix_winners_matched": 8,
+            "max_absolute_suffix_mask_difference": 1.5281081708565758e-22
+          }
+        }
+      }
+    },
+    {
+      "scope": "Float64 replay of the current polynomial prefix with the remaining waves replaced by a single packed comparison stage. Both arms include the complete prefix mask and all tied-embedding coefficients. The exact-tail control forces the correct surviving lane. Ciphertext noise, device time, and refresh schedules are unmeasured.",
+      "archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+      "candidates": 128,
+      "serial_prefix_waves": 9,
+      "mask_l1_limit": 0.0002,
+      "embedding_error_limit": 2e-06,
+      "max_input_score_stress": 6e-06,
+      "outputs": {
+        "calibration": {
+          "prefix_in_range": 12,
+          "prefix_kept_score_winner": 12,
+          "serial": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 3.7407854591720024e-12,
+            "max_feedback_embedding_error": 3.3304160329627054e-13
+          },
+          "exact_tail": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 2.220446049250313e-16,
+            "max_feedback_embedding_error": 4.787898567544133e-17
+          },
+          "product": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 8.289247066527193e-11,
+            "max_feedback_embedding_error": 7.348423204681237e-12,
+            "suffix_winners_matched": 12,
+            "max_absolute_suffix_mask_difference": 4.1611047940648405e-11
+          },
+          "squared_loss_product": {
+            "cases": 12,
+            "cases_in_polynomial_range": 12,
+            "full_mask_winners_matched": 12,
+            "passed": 12,
+            "max_full_mask_l1_error": 1.9302041699506203e-07,
+            "max_feedback_embedding_error": 2.3304957312975185e-08,
+            "suffix_winners_matched": 12,
+            "max_absolute_suffix_mask_difference": 1.2867258404411144e-07
+          }
+        },
+        "heldout": {
+          "prefix_in_range": 8,
+          "prefix_kept_score_winner": 8,
+          "serial": {
+            "cases": 8,
+            "cases_in_polynomial_range": 6,
+            "full_mask_winners_matched": 6,
+            "passed": 6,
+            "max_full_mask_l1_error": 2.5451862839531714e-13,
+            "max_feedback_embedding_error": 1.1360539646488552e-14
+          },
+          "exact_tail": {
+            "cases": 8,
+            "cases_in_polynomial_range": 8,
+            "full_mask_winners_matched": 8,
+            "passed": 8,
+            "max_full_mask_l1_error": 5.551115123125783e-17,
+            "max_feedback_embedding_error": 2.4349154557069718e-17
+          },
+          "product": {
+            "cases": 8,
+            "cases_in_polynomial_range": 8,
+            "full_mask_winners_matched": 8,
+            "passed": 8,
+            "max_full_mask_l1_error": 1.1065592886437623e-12,
+            "max_feedback_embedding_error": 1.270515057899355e-13,
+            "suffix_winners_matched": 8,
+            "max_absolute_suffix_mask_difference": 7.179812300250887e-13
+          },
+          "squared_loss_product": {
+            "cases": 8,
+            "cases_in_polynomial_range": 8,
+            "full_mask_winners_matched": 8,
+            "passed": 8,
+            "max_full_mask_l1_error": 5.551115123125783e-17,
+            "max_feedback_embedding_error": 2.4349154557069718e-17,
+            "suffix_winners_matched": 8,
+            "max_absolute_suffix_mask_difference": 1.5281081708565758e-22
+          }
+        }
+      }
+    }
+  ]
+}
