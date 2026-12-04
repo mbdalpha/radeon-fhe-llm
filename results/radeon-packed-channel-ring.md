@@ -49,6 +49,27 @@ To repeat the isolated CPU check, build the test binary from the same source and
 
 The [combined cache recipe](radeon-modup.md#use-compact-archives-with-the-smaller-channel-ring) prepares separate channel archives for the two ring configurations and reuses the time-mix archives.
 
+## Check the smaller channel inside two trained blocks
+
+The RX 5700 XT evaluated blocks 15 and 16 at two consecutive encrypted positions. At each position, both channel rings used the same live normalized ciphertext. The evaluator carried the smaller ring's result through the residual into the next block and retained encrypted time state between positions. Block 15 used sequential normalization and block 16 shared normalization between branches.
+
+The smaller ring finished first in four of four paired channel timings. The channel median was 41.02 s at degree 65,536 and 20.77 s at degree 32,768, including both switches in the smaller arm. The respective ranges were 37.14–47.13 s and 18.09–22.80 s. Each arm ran 64 GPU projection groups per pair. The timings cover the channel branch in one session, including neither model enrollment nor the rest of the block. The test did not profile the cause of the timing variation. [Raw pairs and summaries](radeon-packed-channel-ring-live.json)
+
+The largest difference between the two channel paths was 3.52 × 10⁻⁶ across all 32,768 physical slots per check. The largest error in the 4,096 block-output values was 2.41 × 10⁻⁶ against the trained fixture. The test completed four bootstraps with zero GPU modulus-down fallbacks. Full-model latency and the bridge keys' joint security remain open.
+
+Start with the channel benchmark source above. Prepare the five-position export and normalization fits for blocks 15 through 17 using the [shared-normalization recipe](radeon-5700xt.md#share-input-normalization-across-both-model-branches). Use the first two blocks and positions from that export. Check the reference and weight file hashes against the result.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-packed-channel-ring-live-test.patch"
+
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=11GiB \
+	RADEON_TEST_GPU='RX 5700 XT' RADEON_SMALL_CHANNEL_EXPORT="$run/export" \
+	RADEON_VARIANCE_BIAS_FITS="$run/fits.json" \
+	RADEON_SMALL_CHANNEL_LIVE_REPORT="$run/packed-channel-ring-live.json" \
+	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 45m \
+	-modfile "$run/evaluator.mod" -run '^TestRadeonPackedChannelSmallerRingLive$' .
+```
+
 ## Use fixed time projections with smaller channels
 
 The model ring still owns the time recurrence and residual. Both channel layouts can reuse the fixed time projection archives. Changing the channel ring opens separate channel archives. The final block retains its position-dependent time input and reuses its fixed readout archive. An isolated CPU check compared 3,194,880 projection residues against fresh encodings in eight cold, warm, and final-block cases. Every comparison matched. The test used the production ring degrees and synthetic projections with 64 model channels. [CPU evidence and patch digests](radeon-static-mixed-channel.json)

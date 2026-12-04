@@ -1,0 +1,99 @@
+{
+  "checks": [
+    {
+      "block": 15,
+      "frame": 1,
+      "first_ring": 65536,
+      "live_input_level": 6,
+      "large_gpu_groups": 64,
+      "small_gpu_groups": 64,
+      "large_channel_seconds": 47.133570324,
+      "small_channel_with_switches_seconds": 21.863628834,
+      "max_expanded_complex_channel_difference": 3.5102838308314154e-06,
+      "block_output_error": {
+        "max_absolute": 2.407450064041e-06,
+        "relative_rms": 5.347045363830186e-05
+      }
+    },
+    {
+      "block": 15,
+      "frame": 2,
+      "first_ring": 32768,
+      "live_input_level": 6,
+      "large_gpu_groups": 64,
+      "small_gpu_groups": 64,
+      "large_channel_seconds": 40.181541419,
+      "small_channel_with_switches_seconds": 18.087735548,
+      "max_expanded_complex_channel_difference": 2.557499518271571e-06,
+      "block_output_error": {
+        "max_absolute": 2.0127123186927665e-06,
+        "relative_rms": 5.4573726124857034e-05
+      }
+    },
+    {
+      "block": 16,
+      "frame": 1,
+      "first_ring": 32768,
+      "live_input_level": 6,
+      "large_gpu_groups": 64,
+      "small_gpu_groups": 64,
+      "large_channel_seconds": 41.864762548,
+      "small_channel_with_switches_seconds": 22.798436308,
+      "max_expanded_complex_channel_difference": 3.247079415115192e-06,
+      "block_output_error": {
+        "max_absolute": 2.0911215587136878e-06,
+        "relative_rms": 6.0870679820642574e-05
+      }
+    },
+    {
+      "block": 16,
+      "frame": 2,
+      "first_ring": 65536,
+      "live_input_level": 6,
+      "large_gpu_groups": 64,
+      "small_gpu_groups": 64,
+      "large_channel_seconds": 37.136844308,
+      "small_channel_with_switches_seconds": 19.673822036,
+      "max_expanded_complex_channel_difference": 2.461389857747761e-06,
+      "block_output_error": {
+        "max_absolute": 1.8056468187466895e-06,
+        "relative_rms": 7.136282507802672e-05
+      }
+    }
+  ],
+  "device": "RX 5700 XT",
+  "expanded_channel_slots_per_check": 32768,
+  "fixture_sha256": [
+    "bbe3e05a168b0b1b62d5c21e2c8b283e73432f0b09911a0a9007f5f63de4fbc8",
+    "5b91a3bf47702170ee8ca0c9394aa567a164111a65d8bb55a58b63500f5bd27d"
+  ],
+  "gpu_key_switches": 88,
+  "gpu_modulus_down_fallbacks": 0,
+  "gpu_modulus_downs": 136,
+  "hidden_values_per_check": 1024,
+  "refreshes": 4,
+  "scope": "Two trained blocks and two consecutive encrypted positions. Both channel rings receive the live normalized ciphertext. The smaller arm feeds the block residual and the next block.",
+  "switch_key_bytes": 29360752,
+  "weights_sha256": [
+    "927f5b8714e81096101605930a7ed3b1aa8a163ca37c7ecbe38292568a35710e",
+    "f967f41a11bda44c1d85028211d7a63b58c974ed62073267a4e8c22d3e85ce86"
+  ],
+  "source_patch_sha256": "00de3e4fa1d10713b4444c051af85220dda910a502d570616eb3110c339459fa",
+  "summary": {
+    "timed_pairs": 4,
+    "smaller_ring_wins": 4,
+    "large_channel_seconds": {
+      "median": 41.0231519835,
+      "min": 37.136844308,
+      "max": 47.133570324
+    },
+    "small_channel_with_switches_seconds": {
+      "median": 20.768725435,
+      "min": 18.087735548,
+      "max": 22.798436308
+    },
+    "median_paired_latency_reduction": 0.5031845460647493,
+    "largest_channel_difference": 3.5102838308314154e-06,
+    "largest_block_output_error": 2.407450064041e-06
+  }
+}
