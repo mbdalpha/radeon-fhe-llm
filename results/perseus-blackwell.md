@@ -241,17 +241,19 @@ CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 RAYON_NUM_THREA
 
 The compact evaluator adds one dense bootstrap at the start of block 0. The output lands at level 24. The revised placement updates the affected level pins and preserves the six original refresh routes. The strict compiler accepted all 12 blocks and the vocabulary head. Block 1 still starts at level 42.
 
-On one RTX PRO 6000, the control and compact evaluators each completed six requests over a Unix socket. Both evaluators ran as a separate user from the client and reported that they held no secret key. Each profile matched all 24 reference tokens on the two repeated public prompts. The compact profile reduced upload per position by 82.8%. Each session still sent about 8.3 GB of evaluation keys. [GPU measurements](perseus-heat-compact-gpu.json)
+On one RTX PRO 6000, the control and compact evaluators each completed six requests over a Unix socket. Both evaluators ran as a separate user from the client and reported that they held no secret key. Each profile matched four generated tokens on each of two public prompts in three repeats. The compact profile reduced the encrypted input frame size per position by 82.8%. Each reply was about 2.10 MB, and each session sent about 8.3 GB of evaluation keys. [GPU measurements](perseus-heat-compact-gpu.json)
 
-The median warm position took 1.28 s for the control and 1.22 s for the compact profile, over 36 positions per profile. The ranges were 1.24 to 2.89 s and 1.20 to 3.08 s. The control group ran first, followed by the compact group. The result establishes token parity and the byte reduction on GPU. It does not isolate a compute speedup or measure latency over a remote link.
+The timing sample includes all 36 positions from requests 2 through 6 in each profile, including the first position of each of those requests. The control median was 1.28 s and the range was 1.24 to 2.89 s. The compact median was 1.22 s and the range was 1.20 to 3.08 s. The control group ran first, followed by the compact group. The fixed run order leaves the compute effect of the input change unresolved.
 
-Use the archived capped HEAT placement from the diagnostic. Its original `block_0_placement.json` has SHA-256 `a466791e725bb38e3b8788ec78860417a56dfb82bcfc17fe48475b801a93f0c4`. Copy the plan and apply the [compact placement patch](heat-compact-block0.patch). Start the [experimental evaluator](../transformer/serve_compact_probe.py) with the patched plan. Use `client_greedy.py` with that plan and `--session-positions 8`, as in the key reuse example. The client reads the level from the evaluator and uses the existing seeded wire format.
+Use the archived capped HEAT placement from the diagnostic. Its original `block_0_placement.json` has SHA-256 `a466791e725bb38e3b8788ec78860417a56dfb82bcfc17fe48475b801a93f0c4`. Copy the plan and apply the compact placement patch. Start the experimental evaluator from the benchmark revision. Run `client_greedy.py` from that same revision with the patched plan and `--session-positions 8`. The client reads the input level from the evaluator and uses the existing seeded wire format. [Compact placement patch](heat-compact-block0.patch)
 
 ```bash
+compact_source="$run/compact-input-source"
+git -C "$radeon_repo" worktree add --detach "$compact_source" 0372e0d24b9b42824e30992a536d6fed8037be94
 compact="$run/compact-plan"
 cp -a "$plan" "$compact"
-patch --directory "$compact" -p1 < "$radeon_repo/results/heat-compact-block0.patch"
-CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_compact_probe.py" \
+patch --directory "$compact" -p1 < "$compact_source/results/heat-compact-block0.patch"
+CUDA_VISIBLE_DEVICES=0 python -u "$compact_source/transformer/serve_compact_probe.py" \
   --socket "$run/compact.sock" --plan "$compact" --weights "$model/weights.bin.zip" \
   --work-dir "$run/compact-server"
 ```
@@ -432,15 +434,17 @@ Use the patched folded plan from the scoped-key experiment. Run `serve_compact_p
 
 The evaluator runs the 12 encrypted blocks and returns the last block's encrypted activation. The client decrypts it, applies the final LayerNorm, and computes vocabulary logits with the tied embeddings it already holds. The encrypted KV cache stays on the evaluator. The compiler drops the vocabulary stage and its five bootstraps.
 
-Five matched pairs alternated the two profiles on one RTX PRO 6000. The client and evaluator used separate OS users and communicated over a Unix socket. Each profile matched all 40 generated token IDs, from two public prompts in each session. The evaluator reported `has_secret: false` on every session. [Measurements](perseus-heat-client-head.json)
+Five matched pairs alternated the two profiles on one RTX PRO 6000. The client and evaluator used separate OS users and communicated over a Unix socket. Each profile matched four generated tokens on each of two public prompts in every session. The evaluator reported `has_secret: false` on every session. [Measurements](perseus-heat-client-head.json)
 
 The median of the five warm client position medians fell from 1.121 to 1.073 seconds. The session medians ranged from 1.119 to 1.130 seconds with the encrypted head and from 1.068 to 1.077 seconds with the client head. The measured evaluator forward and export time fell from 1.103 to 1.045 seconds. Exported replies remained about 2.10 MB. The median key bundle fell by 168.2 MB to 6.60 GB. These timings exclude the initial connection setup and the first position of each session.
 
-Apply the [client head patch](perseus-heat-client-head.patch) in the pinned Perseus checkout, after the two folded normalization patches. Use the compact folded plan from the scoped-key experiment. The folded export produces `head.npz` beside `client.npz`.
+Use the benchmark revision for both the client and evaluator commands. Apply the client head patch in the pinned Perseus checkout, after the two folded normalization patches. Use the compact folded plan from the scoped-key experiment. The folded export produces `head.npz` beside `client.npz`. [Client head patch](perseus-heat-client-head.patch)
 
 ```bash
-patch --directory "$perseus" -p1 < "$radeon_repo/results/perseus-heat-client-head.patch"
-CUDA_VISIBLE_DEVICES=0 python -u "$radeon_repo/transformer/serve_hidden_probe.py" \
+head_source="$run/client-head-source"
+git -C "$radeon_repo" worktree add --detach "$head_source" c0b8317188ca0fc189796d51b1df47de16eaf7cc
+patch --directory "$perseus" -p1 < "$head_source/results/perseus-heat-client-head.patch"
+CUDA_VISIBLE_DEVICES=0 python -u "$head_source/transformer/serve_hidden_probe.py" \
   --socket "$run/hidden.sock" --plan "$compact" --weights "$decode/folded/weights.bin.zip" \
   --work-dir "$run/hidden-server"
 ```
@@ -449,7 +453,7 @@ In the client environment, send the same public prompts as in the split check. P
 
 ```bash
 printf '%s\n' '[464,3139,286,4881,318]' '[5211,345,892]' | \
-  python "$radeon_repo/transformer/client_greedy.py" --socket "$run/hidden.sock" \
+  python "$head_source/transformer/client_greedy.py" --socket "$run/hidden.sock" \
   --plan "$compact" --embeddings "$decode/folded/client.npz" --local-head "$decode/folded/head.npz" \
   --work "$run/hidden-client" --session-positions 8 --tokens 4 --threads 2
 ```
