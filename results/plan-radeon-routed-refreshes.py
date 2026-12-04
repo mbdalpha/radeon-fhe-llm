@@ -44,12 +44,12 @@ def tournament(boosts_by_fold, score_level, reserve):
     return product_level(factors), refreshes
 
 
-def routed(group_boosts, local_boosts, layout, broadcast_level, reserve):
+def routed(group_boosts, local_boosts, layout, broadcast_level, reserve, *, local_reserve=5):
     level_cost = {"direct": 1, "factored": 2}[layout]
     group_level, group_calls = tournament(group_boosts, 0, reserve)
     restore = int(group_level < broadcast_level)
     gate_level = broadcast_level - level_cost
-    local_level, local_calls = tournament(local_boosts, gate_level - 1, 5)
+    local_level, local_calls = tournament(local_boosts, gate_level - 1, local_reserve)
     mask_level = min(gate_level, local_level) - 1
     return {
         "group_mask_level_before_broadcast": group_level,

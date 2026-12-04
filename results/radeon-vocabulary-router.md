@@ -137,3 +137,23 @@ git -C "$evaluator" apply "$patches/radeon-router-rotation-test.patch"
 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$run/evaluator.mod" -run '^TestRoutedRotationKeyPlan$' .
 ```
+
+## Compare group counts at full vocabulary width
+
+Three layouts pack the same 50,277 trained logits into 65,536 positions. The factored broadcasts map both complex lanes to the correct group across every physical slot. The screen tries token-ID order and a fixed permutation. It sets gains, comparison depths, and level reserves on six calibration rows before reading four held-out rows. The comparison uses exact group maxima as the router input.
+
+| Groups × local slots | Factored broadcast diagonals | Passing order | Modeled sparse refreshes for passing order |
+| --- | ---: | --- | ---: |
+| 64 × 1,024 | 30 | None |  |
+| 128 × 512 | 46 | Fixed permutation | 31 |
+| 256 × 256 | 62 | Both orders | 28 |
+
+The 64-group permutation kept an accurate mask on the four ordinary holdout rows but exceeded the polynomial interval on one row. The 128-group token-ID order passed all four ordinary rows and missed a row under each of the three stress tests. All qualifying factored schedules modeled one wide refresh. The existing 256-group layout remains the device comparison candidate. The diagonal counts cover the broadcast maps, and the refresh counts come from a level replay. The comparison leaves device latency and learned routing accuracy open. [Replay cases and level budgets](radeon-routed-geometries.json)
+
+Use the score archive from the earlier calibration replay.
+
+```bash
+env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+	python results/screen-radeon-routed-geometries.py \
+	--scores "$scores" --out "$run/router-geometries.json"
+```

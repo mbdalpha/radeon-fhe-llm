@@ -1,0 +1,1290 @@
+{
+  "scope": "Full-width broadcast index checks, float64 oracle routing with trained scores, and a CKKS level replay.",
+  "score_archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "calibration_rows": 6,
+  "heldout_rows": 4,
+  "calibration_mask_l1_limit": 3e-05,
+  "geometry": {
+    "64": {
+      "local_width": 1024,
+      "broadcasts": {
+        "direct": {
+          "slots": [
+            32768
+          ],
+          "diagonals": [
+            1087
+          ]
+        },
+        "factored": {
+          "radices": [
+            8,
+            8
+          ],
+          "slots": [
+            8192,
+            32768
+          ],
+          "diagonals": [
+            15,
+            15
+          ]
+        }
+      },
+      "schedules": {
+        "token_order": {
+          "direct": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              256,
+              256,
+              256,
+              256
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              128,
+              128,
+              256,
+              128,
+              256,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 6,
+            "broadcast_input_level": 3,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 5,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                2,
+                3,
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 10,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 21
+              }
+            },
+            "heldout_passed": {
+              "natural": 3,
+              "oracle_group": 3,
+              "token_6e-06": 3,
+              "token_1e-05": 3
+            },
+            "passes_holdout": false,
+            "max_heldout_mask_l1": 0.6665725292802068,
+            "heldout_failures": {
+              "natural": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "oracle_group": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "token_6e-06": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "token_1e-05": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              }
+            }
+          },
+          "factored": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              256,
+              256,
+              256,
+              256
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              128,
+              128,
+              256,
+              128,
+              256,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 6,
+            "broadcast_input_level": 4,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 5,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                2,
+                3,
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 10,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 21
+              }
+            },
+            "heldout_passed": {
+              "natural": 3,
+              "oracle_group": 3,
+              "token_6e-06": 3,
+              "token_1e-05": 3
+            },
+            "passes_holdout": false,
+            "max_heldout_mask_l1": 0.6665725292802068,
+            "heldout_failures": {
+              "natural": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "oracle_group": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "token_6e-06": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "token_1e-05": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              }
+            }
+          }
+        },
+        "fixed_permutation": {
+          "direct": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              256,
+              256,
+              256,
+              512,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              2,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              2,
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 5,
+            "broadcast_input_level": 3,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 3,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                1
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 10,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 19
+              }
+            },
+            "heldout_passed": {
+              "natural": 3,
+              "oracle_group": 3,
+              "token_6e-06": 3,
+              "token_1e-05": 3
+            },
+            "passes_holdout": false,
+            "max_heldout_mask_l1": 4.440892098500626e-16,
+            "heldout_failures": {
+              "natural": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "oracle_group": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "token_6e-06": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "token_1e-05": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              }
+            }
+          },
+          "factored": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              256,
+              256,
+              256,
+              512,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              2,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              2,
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 5,
+            "broadcast_input_level": 4,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 3,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                1
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 10,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 19
+              }
+            },
+            "heldout_passed": {
+              "natural": 3,
+              "oracle_group": 3,
+              "token_6e-06": 3,
+              "token_1e-05": 3
+            },
+            "passes_holdout": false,
+            "max_heldout_mask_l1": 4.440892098500626e-16,
+            "heldout_failures": {
+              "natural": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "oracle_group": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "token_6e-06": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "token_1e-05": {
+                "outside_interval": 1,
+                "mask_above_limit": 0,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    "128": {
+      "local_width": 512,
+      "broadcasts": {
+        "direct": {
+          "slots": [
+            32768
+          ],
+          "diagonals": [
+            639
+          ]
+        },
+        "factored": {
+          "radices": [
+            16,
+            8
+          ],
+          "slots": [
+            8192,
+            32768
+          ],
+          "diagonals": [
+            31,
+            15
+          ]
+        }
+      },
+      "schedules": {
+        "token_order": {
+          "direct": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              256,
+              256,
+              256,
+              256,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              64,
+              128,
+              128,
+              256,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              2,
+              1
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 6,
+            "broadcast_input_level": 3,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 5,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                3,
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 12,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 19
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 3,
+              "token_6e-06": 3,
+              "token_1e-05": 3
+            },
+            "passes_holdout": false,
+            "max_heldout_mask_l1": 0.08523976110604142,
+            "heldout_failures": {
+              "oracle_group": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "token_6e-06": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "token_1e-05": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              }
+            }
+          },
+          "factored": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              256,
+              256,
+              256,
+              256,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              64,
+              128,
+              128,
+              256,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              2,
+              1
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 6,
+            "broadcast_input_level": 4,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 5,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                3,
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 12,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 19
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 3,
+              "token_6e-06": 3,
+              "token_1e-05": 3
+            },
+            "passes_holdout": false,
+            "max_heldout_mask_l1": 0.08523976110604142,
+            "heldout_failures": {
+              "oracle_group": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 0
+              },
+              "token_6e-06": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              },
+              "token_1e-05": {
+                "outside_interval": 0,
+                "mask_above_limit": 1,
+                "wrong_mask_winner": 0,
+                "wrong_reply": 1
+              }
+            }
+          }
+        },
+        "fixed_permutation": {
+          "direct": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              128,
+              256,
+              256,
+              512,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 6,
+            "broadcast_input_level": 3,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 5,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 12,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 18
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 4,
+              "token_6e-06": 4,
+              "token_1e-05": 4
+            },
+            "passes_holdout": true,
+            "max_heldout_mask_l1": 7.216449660063518e-16,
+            "heldout_failures": {}
+          },
+          "factored": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              128,
+              256,
+              256,
+              512,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 6,
+            "broadcast_input_level": 4,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 5,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2,
+                2
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 12,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 18
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 4,
+              "token_6e-06": 4,
+              "token_1e-05": 4
+            },
+            "passes_holdout": true,
+            "max_heldout_mask_l1": 7.216449660063518e-16,
+            "heldout_failures": {}
+          }
+        }
+      }
+    },
+    "256": {
+      "local_width": 256,
+      "broadcasts": {
+        "direct": {
+          "slots": [
+            32768
+          ],
+          "diagonals": [
+            511
+          ]
+        },
+        "factored": {
+          "radices": [
+            16,
+            16
+          ],
+          "slots": [
+            4096,
+            32768
+          ],
+          "diagonals": [
+            31,
+            31
+          ]
+        }
+      },
+      "schedules": {
+        "token_order": {
+          "direct": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              128,
+              256,
+              128,
+              256,
+              512,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 5,
+            "broadcast_input_level": 3,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 2,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                1
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 14,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 13
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 4,
+              "token_6e-06": 4,
+              "token_1e-05": 4
+            },
+            "passes_holdout": true,
+            "max_heldout_mask_l1": 3.9479530755670567e-13,
+            "heldout_failures": {}
+          },
+          "factored": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              128,
+              256,
+              128,
+              256,
+              512,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              2,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 5,
+            "broadcast_input_level": 4,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 2,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                1
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 14,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 13
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 4,
+              "token_6e-06": 4,
+              "token_1e-05": 4
+            },
+            "passes_holdout": true,
+            "max_heldout_mask_l1": 3.9479530755670567e-13,
+            "heldout_failures": {}
+          }
+        },
+        "fixed_permutation": {
+          "direct": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              128,
+              128,
+              256,
+              512,
+              256,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              2,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 5,
+            "broadcast_input_level": 3,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 2,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                1
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 14,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 13
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 4,
+              "token_6e-06": 4,
+              "token_1e-05": 4
+            },
+            "passes_holdout": true,
+            "max_heldout_mask_l1": 5.551115123125783e-16,
+            "heldout_failures": {}
+          },
+          "factored": {
+            "calibrated": true,
+            "group_gains": [
+              128,
+              128,
+              128,
+              128,
+              256,
+              512,
+              256,
+              512
+            ],
+            "local_gains": [
+              32,
+              64,
+              64,
+              128,
+              128,
+              128,
+              128,
+              128
+            ],
+            "group_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              2,
+              2
+            ],
+            "local_boosts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "group_reserve": 4,
+            "local_reserve": 5,
+            "broadcast_input_level": 4,
+            "level_replay": {
+              "group_mask_level_before_broadcast": 2,
+              "local_mask_level": 2,
+              "vocabulary_mask_level": 1,
+              "reply_level": 0,
+              "group_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                2
+              ],
+              "local_refreshes_by_fold": [
+                2,
+                1,
+                2,
+                2,
+                1,
+                2,
+                2,
+                1
+              ],
+              "refreshes": {
+                "paired_score_refreshes": 1,
+                "group_comparison_refreshes": 14,
+                "group_mask_level_restorations": 1,
+                "local_comparison_refreshes": 13
+              }
+            },
+            "heldout_passed": {
+              "natural": 4,
+              "oracle_group": 4,
+              "token_6e-06": 4,
+              "token_1e-05": 4
+            },
+            "passes_holdout": true,
+            "max_heldout_mask_l1": 5.551115123125783e-16,
+            "heldout_failures": {}
+          }
+        }
+      }
+    }
+  }
+}
