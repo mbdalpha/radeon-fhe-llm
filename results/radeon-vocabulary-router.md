@@ -194,3 +194,24 @@ env RADEON_ROUTER_SCORE_FIXTURE="$run/router-boost-vectors.json" \
 	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$modfile" -run '^TestRoutedRealScoreMasks$' .
 ```
+
+## Screen fixed-point signs for a scheme-switched selector
+
+The existing full-vocabulary selector folds opposite halves in 16 waves. The first wave compares the two CKKS lanes and forces the valid token in each pair with padding. A scheme-switched candidate would evaluate the sign of a fixed-point score difference and use the encrypted bit to select a winner. OpenFHE exposes a CKKS-to-FHEW comparison that returns to CKKS. A Radeon integration still needs a compatible key and ciphertext conversion path. [OpenFHE comparison example](https://github.com/openfheorg/openfhe-development/blob/v1.6.1/src/pke/examples/scheme-switching.cpp)
+
+The screen propagates intervals for possible winners through the complete 50,277-token tournament. Each interval includes input score error and ambiguity from rounding a difference to zero. The screen also checks that rounding cannot wrap a signed difference out of range. It fits the signed range and selects the smallest tested width on six calibration rows. The four held-out rows come from consecutive replies to one public prompt.
+
+| Scaling with up to 6 × 10⁻⁶ input error per score | Bits selected on calibration | Calibration winners guaranteed | Held-out winners guaranteed |
+|---|---:|---:|---:|
+| One range for all waves | 11 | 6 of 6 | 4 of 4 |
+| One range per wave | 7 | 6 of 6 | 3 of 4 |
+
+One held-out row needs a wider signed range than the per-wave fit allows. With the uniform range and zero input error, 10 bits covered all six calibration and four held-out rows. The screen assumes ideal selection after each sign. Ciphertext switching error, encrypted mask precision, and latency require measurement. [Precision sweep](radeon-fixed-point-selector.json)
+
+The last eight waves contain 255 valid comparisons and accounted for 14 of the 28 refreshes in the earlier full-width CKKS run. A first encrypted comparison can start at that boundary, evaluate the remaining signs, and check the returned token mask and tied-embedding feedback. [Measured CKKS refresh counts](radeon-short-comparisons-device.json)
+
+Use the saved score archive from the replay above to repeat the screen.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-fixed-point-selector.py "$scores"
+```

@@ -1,0 +1,408 @@
+{
+  "scope": "Plaintext interval bounds on a 16-wave, opposite-half tournament with ideal exact selection after each sign. Includes nearest rounding and bounded error on input scores. Excludes later ciphertext errors, conversion, masking, and latency.",
+  "archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "vocabulary": 50277,
+  "calibration_rows": 6,
+  "heldout_rows": 4,
+  "minimum_score_gap": {
+    "calibration": 2.2971780615756165e-05,
+    "heldout": 3.3367579691782716e-05
+  },
+  "valid_comparisons_per_wave": [
+    17509,
+    16384,
+    8192,
+    4096,
+    2048,
+    1024,
+    512,
+    256,
+    128,
+    64,
+    32,
+    16,
+    8,
+    4,
+    2,
+    1
+  ],
+  "uniform_signed_half_range": 0.015625,
+  "per_wave_signed_half_ranges": [
+    0.015625,
+    0.015625,
+    0.015625,
+    0.0078125,
+    0.0078125,
+    0.0078125,
+    0.0078125,
+    0.0078125,
+    0.0078125,
+    0.00390625,
+    0.00390625,
+    0.00390625,
+    0.00390625,
+    0.001953125,
+    0.00390625,
+    0.0009765625
+  ],
+  "uniform_comparison": [
+    {
+      "input_error_bound_per_score": 0.0,
+      "minimum_width_selected_on_calibration": {
+        "comparison_bits": 10,
+        "calibration_range_passed": 6,
+        "calibration_winner_guaranteed": 6,
+        "heldout_range_passed": 4,
+        "heldout_winner_guaranteed": 4
+      },
+      "width_sweep": [
+        {
+          "comparison_bits": 6,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 2,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 2
+        },
+        {
+          "comparison_bits": 7,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 4,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 8,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 4,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 9,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 5,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 10,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 11,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 12,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 13,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 14,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 15,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 16,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        }
+      ]
+    },
+    {
+      "input_error_bound_per_score": 6e-06,
+      "minimum_width_selected_on_calibration": {
+        "comparison_bits": 11,
+        "calibration_range_passed": 6,
+        "calibration_winner_guaranteed": 6,
+        "heldout_range_passed": 4,
+        "heldout_winner_guaranteed": 4
+      },
+      "width_sweep": [
+        {
+          "comparison_bits": 6,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 2,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 2
+        },
+        {
+          "comparison_bits": 7,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 3,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 2
+        },
+        {
+          "comparison_bits": 8,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 4,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 9,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 5,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 10,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 5,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 11,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 12,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 13,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 14,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 15,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        },
+        {
+          "comparison_bits": 16,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 4,
+          "heldout_winner_guaranteed": 4
+        }
+      ]
+    }
+  ],
+  "per_wave_comparison": [
+    {
+      "input_error_bound_per_score": 0.0,
+      "minimum_width_selected_on_calibration": {
+        "comparison_bits": 6,
+        "calibration_range_passed": 6,
+        "calibration_winner_guaranteed": 6,
+        "heldout_range_passed": 3,
+        "heldout_winner_guaranteed": 3
+      },
+      "width_sweep": [
+        {
+          "comparison_bits": 6,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 7,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 8,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 9,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 10,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 11,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 12,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 13,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 14,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 15,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 16,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        }
+      ]
+    },
+    {
+      "input_error_bound_per_score": 6e-06,
+      "minimum_width_selected_on_calibration": {
+        "comparison_bits": 7,
+        "calibration_range_passed": 6,
+        "calibration_winner_guaranteed": 6,
+        "heldout_range_passed": 3,
+        "heldout_winner_guaranteed": 3
+      },
+      "width_sweep": [
+        {
+          "comparison_bits": 6,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 5,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 7,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 8,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 9,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 10,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 11,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 12,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 13,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 14,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 15,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        },
+        {
+          "comparison_bits": 16,
+          "calibration_range_passed": 6,
+          "calibration_winner_guaranteed": 6,
+          "heldout_range_passed": 3,
+          "heldout_winner_guaranteed": 3
+        }
+      ]
+    }
+  ]
+}
