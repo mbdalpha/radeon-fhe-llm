@@ -44,3 +44,17 @@ git -C "$evaluator" apply "$patches/radeon-client-reply-stream.patch"
 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
 	-run '^Test(AutonomousStreamsBeforeEvaluatorFinishes|AutonomousStreamControls|AutonomousStreamFlag)$' .
 ```
+
+## Reuse evaluation keys across prompts
+
+Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.
+
+The signed-bit session enrolls the evaluator with an `RCL2` request. Subsequent `RCB1` requests carry a request header and encrypted inputs. The evaluator reuses the enrolled keys and clears recurrent state for each prompt. The client keeps its secret keys and decrypts replies locally. The previous reply format can use the same session workflow with its `RCL1` enrollment tag.
+
+At ring degree 2,048, a separate evaluator with a synthetic recurrence returned 36 expected tokens across 18 prompts using six fresh key sets. The checks exercised state reset, completion acknowledgments, repeated enrollment, and attempts to change reply format mid-session. The full evaluator CLI and trained Radeon session still await verification. [Reduced-ring test evidence](radeon-signed-persistent-session.json)
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-signed-persistent-session.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
+	-run '^Test(PersistentAutonomousReplyFormats|PersistentAutonomousSessionBoundaries|PersistentReplyCLI)$' .
+```

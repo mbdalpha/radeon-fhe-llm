@@ -1,0 +1,770 @@
+diff --git a/ckks/autonomous_reply_format.go b/ckks/autonomous_reply_format.go
+index ced8482..21b10e7 100644
+--- a/ckks/autonomous_reply_format.go
++++ b/ckks/autonomous_reply_format.go
+@@ -10,6 +10,8 @@ import (
+ )
+ 
+ var signedBitGenerationTag = [4]byte{'R', 'C', 'B', '1'}
++var legacyAutonomousSessionTag = [4]byte{'R', 'C', 'L', '1'}
++var signedBitAutonomousSessionTag = [4]byte{'R', 'C', 'L', '2'}
+ 
+ type autonomousReplyFormat struct {
+ 	tag      [4]byte
+@@ -24,15 +26,26 @@ var (
+ 
+ func autonomousReplyFormatForTag(tag [4]byte) (autonomousReplyFormat, bool) {
+ 	switch tag {
+-	case encryptedGenerationTag:
++	case encryptedGenerationTag, legacyAutonomousSessionTag:
+ 		return legacyAutonomousReply, true
+-	case signedBitGenerationTag:
++	case signedBitGenerationTag, signedBitAutonomousSessionTag:
+ 		return signedBitAutonomousReply, true
+ 	default:
+ 		return autonomousReplyFormat{}, false
+ 	}
+ }
+ 
++func isAutonomousSessionTag(tag [4]byte) bool {
++	return tag == legacyAutonomousSessionTag || tag == signedBitAutonomousSessionTag
++}
++
++func (f autonomousReplyFormat) sessionTag() [4]byte {
++	if f == signedBitAutonomousReply {
++		return signedBitAutonomousSessionTag
++	}
++	return legacyAutonomousSessionTag
++}
++
+ func (f autonomousReplyFormat) parameters(model ckks.Parameters) (ckks.Parameters, error) {
+ 	if f.logScale == 0 {
+ 		return autonomousReplyParameters(model)
+diff --git a/ckks/autonomous_session.go b/ckks/autonomous_session.go
+new file mode 100644
+index 0000000..afae217
+--- /dev/null
++++ b/ckks/autonomous_session.go
+@@ -0,0 +1,153 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"encoding/binary"
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io"
++	"os"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const autonomousSessionComplete byte = 0xa1
++
++func serveAutonomousSession(r *bufio.Reader, w *bufio.Writer, params ckks.Parameters, request encryptedGenerationRequest,
++	prefix []*rlwe.Ciphertext, format autonomousReplyFormat, blocks int,
++	run func(encryptedGenerationRequest, []*rlwe.Ciphertext, []timeMixState) error,
++) error {
++	states := make([]timeMixState, blocks)
++	for ordinal := 1; ; ordinal++ {
++		clear(states)
++		if err := run(request, prefix, states); err != nil {
++			return err
++		}
++		if err := w.WriteByte(autonomousSessionComplete); err != nil {
++			return err
++		}
++		if err := w.Flush(); err != nil {
++			return err
++		}
++		fmt.Fprintf(os.Stderr, "Autonomous request %d complete\n", ordinal)
++		next, err := readEncryptedGenerationRequest(r)
++		if errors.Is(err, io.EOF) {
++			return nil
++		}
++		if err != nil {
++			return fmt.Errorf("read next encrypted request: %w", err)
++		}
++		if next.Tag != format.tag {
++			return fmt.Errorf("additional requests must retain the enrolled reply format and omit evaluation keys")
++		}
++		prefix = make([]*rlwe.Ciphertext, next.PrefixTokens)
++		for i := range prefix {
++			prefix[i], err = readBlockCiphertext(r, params)
++			if err != nil {
++				return fmt.Errorf("read next encrypted prompt token %d: %w", i+1, err)
++			}
++		}
++		request = next
++	}
++}
++
++func writeAutonomousSessionPrompt(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, count int,
++	inputs [][]float64, format autonomousReplyFormat,
++) error {
++	request := encryptedGenerationRequest{format.tag, uint32(len(inputs)), uint32(count)}
++	if err := writeEncryptedGenerationRequest(w, request); err != nil {
++		return err
++	}
++	encoder, encryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret)
++	wireBytes := int64(binary.Size(request))
++	for i, input := range inputs {
++		ct, err := encryptBlockInput(params, encoder, encryptor, input)
++		if err != nil {
++			return fmt.Errorf("encrypt prompt token %d: %w", i+1, err)
++		}
++		n, err := ct.WriteTo(w)
++		if err != nil {
++			return fmt.Errorf("send prompt token %d: %w", i+1, err)
++		}
++		wireBytes += n
++	}
++	if err := w.Flush(); err != nil {
++		return err
++	}
++	fmt.Fprintf(os.Stderr, "Autonomous continuation: %d bytes\n", wireBytes)
++	return nil
++}
++
++func readAutonomousSessionReplies(r *bufio.Reader, params ckks.Parameters, count int,
++	format autonomousReplyFormat,
++) ([]*rlwe.Ciphertext, error) {
++	replies, err := collectEncryptedReplyFrames(r, params, count, format.logSlots)
++	if err != nil {
++		return nil, err
++	}
++	complete, err := r.ReadByte()
++	if err != nil {
++		return nil, fmt.Errorf("read encrypted request completion: %w", err)
++	}
++	if complete != autonomousSessionComplete {
++		return nil, fmt.Errorf("unexpected encrypted request completion byte")
++	}
++	return replies, nil
++}
++
++func scanAutonomousSessionPrompts(source io.Reader) func() ([]int, error) {
++	scanner := bufio.NewScanner(source)
++	scanner.Buffer(make([]byte, 0, maxPromptJSONBytes+2), maxPromptJSONBytes+2)
++	return func() ([]int, error) {
++		if scanner.Scan() {
++			return readPrompt(bytes.NewReader(scanner.Bytes()))
++		}
++		if err := scanner.Err(); err != nil {
++			return nil, err
++		}
++		return nil, io.EOF
++	}
++}
++
++func completeAutonomousSession(r *bufio.Reader, w *bufio.Writer, out io.Writer,
++	params ckks.Parameters, secret *rlwe.SecretKey, replyParams ckks.Parameters, replySecret *rlwe.SecretKey,
++	count int, format autonomousReplyFormat, next func() ([]int, error), embeddings func([]int) [][]float64,
++	closeInput func() error, reap func() error,
++) error {
++	finish := func() error {
++		if err := closeInput(); err != nil {
++			return err
++		}
++		return finishEncryptedReplyStream(r, reap)
++	}
++	encode := json.NewEncoder(out)
++	decode := newAutonomousReplyDecoder(replyParams, replySecret, format)
++	for {
++		encrypted, err := readAutonomousSessionReplies(r, replyParams, count, format)
++		if err != nil {
++			return err
++		}
++		tokens, err := decodeAutonomousReplyBatch(encrypted, decode)
++		if err != nil {
++			return errors.Join(err, finish())
++		}
++		if err := encode.Encode(struct {
++			TokenIDs []int `json:"token_ids"`
++		}{tokens}); err != nil {
++			return errors.Join(err, finish())
++		}
++		prompt, err := next()
++		if errors.Is(err, io.EOF) {
++			return finish()
++		}
++		if err != nil {
++			return errors.Join(err, finish())
++		}
++		if err := writeAutonomousSessionPrompt(w, params, secret, count, embeddings(prompt), format); err != nil {
++			return err
++		}
++	}
++}
+diff --git a/ckks/autonomous_token_output.go b/ckks/autonomous_token_output.go
+index f9f1c1d..83262a2 100644
+--- a/ckks/autonomous_token_output.go
++++ b/ckks/autonomous_token_output.go
+@@ -61,16 +61,23 @@ func writeAutonomousReplyTokens(replies io.Writer, params ckks.Parameters, secre
+ func writeAutonomousFormattedReplies(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey,
+ 	encrypted []*rlwe.Ciphertext, format autonomousReplyFormat,
+ ) error {
+-	decode := newAutonomousReplyDecoder(params, secret, format)
++	tokens, err := decodeAutonomousReplyBatch(encrypted, newAutonomousReplyDecoder(params, secret, format))
++	if err != nil {
++		return err
++	}
++	return writeAutonomousTokenIDs(replies, tokens)
++}
++
++func decodeAutonomousReplyBatch(encrypted []*rlwe.Ciphertext, decode func(int, *rlwe.Ciphertext) (int, error)) ([]int, error) {
+ 	tokens := make([]int, len(encrypted))
+ 	for i, frame := range encrypted {
+ 		token, err := decode(i+1, frame)
+ 		if err != nil {
+-			return err
++			return nil, err
+ 		}
+ 		tokens[i] = token
+ 	}
+-	return writeAutonomousTokenIDs(replies, tokens)
++	return tokens, nil
+ }
+ 
+ func writeAutonomousTokenIDs(replies io.Writer, tokens []int) error {
+diff --git a/ckks/encrypted_generation.go b/ckks/encrypted_generation.go
+index 84931d9..3a66c1d 100644
+--- a/ckks/encrypted_generation.go
++++ b/ckks/encrypted_generation.go
+@@ -84,8 +84,19 @@ func readEncryptedReplyBatch(r *bufio.Reader, params ckks.Parameters, count int,
+ }
+ 
+ func readEncryptedReplyBatchWithLayout(r *bufio.Reader, params ckks.Parameters, count, logSlots int, reap func() error) ([]*rlwe.Ciphertext, error) {
++	replies, err := collectEncryptedReplyFrames(r, params, count, logSlots)
++	if err != nil {
++		return nil, err
++	}
++	if err := finishEncryptedReplyStream(r, reap); err != nil {
++		return nil, err
++	}
++	return replies, nil
++}
++
++func collectEncryptedReplyFrames(r *bufio.Reader, params ckks.Parameters, count, logSlots int) ([]*rlwe.Ciphertext, error) {
+ 	var replies []*rlwe.Ciphertext
+-	err := readEncryptedReplies(r, params, count, logSlots, reap, func(_ int, reply *rlwe.Ciphertext) {
++	err := readEncryptedReplyFrames(r, params, count, logSlots, func(_ int, reply *rlwe.Ciphertext) {
+ 		replies = append(replies, reply)
+ 	})
+ 	if err != nil {
+@@ -96,6 +107,15 @@ func readEncryptedReplyBatchWithLayout(r *bufio.Reader, params ckks.Parameters,
+ 
+ func readEncryptedReplies(r *bufio.Reader, params ckks.Parameters, count, logSlots int, reap func() error,
+ 	consume func(int, *rlwe.Ciphertext),
++) error {
++	if err := readEncryptedReplyFrames(r, params, count, logSlots, consume); err != nil {
++		return err
++	}
++	return finishEncryptedReplyStream(r, reap)
++}
++
++func readEncryptedReplyFrames(r *bufio.Reader, params ckks.Parameters, count, logSlots int,
++	consume func(int, *rlwe.Ciphertext),
+ ) error {
+ 	if count < 1 || count > maxEncryptedReplies {
+ 		return fmt.Errorf("encrypted reply count must be between 1 and %d", maxEncryptedReplies)
+@@ -110,6 +130,10 @@ func readEncryptedReplies(r *bufio.Reader, params ckks.Parameters, count, logSlo
+ 		}
+ 		consume(step, reply)
+ 	}
++	return nil
++}
++
++func finishEncryptedReplyStream(r *bufio.Reader, reap func() error) error {
+ 	if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
+ 		if err != nil {
+ 			return fmt.Errorf("read encrypted reply stream end: %w", err)
+diff --git a/ckks/generate.go b/ckks/generate.go
+index a4b6d42..354b2b9 100644
+--- a/ckks/generate.go
++++ b/ckks/generate.go
+@@ -11,14 +11,15 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
++const maxPromptJSONBytes = 4096
++
+ func readPrompt(source io.Reader) ([]int, error) {
+-	const maxPromptBytes = 4096
+-	data, err := io.ReadAll(io.LimitReader(source, maxPromptBytes+1))
++	data, err := io.ReadAll(io.LimitReader(source, maxPromptJSONBytes+1))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if len(data) > maxPromptBytes {
+-		return nil, fmt.Errorf("prompt JSON exceeds %d bytes", maxPromptBytes)
++	if len(data) > maxPromptJSONBytes {
++		return nil, fmt.Errorf("prompt JSON exceeds %d bytes", maxPromptJSONBytes)
+ 	}
+ 	var tokens []int
+ 	if err := json.Unmarshal(data, &tokens); err != nil {
+diff --git a/ckks/generate_autonomous.go b/ckks/generate_autonomous.go
+index f81df03..039b895 100644
+--- a/ckks/generate_autonomous.go
++++ b/ckks/generate_autonomous.go
+@@ -2,6 +2,7 @@ package main
+ 
+ import (
+ 	"bufio"
++	"errors"
+ 	"fmt"
+ 	"io"
+ 	"os"
+@@ -10,23 +11,43 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ )
+ 
++type autonomousDelivery uint8
++
++const (
++	batchAutonomousDelivery autonomousDelivery = iota
++	streamAutonomousDelivery
++	sessionAutonomousDelivery
++)
++
+ func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int,
+-	format autonomousReplyFormat, stream bool, prompt io.Reader, replies io.Writer,
++	format autonomousReplyFormat, delivery autonomousDelivery, prompt io.Reader, replies io.Writer,
+ ) error {
+ 	stagePath, shadowPath := os.Getenv(autonomousStageFileEnv), os.Getenv(shadowReplyPathEnv)
+ 	if format != legacyAutonomousReply && shadowPath != "" {
+ 		return fmt.Errorf("legacy shadow replies require the radix-256 reply format")
+ 	}
+-	if stream && (stagePath != "" || shadowPath != "") {
++	if delivery == streamAutonomousDelivery && (stagePath != "" || shadowPath != "") {
+ 		return fmt.Errorf("-stream-replies is incompatible with batch reply diagnostics")
+ 	}
++	if delivery == sessionAutonomousDelivery && (stagePath != "" || shadowPath != "") {
++		return fmt.Errorf("-autonomous-session is incompatible with batch reply diagnostics")
++	}
+ 	if count < 1 || count > maxEncryptedReplies {
+ 		return fmt.Errorf("autonomous generation needs 1 to %d replies", maxEncryptedReplies)
+ 	}
+ 	if os.Getenv("RADEON_TEST_FACTORED_BOOTSTRAP") != "1" {
+ 		return fmt.Errorf("autonomous generation needs the factored bootstrap profile")
+ 	}
+-	tokens, err := readPrompt(prompt)
++	next := func() ([]int, error) { return readPrompt(prompt) }
++	tag := format.tag
++	if delivery == sessionAutonomousDelivery {
++		next = scanAutonomousSessionPrompts(prompt)
++		tag = format.sessionTag()
++	}
++	tokens, err := next()
++	if errors.Is(err, io.EOF) {
++		return fmt.Errorf("provide at least one autonomous prompt")
++	}
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -34,9 +55,12 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 	if err != nil {
+ 		return err
+ 	}
+-	inputs := make([][]float64, len(tokens))
+-	for i, token := range tokens {
+-		inputs[i] = head.embed(token)
++	embeddings := func(tokens []int) [][]float64 {
++		inputs := make([][]float64, len(tokens))
++		for i, token := range tokens {
++			inputs[i] = head.embed(token)
++		}
++		return inputs
+ 	}
+ 	params, err := profile.parameters()
+ 	if err != nil {
+@@ -55,15 +79,20 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 	defer process.close()
+ 	writer := bufio.NewWriterSize(process.input, 1<<20)
+ 	reader := bufio.NewReaderSize(process.output, 1<<20)
+-	request := splitRequest{format.tag, uint32(len(inputs)), uint32(count)}
+-	if err := writeSplitSession(writer, params, secret, replySecret, request, inputs); err != nil {
++	request := splitRequest{tag, uint32(len(tokens)), uint32(count)}
++	if err := writeSplitSession(writer, params, secret, replySecret, request, embeddings(tokens)); err != nil {
+ 		return err
+ 	}
++	if delivery == sessionAutonomousDelivery {
++		debug.FreeOSMemory()
++		return completeAutonomousSession(reader, writer, replies, params, secret, replyParams, replySecret,
++			count, format, next, embeddings, process.input.Close, process.cmd.Wait)
++	}
+ 	if err := process.input.Close(); err != nil {
+ 		return err
+ 	}
+ 	debug.FreeOSMemory()
+-	if stream {
++	if delivery == streamAutonomousDelivery {
+ 		return streamAutonomousReplyTokens(reader, replies, replyParams, replySecret, count, format, process.cmd.Wait)
+ 	}
+ 	encrypted, err := readEncryptedReplyBatchWithLayout(reader, replyParams, count, format.logSlots, process.cmd.Wait)
+diff --git a/ckks/main.go b/ckks/main.go
+index 04497a9..28fa29a 100644
+--- a/ckks/main.go
++++ b/ckks/main.go
+@@ -215,6 +215,7 @@ func run() error {
+ 	autonomous := flag.Bool("autonomous", false, "select and feed back encrypted tokens in one request")
+ 	signedBitReply := flag.Bool("signed-bit-reply", false, "request signed-bit compact replies with -autonomous -generate")
+ 	streamReplies := flag.Bool("stream-replies", false, "emit each locally decoded token during autonomous generation")
++	autonomousSession := flag.Bool("autonomous-session", false, "read one prompt per line and reuse evaluation keys across prompts")
+ 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+ 	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
+ 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
+@@ -234,6 +235,12 @@ func run() error {
+ 	if *streamReplies && (!*autonomous || *evaluate || *generate <= 0) {
+ 		return fmt.Errorf("-stream-replies requires -autonomous -generate")
+ 	}
++	if *autonomousSession && (!*autonomous || *evaluate || *generate <= 0) {
++		return fmt.Errorf("-autonomous-session requires -autonomous -generate")
++	}
++	if *autonomousSession && *streamReplies {
++		return fmt.Errorf("-autonomous-session and -stream-replies use different output framing")
++	}
+ 	if *parameters {
+ 		return writeBlockParameters(os.Stdout)
+ 	}
+@@ -267,7 +274,13 @@ func run() error {
+ 			if *signedBitReply {
+ 				format = signedBitAutonomousReply
+ 			}
+-			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, format, *streamReplies, os.Stdin, os.Stdout)
++			delivery := batchAutonomousDelivery
++			if *autonomousSession {
++				delivery = sessionAutonomousDelivery
++			} else if *streamReplies {
++				delivery = streamAutonomousDelivery
++			}
++			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, format, delivery, os.Stdin, os.Stdout)
+ 		}
+ 		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+ 	}
+diff --git a/ckks/persistent_reply_cli_test.go b/ckks/persistent_reply_cli_test.go
+new file mode 100644
+index 0000000..3b66e61
+--- /dev/null
++++ b/ckks/persistent_reply_cli_test.go
+@@ -0,0 +1,39 @@
++package main
++
++import (
++	"os"
++	"os/exec"
++	"strings"
++	"testing"
++)
++
++func TestPersistentReplyCLI(t *testing.T) {
++	for _, control := range []struct {
++		name string
++		args []string
++		env  string
++		want string
++	}{
++		{name: "missing-autonomous", args: []string{"-generate", "1"},
++			want: "-autonomous-session requires -autonomous -generate"},
++		{name: "server-mode", args: []string{"-autonomous", "-evaluate", "-block-log-n", "16"},
++			want: "-autonomous-session requires -autonomous -generate"},
++		{name: "stream-mode", args: []string{"-autonomous", "-generate", "1", "-block-log-n", "16", "-stream-replies"},
++			want: "-autonomous-session and -stream-replies use different output framing"},
++		{name: "capture-mode", args: []string{"-autonomous", "-signed-bit-reply", "-generate", "1", "-block-log-n", "16",
++			"-evaluator-launcher", "./unused", "-head", "./unused"}, env: autonomousStageFileEnv + "=unused",
++			want: "-autonomous-session is incompatible with batch reply diagnostics"},
++	} {
++		t.Run(control.name, func(t *testing.T) {
++			cmd := exec.Command(os.Args[0], append([]string{"-autonomous-session"}, control.args...)...)
++			cmd.Env = []string{"RADEON_CKKS_MAIN=1"}
++			if control.env != "" {
++				cmd.Env = append(cmd.Env, control.env)
++			}
++			out, err := cmd.CombinedOutput()
++			if err == nil || !strings.Contains(string(out), control.want) {
++				t.Fatalf("got %v and %q, want failure containing %q", err, out, control.want)
++			}
++		})
++	}
++}
+diff --git a/ckks/signed_persistent_session_test.go b/ckks/signed_persistent_session_test.go
+new file mode 100644
+index 0000000..d9c0d88
+--- /dev/null
++++ b/ckks/signed_persistent_session_test.go
+@@ -0,0 +1,236 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"fmt"
++	"io"
++	"os"
++	"os/exec"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const persistentReplyWorker = "RADEON_TEST_PERSISTENT_REPLY_WORKER"
++
++func persistentReplyTestParams() (ckks.Parameters, error) {
++	return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 11, LogQ: []int{45}, LogP: []int{45}, LogDefaultScale: 35,
++	})
++}
++
++type sessionByteCounter struct {
++	io.Writer
++	bytes int64
++}
++
++func (counter *sessionByteCounter) Write(data []byte) (int, error) {
++	n, err := counter.Writer.Write(data)
++	counter.bytes += int64(n)
++	return n, err
++}
++
++func TestPersistentAutonomousReplyFormats(t *testing.T) {
++	for name, format := range map[string]autonomousReplyFormat{
++		"legacy": legacyAutonomousReply, "signed": signedBitAutonomousReply,
++	} {
++		t.Run(name, func(t *testing.T) {
++			params, err := persistentReplyTestParams()
++			if err != nil {
++				t.Fatal(err)
++			}
++			keygen := rlwe.NewKeyGenerator(params)
++			secret, replySecret := keygen.GenSecretKeyNew(), keygen.GenSecretKeyNew()
++			rotation := keygen.GenGaloisKeyNew(params.GaloisElement(signedBitSlots), secret)
++			public := rlwe.NewMemEvaluationKeySet(nil, rotation)
++			switchKey := keygen.GenEvaluationKeyNew(secret, replySecret)
++			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
++			defer cancel()
++			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestPersistentReplyWorker$")
++			cmd.Env = []string{persistentReplyWorker + "=1"}
++			cmd.Stderr = os.Stderr
++			input, err := cmd.StdinPipe()
++			if err != nil {
++				t.Fatal(err)
++			}
++			replies, err := cmd.StdoutPipe()
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := cmd.Start(); err != nil {
++				t.Fatal(err)
++			}
++			defer func() {
++				if cmd.ProcessState == nil {
++					cancel()
++					_ = cmd.Wait()
++				}
++			}()
++			wire := &sessionByteCounter{Writer: input}
++			w, r := bufio.NewWriter(wire), bufio.NewReader(replies)
++			request := encryptedGenerationRequest{format.sessionTag(), 1, 2}
++			if err := writeEncryptedGenerationRequest(w, request); err != nil {
++				t.Fatal(err)
++			}
++			if _, err := public.WriteTo(w); err != nil {
++				t.Fatal(err)
++			}
++			if _, err := switchKey.WriteTo(w); err != nil {
++				t.Fatal(err)
++			}
++			embeddings := func(ids []int) [][]float64 {
++				values := make([][]float64, len(ids))
++				for i, id := range ids {
++					values[i] = make([]float64, blockWidth)
++					for slot := range values[i] {
++						if format == signedBitAutonomousReply {
++							values[i][slot] = real(signedBitPair(id, slot%signedBitSlots))
++						} else {
++							values[i][slot] = float64(id) / replyDigitBase
++						}
++					}
++				}
++				return values
++			}
++			first, err := encryptBlockInput(params, ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), embeddings([]int{4})[0])
++			if err != nil {
++				t.Fatal(err)
++			}
++			frameBytes, err := first.WriteTo(w)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err := w.Flush(); err != nil {
++				t.Fatal(err)
++			}
++			enrollment := wire.bytes
++			var out bytes.Buffer
++			if err := completeAutonomousSession(r, w, &out, params, secret, params, replySecret,
++				2, format, scanAutonomousSessionPrompts(strings.NewReader("[16]\n[64]\n")),
++				embeddings, input.Close, cmd.Wait); err != nil {
++				t.Fatal(err)
++			}
++			want := "{\"token_ids\":[4,5]}\n{\"token_ids\":[16,17]}\n{\"token_ids\":[64,65]}\n"
++			if out.String() != want {
++				t.Fatalf("independent prompt replies %q, want %q", out.String(), want)
++			}
++			const headerBytes = 12
++			if wire.bytes-enrollment != 2*(headerBytes+frameBytes) {
++				t.Fatalf("continuations transferred %d bytes, want two headers and two ciphertexts", wire.bytes-enrollment)
++			}
++			t.Logf("%s enrolled %d bytes and sent %d bytes per subsequent prompt", request.Tag, enrollment, headerBytes+frameBytes)
++		})
++	}
++}
++
++func TestPersistentReplyWorker(t *testing.T) {
++	if os.Getenv(persistentReplyWorker) != "1" {
++		t.Skip("subprocess entry point")
++	}
++	if err := servePersistentReplyFixture(os.Stdin, os.Stdout); err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	os.Exit(0)
++}
++
++func servePersistentReplyFixture(input io.Reader, output io.Writer) error {
++	params, err := persistentReplyTestParams()
++	if err != nil {
++		return err
++	}
++	r, w := bufio.NewReader(input), bufio.NewWriter(output)
++	request, err := readEncryptedGenerationRequest(r)
++	if err != nil {
++		return err
++	}
++	if !isAutonomousSessionTag(request.Tag) {
++		return fmt.Errorf("expected a session enrollment")
++	}
++	format, _ := autonomousReplyFormatForTag(request.Tag)
++	var keys rlwe.MemEvaluationKeySet
++	if _, err := keys.ReadFrom(r); err != nil {
++		return err
++	}
++	var switchKey rlwe.EvaluationKey
++	if _, err := switchKey.ReadFrom(r); err != nil {
++		return err
++	}
++	eval := ckks.NewEvaluator(params, &keys)
++	first := make([]*rlwe.Ciphertext, request.PrefixTokens)
++	for i := range first {
++		first[i], err = readBlockCiphertext(r, params)
++		if err != nil {
++			return err
++		}
++	}
++	return serveAutonomousSession(r, w, params, request, first, format, 1,
++		func(request encryptedGenerationRequest, prompt []*rlwe.Ciphertext, state []timeMixState) error {
++			for _, frame := range prompt {
++				value, err := eval.RotateNew(frame, signedBitSlots)
++				if err != nil {
++					return err
++				}
++				if state[0].previous != nil {
++					if err := eval.Add(value, state[0].previous, value); err != nil {
++						return err
++					}
++				}
++				state[0].previous = value
++			}
++			return writeEncryptedReplies(w, int(request.ReplyTokens), state[0].previous,
++				func(hidden *rlwe.Ciphertext, _ bool) (encryptedTokenSelection, error) {
++					var bias complex128 = complex(0, 1.0/replyDigitBase)
++					if format == signedBitAutonomousReply {
++						bias = -1i
++					}
++					value, err := eval.AddNew(hidden, bias)
++					if err != nil {
++						return encryptedTokenSelection{}, err
++					}
++					value.LogDimensions.Cols = format.logSlots
++					reply := ckks.NewCiphertext(params, 1, 0)
++					if err := eval.ApplyEvaluationKey(value, &switchKey, reply); err != nil {
++						return encryptedTokenSelection{}, err
++					}
++					return encryptedTokenSelection{reply, hidden}, nil
++				},
++				func(hidden *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					if format == signedBitAutonomousReply {
++						input := hidden.CopyNew()
++						input.LogDimensions.Cols = signedBitLogSlots
++						return eval.AddNew(input, []float64{2, 0, 0, 0, 0, 0, 0, 0})
++					}
++					return eval.AddNew(hidden, 1.0/replyDigitBase)
++				})
++		})
++}
++
++func TestPersistentAutonomousSessionBoundaries(t *testing.T) {
++	format := signedBitAutonomousReply
++	params, _, frames := encryptedTokenOutputFixture(t, format, []int{273})
++	for _, marker := range [][]byte{nil, {0}} {
++		reader := bufio.NewReader(bytes.NewReader(append(bytes.Clone(frames[0]), marker...)))
++		if batch, err := readAutonomousSessionReplies(reader, params, 1, format); err == nil || batch != nil {
++			t.Fatal("returned a prompt without its completion marker")
++		}
++	}
++	initial := encryptedGenerationRequest{format.sessionTag(), 1, 1}
++	for _, tag := range [][4]byte{format.sessionTag(), legacyAutonomousSessionTag, encryptedGenerationTag} {
++		var bad, out bytes.Buffer
++		if err := writeEncryptedGenerationRequest(&bad, encryptedGenerationRequest{tag, 1, 1}); err != nil {
++			t.Fatal(err)
++		}
++		calls := 0
++		err := serveAutonomousSession(bufio.NewReader(&bad), bufio.NewWriter(&out), params, initial, nil, format, 1,
++			func(encryptedGenerationRequest, []*rlwe.Ciphertext, []timeMixState) error { calls++; return nil })
++		if err == nil || !strings.Contains(err.Error(), "retain the enrolled reply format") || calls != 1 {
++			t.Fatalf("continuation %s used a changed format or second enrollment: calls=%d, error=%v", tag, calls, err)
++		}
++	}
++}
+diff --git a/ckks/split.go b/ckks/split.go
+index d29b33e..191406b 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -257,7 +257,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	header := encryptedGenerationRequest{request.Tag, request.Count, request.Steps}
+ 	var selectionPlan autonomousKeyPlan
+ 	switch request.Tag {
+-	case encryptedGenerationTag, signedBitGenerationTag:
++	case encryptedGenerationTag, signedBitGenerationTag, legacyAutonomousSessionTag, signedBitAutonomousSessionTag:
+ 		if err := header.validate(); err != nil {
+ 			return err
+ 		}
+@@ -311,7 +311,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 			return fmt.Errorf("read encrypted input %d: %w", i, err)
+ 		}
+ 	}
+-	if request.Tag == splitTag || autonomous {
++	if request.Tag == splitTag || autonomous && !isAutonomousSessionTag(request.Tag) {
+ 		if _, err := r.ReadByte(); err != io.EOF {
+ 			return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+ 		}
+@@ -425,6 +425,13 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		if err != nil {
+ 			return err
+ 		}
++		if isAutonomousSessionTag(request.Tag) {
++			return serveAutonomousSession(r, w, params, header, inputs, format, len(model.states),
++				func(next encryptedGenerationRequest, prompt []*rlwe.Ciphertext, states []timeMixState) error {
++					model.states = states
++					return model.writeAutonomousModelReplies(w, next, prompt, &weights, selector.selectToken)
++				})
++		}
+ 		return model.writeAutonomousModelReplies(w, header, inputs, &weights, selector.selectToken)
+ 	}
+ 	if err := model.apply(inputs, int(request.Steps), &weights, nil); err != nil {

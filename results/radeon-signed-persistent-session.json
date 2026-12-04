@@ -1,0 +1,23 @@
+{
+  "scope": "The reduced-ring CKKS client and a separate evaluator with a synthetic recurrence. The fixture uses the same ring degree on both sides and independent client encryption and reply keys.",
+  "ring_degree": 2048,
+  "fresh_key_runs_per_format": 3,
+  "independent_prompts_per_run": 3,
+  "replies_per_prompt": 2,
+  "wire_bytes_per_format": {
+    "RCL1": {
+      "initial_request": 164392,
+      "later_requests_each": 33098
+    },
+    "RCL2": {
+      "initial_request": 164392,
+      "later_requests_each": 33098
+    }
+  },
+  "validates_completion_before_output": true,
+  "rejects_repeat_enrollment_and_codec_change": true,
+  "streaming_regression_checks_passed": true,
+  "full_evaluator_cli_measured": false,
+  "radeon_end_to_end_measured": false,
+  "patch_sha256": "3dcf656b8585dfc45306bfcd5d391cd3171dcdcf9126a16b0821cda815baffab"
+}
