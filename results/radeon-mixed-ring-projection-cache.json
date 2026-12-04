@@ -1,0 +1,45 @@
+{
+  "scope": "The composed evaluator prepares all four projections for one synthetic block in the same archive directory, then restores each group through the production cache decoder and compares it with fresh encoding. The separately tested signed-bit enrollment runs in the same compiled evaluator package.",
+  "model_ring_degree": 65536,
+  "time_projection_ring_degree": 65536,
+  "fixture_input_width": 64,
+  "fixture_channel_width": 256,
+  "verified_words_per_cache_case": 409600,
+  "verified_cases_per_trial": 4,
+  "trials": 3,
+  "final_archive_files": 6,
+  "cases": [
+    {
+      "case": "cold_model_ring",
+      "channel_ring_degree": 65536,
+      "archives_reused": 0,
+      "archives_written": 4
+    },
+    {
+      "case": "cold_smaller_channel",
+      "channel_ring_degree": 32768,
+      "archives_reused": 2,
+      "archives_written": 2
+    },
+    {
+      "case": "warm_smaller_channel",
+      "channel_ring_degree": 32768,
+      "archives_reused": 4,
+      "archives_written": 0
+    },
+    {
+      "case": "warm_model_ring",
+      "channel_ring_degree": 65536,
+      "archives_reused": 4,
+      "archives_written": 0
+    }
+  ],
+  "signed_bit_small_channel_enrollment_verified_in_same_build": true,
+  "test_binary_sha256": "3d643b65258f67a5df1e6d90422ccee00969465803eadb7f845780454558579f",
+  "patch_sha256": {
+    "radeon-signed-bit-small-channel.patch": "152495eecaa0f77cd8f94a51c564c0bb9266e72a10e81760f202e19bc7036e11",
+    "radeon-compact-projection-cache.patch": "d79340a9ba65048d1a2355a9c3d94b7e1a1dabced95a443cfcccca192a4a8f1a",
+    "radeon-mixed-ring-projection-cache.patch": "fc7709c5a73e53202a7584419d90348655cf8388b32cf5d2bde95a1270d175aa"
+  },
+  "full_generation_measured": false
+}

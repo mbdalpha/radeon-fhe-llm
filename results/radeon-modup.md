@@ -247,7 +247,23 @@ Apply the test patch to the [autonomous evaluator](radeon-encrypted-vocab.md#che
 
 Apply the [compact archive evaluator patch](radeon-compact-projection-cache.patch) to the [signed-bit evaluator build](radeon-signed-bit-live-stages.md). Set `RADEON_COMPACT_PROJECTION_CACHE_DIR` on the evaluator to enable archives for compact time mixing and packed channels. The cache key identifies the public model block, projection, and CKKS parameters. The evaluator checks the archive checksum before use. It rebuilds a damaged archive from the public model and publishes the replacement atomically.
 
-The evaluator restores one diagonal group into the existing buffer at a time. Run `TestCompactProjectionArchiveRoundTrip` to check both coefficient widths, warm reuse, and recovery after truncation. For an encrypted two-block comparison, run `TestSplitSessionCarriesState` twice on trained blocks 15 and 16 from the packed lookahead pilot. Use the same input fixtures and evaluator build for both runs. Enable the compact archive for the second session with an empty archive directory. Its first frame should write four archives per block, and its second frame should reuse all four. The archive round-trip passed in the reduced CPU harness. Full-package and RX 5700 XT comparisons are queued.
+The evaluator restores one diagonal group into the existing buffer at a time. Run `TestCompactProjectionArchiveRoundTrip` to check both coefficient widths, warm reuse, and recovery after truncation. For an encrypted two-block comparison, run `TestSplitSessionCarriesState` twice on trained blocks 15 and 16 from the packed lookahead pilot. Use the same input fixtures and evaluator build for both runs. Enable the compact archive for the second session with an empty archive directory. Its first frame should write four archives per block, and its second frame should reuse all four. The archive round-trip passed on CPU. The RX 5700 XT comparison is queued.
+
+### Use compact archives with the smaller channel ring
+
+The evaluator uses the selected ring parameters when it opens or creates a channel archive. The time-mix archives remain shared because that branch uses the model ring in both configurations. Three CPU trials of a synthetic block passed at both ring degrees. Switching to the smaller channel ring reused two time-mix archives and wrote two separate channel archives. Warm runs restored every coefficient exactly. The signed-bit enrollment test passed in the same build. [Combined build checks](radeon-mixed-ring-projection-cache.json)
+
+Start from the [signed-bit evaluator build](radeon-signed-bit-live-stages.md). Apply the three patches in order.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-signed-bit-small-channel.patch"
+git -C "$evaluator" apply --exclude=ckks/block.go "$patches/radeon-compact-projection-cache.patch"
+git -C "$evaluator" apply "$patches/radeon-mixed-ring-projection-cache.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v -modfile "$modfile" \
+	-run '^(TestCompactArchiveWithSmallerRing|TestSignedBitSmallChannelEnrollmentAcrossProcesses)$' .
+```
+
+Set `RADEON_COMPACT_PROJECTION_CACHE_DIR` on the evaluator and use `-block-log-n 16 -autonomous -small-channel-ring -signed-bit-reply` on the client for the combined configuration. Full-model Radeon latency for this build remains unmeasured.
 
 ## Defer Montgomery reduction in the projection kernel
 

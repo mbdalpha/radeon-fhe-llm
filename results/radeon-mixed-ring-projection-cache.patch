@@ -1,0 +1,154 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index f24cd13..38a24ff 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -228,6 +228,10 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ }
+ 
+ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
++	return prepareBlockWithCompactCache(params, f, gpus, compactFit, packed, nil)
++}
++
++func prepareBlockWithCompactCache(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices, cache *compactProjectionCache) (blockEvaluator, error) {
+ 	var b blockEvaluator
+ 	if f.parallelBranches {
+ 		if compactFit == nil || packed == nil {
+@@ -241,7 +245,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 		b.parallelBranches = true
+ 	}
+ 	if compactFit != nil {
+-		compact, err := newCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel])
++		compact, err := newCompactTimeMixWithCache(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel], cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+@@ -264,7 +268,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 	}
+ 	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
+ 	if packed != nil {
+-		channel, err := preparePackedChannel(packed.params, f, blockBaby)
++		channel, err := preparePackedChannelWithCache(packed.params, f, blockBaby, cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+diff --git a/ckks/mixed_ring_projection_cache_test.go b/ckks/mixed_ring_projection_cache_test.go
+new file mode 100644
+index 0000000..056ff79
+--- /dev/null
++++ b/ckks/mixed_ring_projection_cache_test.go
+@@ -0,0 +1,115 @@
++package main
++
++import (
++	"crypto/sha256"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestCompactArchiveWithSmallerRing(t *testing.T) {
++	model, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	small, err := channelRingParameters(model, smallChannelLogN)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const width = 64
++	const hidden = 4 * width
++	weights := func(count, salt int) []float64 {
++		values := make([]float64, count)
++		for i := range values {
++			values[i] = float64((i%31+salt)%31-15) / 1024
++		}
++		return values
++	}
++	unitGain := make([]float64, width)
++	for i := range unitGain {
++		unitGain[i] = 1
++	}
++	block := blockWeights{
++		parallelBranches: true, weightDigest: sha256.Sum256([]byte("mixed-ring public fixture")),
++		width: width, hidden: hidden,
++		timeGain: unitGain, channelGain: unitGain,
++		time: timeMixWeights{
++			win: weights(width*width, 1), wout: weights(width*width, 2),
++			mix: weights(width, 3), decay: weights(width, 4), c: weights(width, 5), direct: weights(width, 6),
++		},
++		wk: weights(width*hidden, 7), wr: weights(width*hidden, 8), wv: weights(width*hidden, 9),
++	}
++	dir := t.TempDir()
++	smallBridge := &channelRingSwitch{large: model, small: small}
++	fit := &varianceBiasFit{}
++	for _, trial := range []struct {
++		name         string
++		ring         ckks.Parameters
++		bridge       *channelRingSwitch
++		hits, writes int
++	}{
++		{"cold model ring", model, nil, 0, 4},
++		{"cold smaller channel", small, smallBridge, 2, 2},
++		{"warm smaller channel", small, smallBridge, 4, 0},
++		{"warm model ring", model, nil, 4, 0},
++	} {
++		t.Run(trial.name, func(t *testing.T) {
++			devices := &packedChannelDevices{params: trial.ring, bridge: trial.bridge}
++			cache := &compactProjectionCache{dir: dir, modelDigest: block.weightDigest}
++			cached, err := prepareBlockWithCompactCache(model, block, nil, fit, devices, cache)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if cache.hits != trial.hits || cache.created != trial.writes {
++				t.Fatalf("reused %d and wrote %d archives, want %d and %d", cache.hits, cache.created, trial.hits, trial.writes)
++			}
++			if !cached.compactTime.win.params.Equal(&model) || !cached.compactTime.wout.params.Equal(&model) ||
++				!cached.packedChannel.pair.params.Equal(&trial.ring) || !cached.packedChannel.readout.params.Equal(&trial.ring) {
++				t.Fatal("projection prepared at the wrong ring parameters")
++			}
++			if (cached.channelRing != nil) != (trial.bridge != nil) {
++				t.Fatal("channel bridge does not match the prepared channel ring")
++			}
++			timeControl, err := newCompactTimeMix(model, block.time, width, blockBaby, nil, nil)
++			if err != nil {
++				t.Fatal(err)
++			}
++			channelControl, err := preparePackedChannel(trial.ring, block, blockBaby)
++			if err != nil {
++				t.Fatal(err)
++			}
++			for _, projection := range []struct {
++				name      string
++				got, want *projection
++			}{
++				{"time input", cached.compactTime.win, timeControl.win},
++				{"time output", cached.compactTime.wout, timeControl.wout},
++				{"channel pair", cached.packedChannel.pair, channelControl.pair},
++				{"channel readout", cached.packedChannel.readout, channelControl.readout},
++			} {
++				restore, err := projection.got.deferredDiagonalEncoder()
++				if err != nil || restore == nil {
++					t.Fatalf("%s archive reader: %v", projection.name, err)
++				}
++				got := make([]uint64, projection.got.diagonalGroupWords())
++				for i, want := range projection.want.diagonals {
++					if err := restore(i, got); err != nil {
++						t.Fatalf("%s archive group %d: %v", projection.name, i, err)
++					}
++					if !slices.Equal(got, want) {
++						t.Fatalf("%s archive group %d changed projection coefficients", projection.name, i)
++					}
++				}
++			}
++		})
++	}
++	files, err := os.ReadDir(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(files) != 6 {
++		t.Fatalf("got %d files for two shared time projections and four channel variants", len(files))
++	}
++}

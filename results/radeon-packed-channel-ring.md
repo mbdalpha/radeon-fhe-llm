@@ -46,3 +46,5 @@ The combined request passed three fresh-key CPU fixture trials in a separate eva
 Apply the patch to the [signed-bit evaluator build](radeon-signed-bit-live-stages.md). Compile the evaluator and use `-block-log-n 16 -autonomous -small-channel-ring -signed-bit-reply` on the generation client. The evaluator reads the request format from the pipe. Use the existing public prompt fixtures for this experiment.
 
 To repeat the isolated CPU check, build the test binary from the same source and run the [namespace test launcher](radeon-local-evaluator-isolation.md#reproduce-the-cpu-transport-check) with `signed-bit-small-channel` as its third argument.
+
+The [combined cache recipe](radeon-modup.md#use-compact-archives-with-the-smaller-channel-ring) prepares separate channel archives for the two ring configurations and reuses the time-mix archives.
