@@ -371,6 +371,16 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-precision.py \
 	"$scores" --head "$head" --additional-fixture "$fixture"
 ```
 
+### Reuse and scope refresh rotation keys
+
+The [middle-width planner](plan-radeon-middle-refresh.py) checks selectors with 2,048 to 16,384 active slots against the rotation keys enrolled for the current full and sparse contexts. It allows a missing DFT rotation to use two existing rotations at the required level. Each composed rotation adds an ordinary CPU key switch. The model also counts the extra Trace and repacking rotations required by a sparse context. Only the 2,048-slot context had a candidate with no increase in the modeled operation counts. Those candidates all used configured DFT factor scales below the 18-bit floor used in this screen. The floor is a constraint on the search. Encrypted precision and device latency require separate checks.
+
+With the current transforms, a different plan scopes each rotation key to the highest level that uses it. It keeps Trace keys at full level and accounts for conjugation and sparse repacking after the last coefficient-to-slot factor. The model lowers the levels of 27 rotation keys in the shared enrollment and reduces the expanded coefficient mapping from 9.07 GB to 8.37 GB. This preserves the transform factorization and modeled work counts. The figures describe expanded evaluator storage. Encrypted equivalence and serialized enrollment savings are pending. [Plans and work counts](radeon-middle-refresh-plan.json) · [Lattigo DFT implementation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/circuits/ckks/dft/dft.go)
+
+```bash
+python3 results/plan-radeon-middle-refresh.py > "$run/middle-refresh-plan.json"
+```
+
 ### Arrange the packed comparisons in cyclic rows
 
 For column `c` and row `r`, load opponent `(c+r) mod 32`. Each column still compares one candidate against all 32 scores. All self-comparisons now occupy row zero, so that row receives the public sentinel before comparison. The same row product returns the selection mask in the original slot order.

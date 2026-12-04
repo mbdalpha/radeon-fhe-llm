@@ -1,0 +1,2173 @@
+{
+  "scope": "Index and key-level model. Extra CPU rotations are counted with CPU baby switches. The model excludes common conjugation and does not measure ciphertext precision or latency.",
+  "same_expanded_key_mapping_bytes": 9073328128,
+  "baseline_wide_operations": {
+    "gpu_products": 42,
+    "cpu_switches_excluding_common_conjugation": 34,
+    "gpu_mod_downs": 54
+  },
+  "current_contexts_with_keys_scoped_to_each_factor": {
+    "expanded_key_mapping_bytes": 8369733632,
+    "expanded_key_mapping_bytes_saved": 703594496,
+    "rotation_keys_with_lower_levels": 27
+  },
+  "middle_widths": {
+    "2048": {
+      "modeled_baseline_wide_refreshes_covered_per_reply": 2,
+      "modeled_combinations_after_state_deduplication": 632069,
+      "combinations_with_no_modeled_count_increase": 41,
+      "fewest_switches": {
+        "gpu_products": 18,
+        "cpu_switches_excluding_common_conjugation": 39,
+        "gpu_mod_downs": 38,
+        "extra_ordinary_cpu_switches": 11,
+        "trace_and_repack_cpu_rotations": 5,
+        "encode": [
+          {
+            "width": 1024,
+            "giants": [
+              1024
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {},
+            "key_level": 26
+          },
+          {
+            "width": 128,
+            "giants": [
+              128,
+              1792,
+              1920
+            ],
+            "babies": [
+              32,
+              64,
+              96
+            ],
+            "composed_rotations": {
+              "1792": [
+                768,
+                1024
+              ],
+              "1920": [
+                960,
+                960
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 16,
+            "giants": [
+              16,
+              2016,
+              2032
+            ],
+            "babies": [
+              4,
+              8,
+              12
+            ],
+            "composed_rotations": {
+              "12": [
+                4,
+                8
+              ],
+              "2016": [
+                992,
+                1024
+              ],
+              "2032": [
+                1016,
+                1016
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 4,
+            "giants": [
+              2044
+            ],
+            "babies": [
+              1,
+              2,
+              3
+            ],
+            "composed_rotations": {
+              "2044": [
+                1020,
+                1024
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 2048,
+            "giants": [
+              2048
+            ],
+            "babies": [
+              1,
+              2047
+            ],
+            "composed_rotations": {
+              "2047": [
+                3,
+                2044
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 4,
+            "giants": [
+              4,
+              2040,
+              2044
+            ],
+            "babies": [
+              2
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          },
+          {
+            "width": 32,
+            "giants": [
+              2016
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "2016": [
+                992,
+                1024
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 128,
+            "giants": [
+              1920
+            ],
+            "babies": [
+              32,
+              64,
+              96
+            ],
+            "composed_rotations": {
+              "1920": [
+                960,
+                960
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              1536,
+              1792
+            ],
+            "babies": [
+              128
+            ],
+            "composed_rotations": {
+              "1536": [
+                512,
+                1024
+              ],
+              "1792": [
+                768,
+                1024
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024
+            ],
+            "babies": [
+              512
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 13.5,
+        "encode_factors_per_prime": [
+          1,
+          1,
+          2
+        ],
+        "decode_factors_per_prime": [
+          4,
+          2
+        ]
+      },
+      "fewest_switches_with_original_factor_counts": {
+        "gpu_products": 26,
+        "cpu_switches_excluding_common_conjugation": 42,
+        "gpu_mod_downs": 38,
+        "extra_ordinary_cpu_switches": 15,
+        "trace_and_repack_cpu_rotations": 5,
+        "encode": [
+          {
+            "width": 512,
+            "giants": [
+              512,
+              1024,
+              1536
+            ],
+            "babies": [
+              128,
+              256,
+              384
+            ],
+            "composed_rotations": {
+              "384": [
+                128,
+                256
+              ],
+              "1536": [
+                512,
+                1024
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 32,
+            "giants": [
+              32,
+              64,
+              96,
+              1920,
+              1952,
+              1984,
+              2016
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "1920": [
+                960,
+                960
+              ],
+              "1952": [
+                960,
+                992
+              ],
+              "1984": [
+                960,
+                1024
+              ],
+              "2016": [
+                992,
+                1024
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 4,
+            "giants": [
+              4,
+              2040,
+              2044
+            ],
+            "babies": [
+              1,
+              2,
+              3
+            ],
+            "composed_rotations": {
+              "2040": [
+                1016,
+                1024
+              ],
+              "2044": [
+                1020,
+                1024
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              2040,
+              2048,
+              4088
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "4088": [
+                1016,
+                3072
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 32,
+            "giants": [
+              32,
+              64,
+              96,
+              1920,
+              1952,
+              1984,
+              2016
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "1920": [
+                960,
+                960
+              ],
+              "1952": [
+                960,
+                992
+              ],
+              "1984": [
+                960,
+                1024
+              ],
+              "2016": [
+                992,
+                1024
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 512,
+            "giants": [
+              512,
+              1024,
+              1536
+            ],
+            "babies": [
+              128,
+              256,
+              384
+            ],
+            "composed_rotations": {
+              "384": [
+                128,
+                256
+              ],
+              "1536": [
+                512,
+                1024
+              ]
+            },
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 27.0,
+        "encode_factors_per_prime": [
+          1,
+          1,
+          1
+        ],
+        "decode_factors_per_prime": [
+          2,
+          1
+        ]
+      },
+      "fewest_switches_under_all_counts": {
+        "gpu_products": 27,
+        "cpu_switches_excluding_common_conjugation": 34,
+        "gpu_mod_downs": 49,
+        "extra_ordinary_cpu_switches": 15,
+        "trace_and_repack_cpu_rotations": 5,
+        "encode": [
+          {
+            "width": 512,
+            "giants": [
+              512,
+              1024,
+              1536
+            ],
+            "babies": [
+              256
+            ],
+            "composed_rotations": {
+              "1536": [
+                512,
+                1024
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 128,
+            "giants": [
+              128,
+              1792,
+              1920
+            ],
+            "babies": [
+              64
+            ],
+            "composed_rotations": {
+              "1792": [
+                768,
+                1024
+              ],
+              "1920": [
+                960,
+                960
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 32,
+            "giants": [
+              32,
+              1984,
+              2016
+            ],
+            "babies": [
+              16
+            ],
+            "composed_rotations": {
+              "1984": [
+                960,
+                1024
+              ],
+              "2016": [
+                992,
+                1024
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              8,
+              2032,
+              2040
+            ],
+            "babies": [
+              4
+            ],
+            "composed_rotations": {
+              "2032": [
+                1016,
+                1016
+              ],
+              "2040": [
+                1016,
+                1024
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 4,
+            "giants": [
+              2044
+            ],
+            "babies": [
+              1,
+              2,
+              3
+            ],
+            "composed_rotations": {
+              "2044": [
+                1020,
+                1024
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 2048,
+            "giants": [
+              2048
+            ],
+            "babies": [
+              1,
+              2047
+            ],
+            "composed_rotations": {
+              "2047": [
+                3,
+                2044
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 4,
+            "giants": [
+              4,
+              2040,
+              2044
+            ],
+            "babies": [
+              2
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          },
+          {
+            "width": 16,
+            "giants": [
+              16,
+              2016,
+              2032
+            ],
+            "babies": [
+              8
+            ],
+            "composed_rotations": {
+              "2016": [
+                992,
+                1024
+              ],
+              "2032": [
+                1016,
+                1016
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 64,
+            "giants": [
+              64,
+              1920,
+              1984
+            ],
+            "babies": [
+              32
+            ],
+            "composed_rotations": {
+              "1920": [
+                960,
+                960
+              ],
+              "1984": [
+                960,
+                1024
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              1536,
+              1792
+            ],
+            "babies": [
+              128
+            ],
+            "composed_rotations": {
+              "1536": [
+                512,
+                1024
+              ],
+              "1792": [
+                768,
+                1024
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024
+            ],
+            "babies": [
+              512
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 13.5,
+        "encode_factors_per_prime": [
+          1,
+          2,
+          2
+        ],
+        "decode_factors_per_prime": [
+          4,
+          2
+        ]
+      },
+      "fewest_switches_under_all_counts_and_18_bit_factor_floor": null
+    },
+    "4096": {
+      "modeled_baseline_wide_refreshes_covered_per_reply": 4,
+      "modeled_combinations_after_state_deduplication": 355050,
+      "combinations_with_no_modeled_count_increase": 0,
+      "fewest_switches": {
+        "gpu_products": 24,
+        "cpu_switches_excluding_common_conjugation": 40,
+        "gpu_mod_downs": 40,
+        "extra_ordinary_cpu_switches": 12,
+        "trace_and_repack_cpu_rotations": 4,
+        "encode": [
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              2048,
+              3072
+            ],
+            "babies": [
+              512
+            ],
+            "composed_rotations": {},
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              3584,
+              3840
+            ],
+            "babies": [
+              64,
+              128,
+              192
+            ],
+            "composed_rotations": {
+              "3584": [
+                512,
+                3072
+              ],
+              "3840": [
+                768,
+                3072
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 32,
+            "giants": [
+              32,
+              4032,
+              4064
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "4032": [
+                960,
+                3072
+              ],
+              "4064": [
+                992,
+                3072
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 4,
+            "giants": [
+              4,
+              4088,
+              4092
+            ],
+            "babies": [
+              1,
+              2,
+              3
+            ],
+            "composed_rotations": {
+              "4088": [
+                1016,
+                3072
+              ],
+              "4092": [
+                1020,
+                3072
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              4088,
+              4096,
+              8184
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "4088": [
+                1016,
+                3072
+              ],
+              "8184": [
+                8192,
+                32760
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 32,
+            "giants": [
+              32,
+              4032,
+              4064
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "4032": [
+                960,
+                3072
+              ],
+              "4064": [
+                992,
+                3072
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              3584,
+              3840
+            ],
+            "babies": [
+              64,
+              128,
+              192
+            ],
+            "composed_rotations": {
+              "3584": [
+                512,
+                3072
+              ],
+              "3840": [
+                768,
+                3072
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              2048,
+              3072
+            ],
+            "babies": [
+              512
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 18.0,
+        "encode_factors_per_prime": [
+          1,
+          1,
+          2
+        ],
+        "decode_factors_per_prime": [
+          3,
+          1
+        ]
+      },
+      "fewest_switches_with_original_factor_counts": {
+        "gpu_products": 18,
+        "cpu_switches_excluding_common_conjugation": 77,
+        "gpu_mod_downs": 30,
+        "extra_ordinary_cpu_switches": 23,
+        "trace_and_repack_cpu_rotations": 4,
+        "encode": [
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              2048,
+              3072
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {},
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              3840
+            ],
+            "babies": [
+              16,
+              32,
+              48,
+              64,
+              80,
+              96,
+              112,
+              128,
+              144,
+              160,
+              176,
+              192,
+              208,
+              224,
+              240
+            ],
+            "composed_rotations": {
+              "48": [
+                16,
+                32
+              ],
+              "80": [
+                16,
+                64
+              ],
+              "112": [
+                16,
+                96
+              ],
+              "144": [
+                16,
+                128
+              ],
+              "176": [
+                16,
+                160
+              ],
+              "208": [
+                16,
+                192
+              ],
+              "240": [
+                16,
+                224
+              ],
+              "3840": [
+                768,
+                3072
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              8,
+              4080,
+              4088
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "4080": [
+                4096,
+                32752
+              ],
+              "4088": [
+                1016,
+                3072
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              8,
+              4080,
+              4088,
+              4096,
+              4104,
+              8176,
+              8184
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "4080": [
+                2040,
+                2040
+              ],
+              "4088": [
+                1016,
+                3072
+              ],
+              "4104": [
+                8,
+                4096
+              ],
+              "8176": [
+                8192,
+                32752
+              ],
+              "8184": [
+                8192,
+                32760
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              3840
+            ],
+            "babies": [
+              16,
+              32,
+              48,
+              64,
+              80,
+              96,
+              112,
+              128,
+              144,
+              160,
+              176,
+              192,
+              208,
+              224,
+              240
+            ],
+            "composed_rotations": {
+              "48": [
+                16,
+                32
+              ],
+              "80": [
+                16,
+                64
+              ],
+              "112": [
+                16,
+                96
+              ],
+              "144": [
+                16,
+                128
+              ],
+              "176": [
+                16,
+                160
+              ],
+              "208": [
+                16,
+                192
+              ],
+              "240": [
+                16,
+                224
+              ],
+              "3840": [
+                768,
+                3072
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              2048,
+              3072
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 27.0,
+        "encode_factors_per_prime": [
+          1,
+          1,
+          1
+        ],
+        "decode_factors_per_prime": [
+          2,
+          1
+        ]
+      },
+      "fewest_switches_under_all_counts": null,
+      "fewest_switches_under_all_counts_and_18_bit_factor_floor": null
+    },
+    "8192": {
+      "modeled_baseline_wide_refreshes_covered_per_reply": 6,
+      "modeled_combinations_after_state_deduplication": 187389,
+      "combinations_with_no_modeled_count_increase": 0,
+      "fewest_switches": {
+        "gpu_products": 24,
+        "cpu_switches_excluding_common_conjugation": 54,
+        "gpu_mod_downs": 52,
+        "extra_ordinary_cpu_switches": 17,
+        "trace_and_repack_cpu_rotations": 3,
+        "encode": [
+          {
+            "width": 4096,
+            "giants": [
+              4096
+            ],
+            "babies": [
+              2048
+            ],
+            "composed_rotations": {},
+            "key_level": 26
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              6144,
+              7168
+            ],
+            "babies": [
+              512
+            ],
+            "composed_rotations": {
+              "6144": [
+                2048,
+                4096
+              ],
+              "7168": [
+                3072,
+                4096
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              7680,
+              7936
+            ],
+            "babies": [
+              128
+            ],
+            "composed_rotations": {
+              "7680": [
+                8192,
+                32256
+              ],
+              "7936": [
+                8192,
+                32512
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              7936
+            ],
+            "babies": [
+              32,
+              64,
+              96,
+              160,
+              192,
+              224
+            ],
+            "composed_rotations": {
+              "7936": [
+                8192,
+                32512
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 32,
+            "giants": [
+              8160
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "8160": [
+                8192,
+                32736
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              8184
+            ],
+            "babies": [
+              2,
+              4,
+              6
+            ],
+            "composed_rotations": {
+              "8184": [
+                8192,
+                32760
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              8184
+            ],
+            "babies": [
+              1,
+              7
+            ],
+            "composed_rotations": {
+              "8184": [
+                8192,
+                32760
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              8184,
+              8192,
+              16376
+            ],
+            "babies": [
+              1,
+              7
+            ],
+            "composed_rotations": {
+              "8184": [
+                8192,
+                32760
+              ],
+              "16376": [
+                16384,
+                32760
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 8,
+            "giants": [
+              8184
+            ],
+            "babies": [
+              2,
+              4,
+              6
+            ],
+            "composed_rotations": {
+              "8184": [
+                8192,
+                32760
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 32,
+            "giants": [
+              8160
+            ],
+            "babies": [
+              8,
+              16,
+              24
+            ],
+            "composed_rotations": {
+              "8160": [
+                8192,
+                32736
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              7936
+            ],
+            "babies": [
+              32,
+              64,
+              96,
+              160,
+              192,
+              224
+            ],
+            "composed_rotations": {
+              "7936": [
+                8192,
+                32512
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              7680,
+              7936
+            ],
+            "babies": [
+              128
+            ],
+            "composed_rotations": {
+              "7680": [
+                8192,
+                32256
+              ],
+              "7936": [
+                8192,
+                32512
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              6144,
+              7168
+            ],
+            "babies": [
+              512
+            ],
+            "composed_rotations": {
+              "6144": [
+                2048,
+                4096
+              ],
+              "7168": [
+                3072,
+                4096
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 4096,
+            "giants": [
+              4096
+            ],
+            "babies": [
+              2048
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 10.8,
+        "encode_factors_per_prime": [
+          1,
+          3,
+          3
+        ],
+        "decode_factors_per_prime": [
+          5,
+          2
+        ]
+      },
+      "fewest_switches_with_original_factor_counts": {
+        "gpu_products": 26,
+        "cpu_switches_excluding_common_conjugation": 82,
+        "gpu_mod_downs": 38,
+        "extra_ordinary_cpu_switches": 29,
+        "trace_and_repack_cpu_rotations": 3,
+        "encode": [
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              2048,
+              3072,
+              4096,
+              5120,
+              6144,
+              7168
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {
+              "5120": [
+                1024,
+                4096
+              ],
+              "6144": [
+                2048,
+                4096
+              ],
+              "7168": [
+                3072,
+                4096
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              7936
+            ],
+            "babies": [
+              16,
+              32,
+              48,
+              64,
+              80,
+              96,
+              112,
+              128,
+              144,
+              160,
+              176,
+              192,
+              208,
+              224,
+              240
+            ],
+            "composed_rotations": {
+              "48": [
+                16,
+                32
+              ],
+              "80": [
+                16,
+                64
+              ],
+              "112": [
+                16,
+                96
+              ],
+              "144": [
+                16,
+                128
+              ],
+              "176": [
+                16,
+                160
+              ],
+              "208": [
+                16,
+                192
+              ],
+              "240": [
+                16,
+                224
+              ],
+              "7936": [
+                8192,
+                32512
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              8,
+              8176,
+              8184
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "8176": [
+                8192,
+                32752
+              ],
+              "8184": [
+                8192,
+                32760
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              8,
+              8176,
+              8184,
+              8192,
+              8200,
+              16368,
+              16376
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "8176": [
+                8192,
+                32752
+              ],
+              "8184": [
+                8192,
+                32760
+              ],
+              "8200": [
+                8,
+                8192
+              ],
+              "16368": [
+                16384,
+                32752
+              ],
+              "16376": [
+                16384,
+                32760
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              7936
+            ],
+            "babies": [
+              16,
+              32,
+              48,
+              64,
+              80,
+              96,
+              112,
+              128,
+              144,
+              160,
+              176,
+              192,
+              208,
+              224,
+              240
+            ],
+            "composed_rotations": {
+              "48": [
+                16,
+                32
+              ],
+              "80": [
+                16,
+                64
+              ],
+              "112": [
+                16,
+                96
+              ],
+              "144": [
+                16,
+                128
+              ],
+              "176": [
+                16,
+                160
+              ],
+              "208": [
+                16,
+                192
+              ],
+              "240": [
+                16,
+                224
+              ],
+              "7936": [
+                8192,
+                32512
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              2048,
+              3072,
+              4096,
+              5120,
+              6144,
+              7168
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {
+              "5120": [
+                1024,
+                4096
+              ],
+              "6144": [
+                2048,
+                4096
+              ],
+              "7168": [
+                3072,
+                4096
+              ]
+            },
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 27.0,
+        "encode_factors_per_prime": [
+          1,
+          1,
+          1
+        ],
+        "decode_factors_per_prime": [
+          2,
+          1
+        ]
+      },
+      "fewest_switches_under_all_counts": null,
+      "fewest_switches_under_all_counts_and_18_bit_factor_floor": null
+    },
+    "16384": {
+      "modeled_baseline_wide_refreshes_covered_per_reply": 8,
+      "modeled_combinations_after_state_deduplication": 360810,
+      "combinations_with_no_modeled_count_increase": 0,
+      "fewest_switches": {
+        "gpu_products": 24,
+        "cpu_switches_excluding_common_conjugation": 56,
+        "gpu_mod_downs": 44,
+        "extra_ordinary_cpu_switches": 14,
+        "trace_and_repack_cpu_rotations": 2,
+        "encode": [
+          {
+            "width": 4096,
+            "giants": [
+              4096,
+              8192,
+              12288
+            ],
+            "babies": [
+              2048
+            ],
+            "composed_rotations": {},
+            "key_level": 26
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              14336,
+              15360
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {
+              "14336": [
+                2048,
+                12288
+              ],
+              "15360": [
+                3072,
+                12288
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              16128
+            ],
+            "babies": [
+              32,
+              64,
+              96,
+              128,
+              160,
+              192,
+              224
+            ],
+            "composed_rotations": {
+              "16128": [
+                16384,
+                32512
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 16,
+            "giants": [
+              16,
+              16352,
+              16368
+            ],
+            "babies": [
+              4,
+              8,
+              12
+            ],
+            "composed_rotations": {
+              "12": [
+                4,
+                8
+              ],
+              "16352": [
+                16384,
+                32736
+              ],
+              "16368": [
+                16384,
+                32752
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              16376
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "16376": [
+                16384,
+                32760
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              16376,
+              16384,
+              32760
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "16376": [
+                16384,
+                32760
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 16,
+            "giants": [
+              16,
+              16352,
+              16368
+            ],
+            "babies": [
+              4,
+              8,
+              12
+            ],
+            "composed_rotations": {
+              "12": [
+                4,
+                8
+              ],
+              "16352": [
+                16384,
+                32736
+              ],
+              "16368": [
+                16384,
+                32752
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              16128
+            ],
+            "babies": [
+              32,
+              64,
+              96,
+              128,
+              160,
+              192,
+              224
+            ],
+            "composed_rotations": {
+              "16128": [
+                16384,
+                32512
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 1024,
+            "giants": [
+              1024,
+              14336,
+              15360
+            ],
+            "babies": [
+              256,
+              512,
+              768
+            ],
+            "composed_rotations": {
+              "14336": [
+                2048,
+                12288
+              ],
+              "15360": [
+                3072,
+                12288
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 4096,
+            "giants": [
+              4096,
+              8192,
+              12288
+            ],
+            "babies": [
+              2048
+            ],
+            "composed_rotations": {},
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 13.5,
+        "encode_factors_per_prime": [
+          1,
+          2,
+          2
+        ],
+        "decode_factors_per_prime": [
+          3,
+          2
+        ]
+      },
+      "fewest_switches_with_original_factor_counts": {
+        "gpu_products": 22,
+        "cpu_switches_excluding_common_conjugation": 89,
+        "gpu_mod_downs": 34,
+        "extra_ordinary_cpu_switches": 29,
+        "trace_and_repack_cpu_rotations": 2,
+        "encode": [
+          {
+            "width": 4096,
+            "giants": [
+              4096,
+              8192,
+              12288
+            ],
+            "babies": [
+              512,
+              1024,
+              1536,
+              2048,
+              2560,
+              3072,
+              3584
+            ],
+            "composed_rotations": {
+              "1536": [
+                512,
+                1024
+              ],
+              "2560": [
+                512,
+                2048
+              ],
+              "3584": [
+                512,
+                3072
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              15872,
+              16128
+            ],
+            "babies": [
+              16,
+              32,
+              48,
+              64,
+              80,
+              96,
+              112,
+              128,
+              144,
+              160,
+              176,
+              192,
+              208,
+              224,
+              240
+            ],
+            "composed_rotations": {
+              "48": [
+                16,
+                32
+              ],
+              "80": [
+                16,
+                64
+              ],
+              "112": [
+                16,
+                96
+              ],
+              "144": [
+                16,
+                128
+              ],
+              "176": [
+                16,
+                160
+              ],
+              "208": [
+                16,
+                192
+              ],
+              "240": [
+                16,
+                224
+              ],
+              "15872": [
+                16384,
+                32256
+              ],
+              "16128": [
+                16384,
+                32512
+              ]
+            },
+            "key_level": 26
+          },
+          {
+            "width": 8,
+            "giants": [
+              8,
+              16368,
+              16376
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "16368": [
+                16384,
+                32752
+              ],
+              "16376": [
+                16384,
+                32760
+              ]
+            },
+            "key_level": 26
+          }
+        ],
+        "decode": [
+          {
+            "width": 8,
+            "giants": [
+              8,
+              16368,
+              16376,
+              16384,
+              16392,
+              32752,
+              32760
+            ],
+            "babies": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "composed_rotations": {
+              "16368": [
+                16384,
+                32752
+              ],
+              "16376": [
+                16384,
+                32760
+              ],
+              "16392": [
+                8,
+                16384
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 256,
+            "giants": [
+              256,
+              15872,
+              16128
+            ],
+            "babies": [
+              16,
+              32,
+              48,
+              64,
+              80,
+              96,
+              112,
+              128,
+              144,
+              160,
+              176,
+              192,
+              208,
+              224,
+              240
+            ],
+            "composed_rotations": {
+              "48": [
+                16,
+                32
+              ],
+              "80": [
+                16,
+                64
+              ],
+              "112": [
+                16,
+                96
+              ],
+              "144": [
+                16,
+                128
+              ],
+              "176": [
+                16,
+                160
+              ],
+              "208": [
+                16,
+                192
+              ],
+              "240": [
+                16,
+                224
+              ],
+              "15872": [
+                16384,
+                32256
+              ],
+              "16128": [
+                16384,
+                32512
+              ]
+            },
+            "key_level": 15
+          },
+          {
+            "width": 4096,
+            "giants": [
+              4096,
+              8192,
+              12288
+            ],
+            "babies": [
+              512,
+              1024,
+              1536,
+              2048,
+              2560,
+              3072,
+              3584
+            ],
+            "composed_rotations": {
+              "1536": [
+                512,
+                1024
+              ],
+              "2560": [
+                512,
+                2048
+              ],
+              "3584": [
+                512,
+                3072
+              ]
+            },
+            "key_level": 15
+          }
+        ],
+        "minimum_configured_factor_scale_bits": 27.0,
+        "encode_factors_per_prime": [
+          1,
+          1,
+          1
+        ],
+        "decode_factors_per_prime": [
+          2,
+          1
+        ]
+      },
+      "fewest_switches_under_all_counts": null,
+      "fewest_switches_under_all_counts_and_18_bit_factor_floor": null
+    }
+  }
+}
