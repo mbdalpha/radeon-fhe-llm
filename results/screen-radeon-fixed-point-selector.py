@@ -101,9 +101,44 @@ def minimum_gap(scores):
     return float(np.min(top[:, 1] - top[:, 0]))
 
 
+def tail_fixture(calibration, heldout, report):
+    profile = report["uniform_comparison"][1]["minimum_width_selected_on_calibration"]
+    if profile is None or profile["heldout_winner_guaranteed"] != len(heldout):
+        raise ValueError("the stress profile did not preserve all held-out winners")
+    trials = []
+    for split, rows in (("calibration", calibration), ("heldout", heldout)):
+        for row, scores in enumerate(rows):
+            winner = int(scores.argmax())
+            for error in INPUT_ERRORS:
+                values = np.pad(scores + error, (0, 2 * LANE - VOCABULARY), constant_values=-np.inf)
+                values[winner] -= 2 * error
+                ids = np.arange(len(values))
+                for _ in range(8):
+                    left, right = np.split(values, 2)
+                    left_ids, right_ids = np.split(ids, 2)
+                    take_left = left >= right
+                    ids = np.where(take_left, left_ids, right_ids)
+                    values = np.where(take_left, left, right)
+                expected_slot = int(values.argmax())
+                if ids[expected_slot] != winner:
+                    raise ValueError("the perturbation changed the expected winner")
+                trials.append({
+                    "split": split, "row": row, "adversarial_score_shift": error, "expected_slot": expected_slot,
+                    "tail_scores": values.tolist(), "token_by_slot": ids.tolist(),
+                })
+    return {
+        "scope": "Exact float64 prefix followed by integer decisions in the last eight waves. Private archived scores for a later ciphertext probe.",
+        "source_sha256": report["archive_sha256"],
+        "signed_bits": profile["comparison_bits"],
+        "signed_half_range": report["uniform_signed_half_range"],
+        "trials": trials,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scores", type=Path, help="NPZ with calibration and heldout arrays")
+    parser.add_argument("--tail-fixture", type=Path, help="optional private output for an encrypted tail probe")
     args = parser.parse_args()
     with np.load(args.scores, allow_pickle=False) as archive:
         calibration, heldout = (np.asarray(archive[name], dtype=np.float64) for name in ("calibration", "heldout"))
@@ -112,7 +147,7 @@ def main():
             parser.error(f"each split must contain finite rows of {VOCABULARY} scores")
     per_wave = fit_half_ranges(calibration)
     uniform = [max(per_wave)] * len(per_wave)
-    print(json.dumps({
+    report = {
         "scope": "Plaintext interval bounds on a 16-wave, opposite-half tournament with ideal exact selection after each sign. Includes nearest rounding and bounded error on input scores. Excludes later ciphertext errors, conversion, masking, and latency.",
         "archive_sha256": sha256(args.scores.read_bytes()).hexdigest(),
         "vocabulary": VOCABULARY,
@@ -124,7 +159,10 @@ def main():
         "per_wave_signed_half_ranges": per_wave,
         "uniform_comparison": evaluate(uniform, calibration, heldout),
         "per_wave_comparison": evaluate(per_wave, calibration, heldout),
-    }, indent=2, allow_nan=False))
+    }
+    if args.tail_fixture is not None:
+        args.tail_fixture.write_text(json.dumps(tail_fixture(calibration, heldout, report), allow_nan=False) + "\n")
+    print(json.dumps(report, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

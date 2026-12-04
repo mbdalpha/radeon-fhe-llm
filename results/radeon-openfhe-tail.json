@@ -1,0 +1,128 @@
+{
+  "scope": "Actual CKKS-to-FHEW-to-CKKS argmax in OpenFHE on one CPU worker. Freshly encrypted eight-candidate subsets of two trained score rows after the ideal prefix. The TOY parameter profile is for functional testing.",
+  "openfhe_python_version": "1.6.1.0.24.4",
+  "wheel_sha256": "8fcd65a0862d6640a255408b55a0df639790bac2cce2aec5f7df810b53af043a",
+  "source_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+  "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "fresh_key_sessions": 2,
+  "slots": 8,
+  "comparisons_per_case": 7,
+  "encrypted_embedding_channels_per_case": 8,
+  "all_winners_matched": true,
+  "distinct_unperturbed_source_rows": 2,
+  "tested_scenarios_per_session": 3,
+  "config": {
+    "ckks_ring_degree": 2048,
+    "fhew_dimension": 32,
+    "fhew_ciphertext_modulus_log2": 20,
+    "fhew_nominal_plaintext_modulus": 4096,
+    "configured_comparison_plaintext_modulus": 2048,
+    "configured_comparison_gain": 65536.0,
+    "toy_profile": true
+  },
+  "max_score_error": 1.0989600045946402e-09,
+  "max_mask_l1_error": 1.0796660526057877e-05,
+  "max_embedding_slice_error": 2.8371272410565584e-07,
+  "argmax_seconds_range": [
+    0.9112282950081863,
+    1.1582091940072132
+  ],
+  "sessions": [
+    {
+      "setup_seconds": 0.9666585920058424,
+      "cases": [
+        {
+          "split": "calibration",
+          "case_index": 5,
+          "input_error_shift": 6e-06,
+          "seconds": 0.9112282950081863,
+          "winner_matches": true,
+          "embedding_slice_seconds": 0.013567164001869969,
+          "embedding_slice_values_checked": 8,
+          "embedding_slice_max_error": 4.722327292400186e-08,
+          "score_error": 1.1907918878381607e-10,
+          "mask_l1_error": 2.5596900894417893e-06,
+          "mask_max_absolute_error": 1.2780188095584677e-06,
+          "winner_runner_up_gap": 1.0971780615756307e-05
+        },
+        {
+          "split": "heldout",
+          "case_index": 3,
+          "input_error_shift": 6e-06,
+          "seconds": 1.064979963004589,
+          "winner_matches": true,
+          "embedding_slice_seconds": 0.013900603997171856,
+          "embedding_slice_values_checked": 8,
+          "embedding_slice_max_error": 1.3672403383069298e-08,
+          "score_error": 3.8983677830978225e-11,
+          "mask_l1_error": 1.1765183953004612e-06,
+          "mask_max_absolute_error": 5.88277435425292e-07,
+          "winner_runner_up_gap": 2.1367579691782858e-05
+        },
+        {
+          "split": "calibration",
+          "case_index": 5,
+          "input_error_shift": 0.0,
+          "seconds": 1.0284603370091645,
+          "winner_matches": true,
+          "embedding_slice_seconds": 0.0186098810081603,
+          "embedding_slice_values_checked": 8,
+          "embedding_slice_max_error": 4.815191726598167e-08,
+          "score_error": 1.491978914545944e-10,
+          "mask_l1_error": 2.5049077996390893e-06,
+          "mask_max_absolute_error": 1.2245026601576114e-06,
+          "winner_runner_up_gap": 2.2971780615756165e-05
+        }
+      ]
+    },
+    {
+      "setup_seconds": 0.9171097469952656,
+      "cases": [
+        {
+          "split": "calibration",
+          "case_index": 5,
+          "input_error_shift": 6e-06,
+          "seconds": 0.9508980770042399,
+          "winner_matches": true,
+          "embedding_slice_seconds": 0.012996675999602303,
+          "embedding_slice_values_checked": 8,
+          "embedding_slice_max_error": 1.1852497668052298e-07,
+          "score_error": 2.3947567323254204e-10,
+          "mask_l1_error": 7.054607862657182e-06,
+          "mask_max_absolute_error": 3.5272793501572863e-06,
+          "winner_runner_up_gap": 1.0971780615756307e-05
+        },
+        {
+          "split": "heldout",
+          "case_index": 3,
+          "input_error_shift": 6e-06,
+          "seconds": 1.1514535320020514,
+          "winner_matches": true,
+          "embedding_slice_seconds": 0.021917842997936532,
+          "embedding_slice_values_checked": 8,
+          "embedding_slice_max_error": 1.088352840680068e-07,
+          "score_error": 5.834447495446649e-10,
+          "mask_l1_error": 1.0589038290194067e-05,
+          "mask_max_absolute_error": 5.294493924834498e-06,
+          "winner_runner_up_gap": 2.1367579691782858e-05
+        },
+        {
+          "split": "calibration",
+          "case_index": 5,
+          "input_error_shift": 0.0,
+          "seconds": 1.1582091940072132,
+          "winner_matches": true,
+          "embedding_slice_seconds": 0.01286685699597001,
+          "embedding_slice_values_checked": 8,
+          "embedding_slice_max_error": 2.8371272410565584e-07,
+          "score_error": 1.0989600045946402e-09,
+          "mask_l1_error": 1.0796660526057877e-05,
+          "mask_max_absolute_error": 5.396322466988401e-06,
+          "winner_runner_up_gap": 2.2971780615756165e-05
+        }
+      ]
+    }
+  ],
+  "argmax_seconds_median": 1.0467201500068768
+}
