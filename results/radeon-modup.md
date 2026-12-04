@@ -156,6 +156,16 @@ The reduced-ring check alternated six modulus shapes, including two auxiliary mo
 
 Apply the [direct-decomposition patch](radeon-gadget-direct-decomposition.patch) after the shared staging patch. Use the same `TestRadeonGadgetStaging` command to repeat the CPU transfer or device check.
 
+## Share the gadget workspace between the model and selector
+
+The sparse model refresh and the wide token selector run in sequence. Both now borrow the same OpenCL gadget buffers and host staging. Each keeps its own CKKS evaluator, modulus-down state, and work counters. The session closes the shared workspace when evaluation ends.
+
+The degree-65,536 factored profiles passed the RLWE parameter compatibility check. When both paths visit all five factored DFT shapes, the calculated peak host staging capacity falls from 640 MiB to 320 MiB. The requested OpenCL coefficient buffers fall from 2,284 MiB to 1,142 MiB. These counts cover the gadget payload. Device residency, peak process memory, and runtime still need a Radeon run.
+
+The reduced-ring check alternated two independently keyed evaluators across six shared shapes. Three fresh key pairs and both decomposition modes matched all 1,818,624 residues against Lattigo. Switching evaluators preserved the same shape objects and kept each evaluator's product counts separate. A mismatched modulus chain was rejected. [Parameter and transfer checks](radeon-gadget-session-workspace.json)
+
+Apply the [session workspace patch](radeon-gadget-session-workspace.patch) after the direct-decomposition patch. Use `TestSelectorRefreshWorkspaceProfile` for the parameter check and `TestRadeonGadgetStaging` for the transfer check.
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)

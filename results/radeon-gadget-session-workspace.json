@@ -1,0 +1,33 @@
+{
+  "scope": "Reduced-ring mixed-evaluator check with a synchronous CPU transfer model. Separate production parameter check at ring degree 65,536.",
+  "cpu_check": {
+    "ring_degree": 256,
+    "independent_key_pairs": 3,
+    "evaluators_per_pair": 2,
+    "decomposition_modes": [
+      "serial",
+      "two-worker"
+    ],
+    "shared_shapes": 6,
+    "products_per_evaluator_per_mode": 12,
+    "matched_residue_words": 1818624,
+    "shared_staging_capacity_bytes": 1310720,
+    "counter_totals_checked_for_each_evaluator": true,
+    "shape_identity_checked_after_switching_evaluators": true,
+    "incompatible_ring_rejected": true
+  },
+  "production_profiles_matched": true,
+  "production_capacity_model": {
+    "ring_degree": 65536,
+    "opencl_shape_allocations_with_two_workspaces": 10,
+    "opencl_shape_allocations_with_one_workspace": 5,
+    "host_staging_bytes_with_two_workspaces": 671088640,
+    "host_staging_bytes_with_one_workspace": 335544320,
+    "opencl_coefficient_buffer_bytes_with_two_workspaces": 2394947584,
+    "opencl_coefficient_buffer_bytes_with_one_workspace": 1197473792,
+    "scope": "Peak requested gadget buffer payload when both previously separate workspaces have visited all five shapes. Device allocations count only key, digit and result coefficient buffers."
+  },
+  "radeon_device_check_passed": false,
+  "production_rss_vram_or_latency_measured": false,
+  "patch_sha256": "8f1f6377e8d47fb556f0a99e53ba8968f954b0b76302e04598efc18f629f0d19"
+}

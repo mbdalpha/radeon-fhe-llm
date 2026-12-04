@@ -1,0 +1,455 @@
+diff --git a/ckks/autonomous_selector.go b/ckks/autonomous_selector.go
+index 11a8067..43be647 100644
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -95,6 +95,7 @@ type autonomousSelector struct {
+ 	replyFormat       autonomousReplyFormat
+ 	eval              *ckks.Evaluator
+ 	full, sparse      *bootstrapping.Evaluator
++	wideGadget        *gadgetGPUEvaluator
+ 	sparseGPU         *modulusDownEvaluator
+ 	switchReply       *rlwe.EvaluationKey
+ 	scores, embedding *projection
+@@ -121,13 +122,17 @@ func prepareAutonomousSelector(device string, params ckks.Parameters, head clien
+ 	if err := full.CombineSparseSwitchKey(); err != nil {
+ 		return nil, err
+ 	}
++	wideGadget, err := sparseGPU.shareWorkspace(full.Evaluator)
++	if err != nil {
++		return nil, err
++	}
+ 	profile := os.Getenv("RADEON_SELECTOR_REFRESH_PROFILE") == "1"
+ 	if profile {
+ 		full.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
+ 	}
+ 	return &autonomousSelector{
+ 		device: device, params: params, replyParams: plan.reply, replyFormat: plan.replyFormat, eval: eval,
+-		full: full, sparse: sparse, sparseGPU: sparseGPU, switchReply: switchReply,
++		full: full, sparse: sparse, wideGadget: wideGadget, sparseGPU: sparseGPU, switchReply: switchReply,
+ 		scores: scores, embedding: embedding, profileRefresh: profile,
+ 	}, nil
+ }
+@@ -156,11 +161,7 @@ func (s *autonomousSelector) selectToken(hidden *rlwe.Ciphertext, more bool) (en
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	wide := &modulusDownEvaluator{
+-		gadgetGPUEvaluator: &gadgetGPUEvaluator{Evaluator: s.full.Evaluator, device: s.device,
+-			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true},
+-		moddown: moddown,
+-	}
++	wide := &modulusDownEvaluator{gadgetGPUEvaluator: s.wideGadget, moddown: moddown}
+ 	stock := s.full.DFTEvaluator.LTEvaluator
+ 	s.full.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(wide)
+ 	closeWide := func() {
+diff --git a/ckks/moddown_refresh_test.go b/ckks/moddown_refresh_test.go
+index f80188f..94e8107 100644
+--- a/ckks/moddown_refresh_test.go
++++ b/ckks/moddown_refresh_test.go
+@@ -83,9 +83,8 @@ func TestRadeonResidentModDownRefresh(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
+-		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
+-	defer gadget.close()
++	gadget := newGadgetGPUEvaluator(boot.Evaluator, device, true)
++	defer gadget.workspace.close()
+ 	cpu := &timedCPUModDown{gadgetGPUEvaluator: gadget}
+ 	resident, err := openModDown(device, settings.BootstrappingParameters, mode == "staged")
+ 	if err != nil {
+diff --git a/ckks/modup_refresh_radeon_test.go b/ckks/modup_refresh_radeon_test.go
+index 7135dfc..695e334 100644
+--- a/ckks/modup_refresh_radeon_test.go
++++ b/ckks/modup_refresh_radeon_test.go
+@@ -89,9 +89,8 @@ func TestRadeonCombinedModUpRefresh(t *testing.T) {
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
+-		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
+-	defer gadget.close()
++	gadget := newGadgetGPUEvaluator(boot.Evaluator, device, true)
++	defer gadget.workspace.close()
+ 	logMemory("refresh transforms encoded")
+ 	resident, err := openModDown(device, settings.BootstrappingParameters, false)
+ 	if err != nil {
+diff --git a/ckks/opencl_gadget.go b/ckks/opencl_gadget.go
+index 8ec0fca..8eabd16 100644
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -19,32 +19,54 @@ type gadgetGPUState struct {
+ 	digits           []ringqp.Poly
+ }
+ 
++type gadgetGPUWorkspace struct {
++	device  string
++	shapes  map[[2]int]*gadgetGPUState
++	staging []uint64
++}
++
+ type gadgetGPUEvaluator struct {
+ 	*ckks.Evaluator
+-	device              string
+-	shapes              map[[2]int]*gadgetGPUState
+-	staging             []uint64
++	workspace           *gadgetGPUWorkspace
+ 	parallelDecomposing bool
+ 
+ 	calls, parallelCalls                      int
+ 	decomposition, pack, keyUpload, groupTime time.Duration
+ }
+ 
+-func (e *gadgetGPUEvaluator) close() {
+-	for _, shape := range e.shapes {
++func newGadgetGPUEvaluator(eval *ckks.Evaluator, device string, parallel bool) *gadgetGPUEvaluator {
++	return &gadgetGPUEvaluator{
++		Evaluator: eval, parallelDecomposing: parallel,
++		workspace: &gadgetGPUWorkspace{device: device, shapes: make(map[[2]int]*gadgetGPUState)},
++	}
++}
++
++func (e *gadgetGPUEvaluator) shareWorkspace(eval *ckks.Evaluator) (*gadgetGPUEvaluator, error) {
++	if !e.GetRLWEParameters().Equal(eval.GetRLWEParameters()) {
++		return nil, fmt.Errorf("gadget workspace requires matching RLWE parameters")
++	}
++	return &gadgetGPUEvaluator{
++		Evaluator: eval, workspace: e.workspace, parallelDecomposing: e.parallelDecomposing,
++	}, nil
++}
++
++func (w *gadgetGPUWorkspace) close() {
++	for _, shape := range w.shapes {
+ 		shape.gpu.close()
+ 	}
++	clear(w.shapes)
++	w.staging = nil
+ }
+ 
+ func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error) {
+ 	shape := [2]int{levelQ, levelP}
+-	if state, ok := e.shapes[shape]; ok {
++	if state, ok := e.workspace.shapes[shape]; ok {
+ 		return state, nil
+ 	}
+ 	p := e.GetRLWEParameters()
+ 	moduli := slices.Concat(p.Q()[:levelQ+1], p.P()[:levelP+1])
+ 	degree, count := p.N(), p.BaseRNSDecompositionVectorSize(levelQ, levelP)
+-	gpu, err := openGPU(e.device, degree, len(moduli), count, degree)
++	gpu, err := openGPU(e.workspace.device, degree, len(moduli), count, degree)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -63,19 +85,19 @@ func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error)
+ 	for i, q := range moduli {
+ 		state.inverses[i] = ring.GenMRedConstant(q)
+ 	}
+-	e.shapes[shape] = state
++	e.workspace.shapes[shape] = state
+ 	return state, nil
+ }
+ 
+-func (e *gadgetGPUEvaluator) transferBuffers(words, digits int) (keys, input, output []uint64) {
++func (w *gadgetGPUWorkspace) transferBuffers(words, digits int) (keys, input, output []uint64) {
+ 	inputWords := digits * words
+ 	keyWords := 2 * inputWords
+ 	inputEnd := keyWords + inputWords
+ 	total := inputEnd + 2*words
+-	if cap(e.staging) < total {
+-		e.staging = make([]uint64, total)
++	if cap(w.staging) < total {
++		w.staging = make([]uint64, total)
+ 	}
+-	return e.staging[:keyWords:keyWords], e.staging[keyWords:inputEnd:inputEnd], e.staging[inputEnd:total:total]
++	return w.staging[:keyWords:keyWords], w.staging[keyWords:inputEnd:inputEnd], w.staging[inputEnd:total:total]
+ }
+ 
+ func bindGadgetRows(rows [][]uint64, backing []uint64, degree int) {
+@@ -123,7 +145,7 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 	degree := e.GetRLWEParameters().N()
+ 	words := degree * len(state.moduli)
+ 	// The blocking OpenCL transfers finish before another shape can use these buffers.
+-	keys, packedDigits, product := e.transferBuffers(words, len(state.digits))
++	keys, packedDigits, product := e.workspace.transferBuffers(words, len(state.digits))
+ 	start := time.Now()
+ 	e.decomposeInto(state, input, packedDigits, product)
+ 	e.decomposition += time.Since(start)
+diff --git a/ckks/opencl_gadget_staging_test.go b/ckks/opencl_gadget_staging_test.go
+index 1178c44..535f7bb 100644
+--- a/ckks/opencl_gadget_staging_test.go
++++ b/ckks/opencl_gadget_staging_test.go
+@@ -29,42 +29,62 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 	levels := []gadgetLevels{{15, 4}, {26, 4}, {10, 2}, {14, 4}, {24, 4}, {25, 4},
+ 		{15, 4}, {26, 4}, {14, 4}, {10, 2}, {24, 4}, {25, 4}}
+ 	generator := rlwe.NewKeyGenerator(params)
+-	secret := generator.GenSecretKeyNew()
+-	client := rlwe.NewEncryptor(params, secret)
+-	keys := make(map[gadgetLevels]*rlwe.GaloisKey)
+-	for _, level := range levels {
+-		if keys[level] == nil {
+-			keys[level] = generator.GenGaloisKeyNew(params.GaloisElement(1), secret, rlwe.EvaluationKeyParameters{
+-				LevelQ: utils.Pointy(level.q), LevelP: utils.Pointy(level.p),
+-			})
++	var clients [2]*rlwe.Encryptor
++	var keys [2]map[gadgetLevels]*rlwe.GaloisKey
++	for index := range clients {
++		secret := generator.GenSecretKeyNew()
++		clients[index] = rlwe.NewEncryptor(params, secret)
++		keys[index] = make(map[gadgetLevels]*rlwe.GaloisKey)
++		for _, level := range levels {
++			if keys[index][level] == nil {
++				keys[index][level] = generator.GenGaloisKeyNew(params.GaloisElement(1), secret, rlwe.EvaluationKeyParameters{
++					LevelQ: utils.Pointy(level.q), LevelP: utils.Pointy(level.p),
++				})
++			}
+ 		}
+ 	}
++	incompatible, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, LogQ: qBits[:4], LogP: []int{51, 51, 51, 51, 51}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
+ 	for _, mode := range []string{"serial", "two-worker"} {
+ 		t.Run(mode, func(t *testing.T) {
+-			eval := ckks.NewEvaluator(params, nil)
+-			backend := &gadgetGPUEvaluator{Evaluator: eval, device: device,
+-				shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: mode == "two-worker"}
+-			defer backend.close()
++			owner := newGadgetGPUEvaluator(ckks.NewEvaluator(params, nil), device, mode == "two-worker")
++			workspace := owner.workspace
++			defer workspace.close()
++			if _, err := owner.shareWorkspace(ckks.NewEvaluator(incompatible, nil)); err == nil {
++				t.Fatal("an evaluator with different Q limbs could borrow the workspace")
++			}
++			borrower, err := owner.shareWorkspace(ckks.NewEvaluator(params, nil))
++			if err != nil {
++				t.Fatal(err)
++			}
++			backends := [2]*gadgetGPUEvaluator{owner, borrower}
+ 			compared, maxWords, separateWords := 0, 0, 0
+-			visited := make(map[gadgetLevels]bool)
+-			for _, level := range levels {
++			visited := make(map[gadgetLevels]*gadgetGPUState)
++			for call := 0; call < len(backends)*len(levels); call++ {
++				index := call % len(backends)
++				backend := backends[index]
++				level := levels[call/len(backends)]
+ 				levelQ, levelP := level.q, level.p
+-				coefficients := client.EncryptZeroNew(levelQ).Value[1]
+-				key := &keys[level].GadgetCiphertext
++				coefficients := clients[index].EncryptZeroNew(levelQ).Value[1]
++				key := &keys[index][level].GadgetCiphertext
+ 				qx, px := levelQ+1, levelP+1
+ 				words := params.N() * (qx + px)
+ 				staging := words * (3*((qx+px-1)/px) + 2)
+ 				var existing *uint64
+-				if len(backend.staging) != 0 {
+-					existing = &backend.staging[0]
++				if len(workspace.staging) != 0 {
++					existing = &workspace.staging[0]
+ 				}
+-				preserve := staging <= cap(backend.staging)
+-				for i := range backend.staging {
+-					backend.staging[i] = ^uint64(0)
++				preserve := staging <= cap(workspace.staging)
++				for i := range workspace.staging {
++					workspace.staging[i] = ^uint64(0)
+ 				}
+ 				want := rlwe.NewElementExtended(params, 1, levelQ, levelP)
+ 				got := rlwe.NewElementExtended(params, 1, levelQ, levelP)
+-				if err := eval.GadgetProductLazy(levelQ, coefficients, key, want); err != nil {
++				if err := backend.Evaluator.GadgetProductLazy(levelQ, coefficients, key, want); err != nil {
+ 					t.Fatal(err)
+ 				}
+ 				if err := backend.GadgetProductLazy(levelQ, coefficients, key, got); err != nil {
+@@ -73,33 +93,37 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 				if !want.Equal(got) {
+ 					t.Fatalf("gadget result changed at Q level %d and P level %d", levelQ, levelP)
+ 				}
+-				shape := backend.shapes[[2]int{levelQ, levelP}]
++				shape := workspace.shapes[[2]int{levelQ, levelP}]
+ 				checkReleasedGadgetRows(t, shape.inverseNTT.Coeffs)
+ 				for _, digit := range shape.digits {
+ 					checkReleasedGadgetRows(t, digit.Q.Coeffs)
+ 					checkReleasedGadgetRows(t, digit.P.Coeffs)
+ 				}
+-				if preserve && existing != &backend.staging[0] {
++				if preserve && existing != &workspace.staging[0] {
+ 					t.Fatalf("staging allocation was replaced at Q level %d", levelQ)
+ 				}
+ 				maxWords = max(maxWords, staging)
+-				if !visited[level] {
++				if prior := visited[level]; prior == nil {
+ 					separateWords += staging
+-					visited[level] = true
++					visited[level] = shape
++				} else if prior != shape {
++					t.Fatal("switching evaluators replaced shared GPU state")
+ 				}
+-				if cap(backend.staging) != maxWords {
+-					t.Fatalf("staging capacity is %d words, want %d", cap(backend.staging), maxWords)
++				if cap(workspace.staging) != maxWords {
++					t.Fatalf("staging capacity is %d words, want %d", cap(workspace.staging), maxWords)
+ 				}
+ 				compared += 2 * words
+ 			}
+-			if backend.calls != len(levels) || len(backend.shapes) != len(keys) {
+-				t.Fatal("gadget calls or GPU shapes were skipped")
++			if len(workspace.shapes) != len(keys[0]) {
++				t.Fatal("GPU shapes were skipped or allocated twice")
+ 			}
+-			if mode == "two-worker" && backend.parallelCalls != len(levels) {
+-				t.Fatal("two-worker decomposition was skipped")
++			for _, backend := range backends {
++				if backend.calls != len(levels) || mode == "two-worker" && backend.parallelCalls != len(levels) {
++					t.Fatal("gadget counters did not remain separate for both evaluators")
++				}
+ 			}
+-			t.Logf("device=%s products=%d shapes=%d compared_words=%d old_layout_words=%d staging_words=%d",
+-				strings.TrimSpace(device), backend.calls, len(backend.shapes), compared, separateWords, cap(backend.staging))
++			t.Logf("device=%s products_per_evaluator=%d shared_shapes=%d compared_words=%d per_shape_words=%d staging_words=%d",
++				strings.TrimSpace(device), len(levels), len(workspace.shapes), compared, separateWords, cap(workspace.staging))
+ 		})
+ 	}
+ }
+diff --git a/ckks/opencl_moddown.go b/ckks/opencl_moddown.go
+index c1c6447..b826eb8 100644
+--- a/ckks/opencl_moddown.go
++++ b/ckks/opencl_moddown.go
+@@ -133,9 +133,8 @@ type modulusDownEvaluator struct {
+ 
+ func (e *modulusDownEvaluator) closeSelectorWorkspace() {
+ 	e.moddown.close()
+-	e.gadgetGPUEvaluator.close()
+-	// Drop the Go buffers too. OpenCL close only releases device allocations.
+ 	e.moddown = nil
++	// The sparse evaluator owns the shared gadget workspace until session teardown.
+ 	e.gadgetGPUEvaluator = nil
+ }
+ 
+diff --git a/ckks/selector_refresh_workspace_test.go b/ckks/selector_refresh_workspace_test.go
+index 204c79d..741be06 100644
+--- a/ckks/selector_refresh_workspace_test.go
++++ b/ckks/selector_refresh_workspace_test.go
+@@ -2,16 +2,40 @@ package main
+ 
+ import "testing"
+ 
++func TestSelectorRefreshWorkspaceProfile(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	sparse, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wide, err := bootstrapParameters(params, params.LogN()-1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if !sparse.BootstrappingParameters.GetRLWEParameters().Equal(wide.BootstrappingParameters.GetRLWEParameters()) {
++		t.Fatal("the factored wide and sparse contexts cannot share a gadget workspace")
++	}
++}
++
+ func TestSelectorRefreshWorkspaceRelease(t *testing.T) {
+-	workspace := &modulusDownEvaluator{
+-		gadgetGPUEvaluator: &gadgetGPUEvaluator{
+-			staging: make([]uint64, 4096),
+-			shapes:  map[[2]int]*gadgetGPUState{{1, 1}: {gpu: new(gpuProjection)}},
+-		},
+-		moddown: &gpuModDown{qInput: make([]uint64, 4096)},
+-	}
+-	workspace.closeSelectorWorkspace()
+-	if workspace.gadgetGPUEvaluator != nil || workspace.moddown != nil {
+-		t.Fatal("the closed workspace retained gadget or modulus-down buffers")
++	shared := &gadgetGPUWorkspace{
++		staging: make([]uint64, 4096),
++		shapes:  map[[2]int]*gadgetGPUState{{1, 1}: {gpu: new(gpuProjection)}},
++	}
++	defer shared.close()
++	wide := &modulusDownEvaluator{
++		gadgetGPUEvaluator: &gadgetGPUEvaluator{workspace: shared},
++		moddown:            &gpuModDown{qInput: make([]uint64, 4096)},
++	}
++	wide.closeSelectorWorkspace()
++	if wide.gadgetGPUEvaluator != nil || wide.moddown != nil {
++		t.Fatal("the wide selector retained resources after releasing its borrow")
++	}
++	if len(shared.shapes) != 1 || len(shared.staging) != 4096 {
++		t.Fatal("the wide selector closed the shared session workspace")
+ 	}
+ }
+diff --git a/ckks/selector_wide_refresh_test.go b/ckks/selector_wide_refresh_test.go
+index 6516b32..2a02780 100644
+--- a/ckks/selector_wide_refresh_test.go
++++ b/ckks/selector_wide_refresh_test.go
+@@ -210,8 +210,7 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 		if err != nil {
+ 			t.Fatal(err)
+ 		}
+-		gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
+-			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++		gadget := newGadgetGPUEvaluator(boot.Evaluator, device, true)
+ 		resident, err := openModDown(device, literal.BootstrappingParameters, false)
+ 		if err != nil {
+ 			t.Fatal(err)
+@@ -219,7 +218,7 @@ func runRadeonVocabularyTournament(t *testing.T, projectHidden bool) {
+ 		released := false
+ 		release := func() {
+ 			if !released {
+-				gadget.close()
++				gadget.workspace.close()
+ 				resident.close()
+ 				released = true
+ 			}
+diff --git a/ckks/split.go b/ckks/split.go
+index 2fd8c89..e75c43b 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -362,15 +362,12 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	var moddown *gpuModDown
+ 	var refreshGPU *modulusDownEvaluator
+ 	if gpuRefresh {
+-		refresh := &gadgetGPUEvaluator{
+-			Evaluator: boot.Evaluator, device: device, shapes: make(map[[2]int]*gadgetGPUState),
+-			parallelDecomposing: true,
+-		}
++		refresh := newGadgetGPUEvaluator(boot.Evaluator, device, true)
+ 		var linear schemes.Evaluator = refresh
+ 		if modDownMode != "" {
+ 			moddown, err = openModDown(device, settings.BootstrappingParameters, modDownMode == "staged")
+ 			if err != nil {
+-				refresh.close()
++				refresh.workspace.close()
+ 				return fmt.Errorf("open Radeon modulus-down: %w", err)
+ 			}
+ 			refreshGPU = &modulusDownEvaluator{gadgetGPUEvaluator: refresh, moddown: moddown}
+@@ -383,7 +380,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		}
+ 		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(linear)
+ 		defer func() {
+-			refresh.close()
++			refresh.workspace.close()
+ 			fmt.Fprintf(os.Stderr, "Radeon refresh products: %d total, %d two-worker; decomposition %s, packing %s, key upload %s, input transfer, kernel and readback %s\n",
+ 				refresh.calls, refresh.parallelCalls, refresh.decomposition.Round(time.Millisecond),
+ 				refresh.pack.Round(time.Millisecond), refresh.keyUpload.Round(time.Millisecond), refresh.groupTime.Round(time.Millisecond))
+diff --git a/ckks/vocabulary_packed_tail_test.go b/ckks/vocabulary_packed_tail_test.go
+index a6113ae..863b7d7 100644
+--- a/ckks/vocabulary_packed_tail_test.go
++++ b/ckks/vocabulary_packed_tail_test.go
+@@ -139,9 +139,8 @@ func checkPackedTailCiphertext(t *testing.T, device string, precisionCase bool)
+ 			t.Fatal(err)
+ 		}
+ 		defer moddown.close()
+-		gadget = &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
+-			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
+-		defer gadget.close()
++		gadget = newGadgetGPUEvaluator(boot.Evaluator, device, true)
++		defer gadget.workspace.close()
+ 		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
+ 			gadgetGPUEvaluator: gadget, moddown: moddown,
+ 		})
