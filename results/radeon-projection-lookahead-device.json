@@ -1,0 +1,49 @@
+{
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "trained_blocks": [
+    15,
+    16
+  ],
+  "consecutive_encrypted_inputs_per_arm": 2,
+  "execution_order": [
+    "serial",
+    "lookahead"
+  ],
+  "rounds_per_arm": 1,
+  "evaluator_binary_sha256": "8df4a482fb88d4342ae11c60c8b524cc0e603858ec2538c724e52068e6470e81",
+  "reference_fixture_sha256": [
+    "bbe3e05a168b0b1b62d5c21e2c8b283e73432f0b09911a0a9007f5f63de4fbc8",
+    "5b91a3bf47702170ee8ca0c9394aa567a164111a65d8bb55a58b63500f5bd27d"
+  ],
+  "model_weights_sha256": [
+    "927f5b8714e81096101605930a7ed3b1aa8a163ca37c7ecbe38292568a35710e",
+    "f967f41a11bda44c1d85028211d7a63b58c974ed62073267a4e8c22d3e85ce86"
+  ],
+  "fits_sha256": "589cedf868cffd55c9c7709955273e5ea071d5b9e8c98b17605a8763457c8e34",
+  "packed_opencl_groups_per_arm": 256,
+  "gpu_key_switch_products_per_arm": 88,
+  "gpu_modulus_down_fallbacks_per_arm": 0,
+  "host_io_pressure_some_avg10_percent_at_setup": 78.82,
+  "scope": "One serial and one lookahead Radeon session over two trained blocks and two encrypted inputs.",
+  "serial": {
+    "wall_seconds_including_key_setup": 276.196,
+    "preparation_wait_seconds": 54.847,
+    "active_preparation_seconds": 54.847,
+    "evaluation_seconds_including_refresh": 156.107,
+    "refresh_seconds": 65.022,
+    "maximum_hidden_error": 3.35e-06,
+    "verified_values": 2048,
+    "gpu_modulus_down_conversions": 136
+  },
+  "lookahead": {
+    "wall_seconds_including_key_setup": 251.5,
+    "preparation_wait_seconds": 24.21,
+    "active_preparation_seconds": 37.742,
+    "evaluation_seconds_including_refresh": 161.19,
+    "refresh_seconds": 65.169,
+    "maximum_hidden_error": 3.05e-06,
+    "verified_values": 2048,
+    "gpu_modulus_down_conversions": 136
+  }
+}
