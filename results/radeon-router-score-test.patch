@@ -1,0 +1,147 @@
+--- /dev/null
++++ b/ckks/vocabulary_router_score_test.go
+@@ -0,0 +1,144 @@
++package main
++
++import (
++	"encoding/json"
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type trainedRouterFixture struct {
++	Row         int       `json:"row"`
++	ScoreOffset float64   `json:"score_offset"`
++	GroupIndex  int       `json:"group_index"`
++	GroupScores []float64 `json:"group_scores"`
++	LocalIndex  int       `json:"local_index"`
++	LocalScores []float64 `json:"local_scores"`
++}
++
++type trainedRouterMaskResult struct {
++	Row         int     `json:"row"`
++	ScoreOffset float64 `json:"score_offset"`
++	Stage       string  `json:"stage"`
++	Expected    int     `json:"expected_index"`
++	Observed    int     `json:"observed_index"`
++	MaskL1      float64 `json:"mask_l1_error"`
++	Refreshes   int     `json:"refreshes"`
++	Passed      bool    `json:"passed"`
++}
++
++func TestRoutedRealScoreMasks(t *testing.T) {
++	path := os.Getenv("RADEON_ROUTER_SCORE_FIXTURE")
++	if path == "" {
++		t.Skip("set RADEON_ROUTER_SCORE_FIXTURE from the oracle replay")
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var fixture struct {
++		GroupGains []int                  `json:"group_gains"`
++		LocalGains []int                  `json:"local_gains"`
++		Cases      []trainedRouterFixture `json:"cases"`
++	}
++	if err := json.Unmarshal(data, &fixture); err != nil {
++		t.Fatal(err)
++	}
++	const width, logSlots = 256, 8
++	if len(fixture.GroupGains) != logSlots || len(fixture.LocalGains) != logSlots || len(fixture.Cases) == 0 {
++		t.Fatal("expected data for both eight-fold, 256-score masks")
++	}
++	// The production residual primes also support this reduced ring.
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 9, LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++		Q: []uint64{8796090007553, 1125899908022273, 34359214081, 34362228737, 34362359809, 34357116929,
++			34356068353, 34353184769, 34352398337, 34367471617, 34367733761, 34367864833, 34368258049, 34351742977},
++		P: []uint64{2251799813554177, 2251799815520257, 2251799816568833, 2251799810670593},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	rotations := []uint64{params.GaloisElementForComplexConjugation()}
++	for shift := 1; shift < width; shift <<= 1 {
++		rotations = append(rotations, params.GaloisElement(shift))
++	}
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret),
++		keygen.GenGaloisKeysNew(rotations, secret)...))
++	bootstrap, _, err := newBootstrapper(params, logSlots, secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decryptor := rlwe.NewDecryptor(params, secret)
++	results := make([]trainedRouterMaskResult, 0, len(fixture.Cases)*2)
++	for _, example := range fixture.Cases {
++		for _, stage := range []struct {
++			name   string
++			scores []float64
++			gains  []int
++			want   int
++		}{{"group", example.GroupScores, fixture.GroupGains, example.GroupIndex},
++			{"local", example.LocalScores, fixture.LocalGains, example.LocalIndex}} {
++			if len(stage.scores) != width || stage.want < 0 || stage.want >= width {
++				t.Fatalf("invalid %s score width or index", stage.name)
++			}
++			plain := ckks.NewPlaintext(params, 0)
++			if err := encoder.Encode(stage.scores, plain); err != nil {
++				t.Fatal(err)
++			}
++			input, err := encryptor.EncryptNew(plain)
++			if err != nil {
++				t.Fatal(err)
++			}
++			result := trainedRouterMaskResult{Row: example.Row, ScoreOffset: example.ScoreOffset, Stage: stage.name, Expected: stage.want}
++			tournament := newVocabularyTournament(params, eval, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++				result.Refreshes++
++				return refreshRouterSlots(eval, bootstrap, ct, logSlots)
++			})
++			for _, gain := range stage.gains {
++				tournament.stages = append(tournament.stages, vocabularyComparison{gain: gain, boosts: 2})
++			}
++			mask, err := selectRealScores(tournament, input, 5)
++			if err != nil {
++				t.Fatalf("row %d at %g, %s: %v", example.Row, example.ScoreOffset, stage.name, err)
++			}
++			values := make([]float64, width)
++			if err := encoder.Decode(decryptor.DecryptNew(mask), values); err != nil {
++				t.Fatal(err)
++			}
++			for i, value := range values {
++				if value > values[result.Observed] {
++					result.Observed = i
++				}
++				if i == stage.want {
++					value--
++				}
++				result.MaskL1 += math.Abs(value)
++			}
++			result.Passed = result.Observed == stage.want && result.MaskL1 < 3e-4
++			results = append(results, result)
++			t.Logf("%+v", result)
++		}
++	}
++	if reportPath := os.Getenv("RADEON_ROUTER_SCORE_REPORT"); reportPath != "" {
++		report := map[string]any{
++			"scope":       "Independent CKKS masks for oracle group and local vectors from the adapted checkpoint.",
++			"ring_degree": params.N(), "slots": width, "production_residual_primes": true,
++			"same_key_set_for_every_vector": true, "case_results": results,
++		}
++		encoded, err := json.MarshalIndent(report, "", "  ")
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(reportPath, append(encoded, '\n'), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}

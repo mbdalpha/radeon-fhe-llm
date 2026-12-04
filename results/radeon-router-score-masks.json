@@ -1,0 +1,169 @@
+{
+  "case_results": [
+    {
+      "row": 0,
+      "score_offset": 0,
+      "stage": "group",
+      "expected_index": 1,
+      "observed_index": 1,
+      "mask_l1_error": 5.745469058416008e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 0,
+      "score_offset": 0,
+      "stage": "local",
+      "expected_index": 76,
+      "observed_index": 76,
+      "mask_l1_error": 7.386672721594843e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 1,
+      "score_offset": 0,
+      "stage": "group",
+      "expected_index": 3,
+      "observed_index": 3,
+      "mask_l1_error": 3.6885906563399895e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 1,
+      "score_offset": 0,
+      "stage": "local",
+      "expected_index": 20,
+      "observed_index": 20,
+      "mask_l1_error": 5.565042089696511e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 2,
+      "score_offset": 0,
+      "stage": "group",
+      "expected_index": 5,
+      "observed_index": 5,
+      "mask_l1_error": 5.429824102146869e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 2,
+      "score_offset": 0,
+      "stage": "local",
+      "expected_index": 14,
+      "observed_index": 14,
+      "mask_l1_error": 6.472777475757574e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 3,
+      "score_offset": 0,
+      "stage": "group",
+      "expected_index": 2,
+      "observed_index": 2,
+      "mask_l1_error": 5.3205295278547946e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 3,
+      "score_offset": 0,
+      "stage": "local",
+      "expected_index": 162,
+      "observed_index": 162,
+      "mask_l1_error": 1.448694582677898e-7,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 0,
+      "score_offset": 0.00001,
+      "stage": "group",
+      "expected_index": 1,
+      "observed_index": 1,
+      "mask_l1_error": 6.926307762093986e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 0,
+      "score_offset": 0.00001,
+      "stage": "local",
+      "expected_index": 76,
+      "observed_index": 76,
+      "mask_l1_error": 5.4843976046581495e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 1,
+      "score_offset": 0.00001,
+      "stage": "group",
+      "expected_index": 3,
+      "observed_index": 3,
+      "mask_l1_error": 7.96793706637265e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 1,
+      "score_offset": 0.00001,
+      "stage": "local",
+      "expected_index": 20,
+      "observed_index": 20,
+      "mask_l1_error": 1.0072149105968463e-7,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 2,
+      "score_offset": 0.00001,
+      "stage": "group",
+      "expected_index": 5,
+      "observed_index": 5,
+      "mask_l1_error": 7.435808170423905e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 2,
+      "score_offset": 0.00001,
+      "stage": "local",
+      "expected_index": 14,
+      "observed_index": 14,
+      "mask_l1_error": 5.4757530732418466e-8,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 3,
+      "score_offset": 0.00001,
+      "stage": "group",
+      "expected_index": 2,
+      "observed_index": 2,
+      "mask_l1_error": 1.006545245730925e-7,
+      "refreshes": 16,
+      "passed": true
+    },
+    {
+      "row": 3,
+      "score_offset": 0.00001,
+      "stage": "local",
+      "expected_index": 162,
+      "observed_index": 162,
+      "mask_l1_error": 7.857918430079969e-8,
+      "refreshes": 16,
+      "passed": true
+    }
+  ],
+  "production_residual_primes": true,
+  "ring_degree": 512,
+  "same_key_set_for_every_vector": true,
+  "scope": "Independent CKKS masks for oracle group and local vectors from the adapted checkpoint.",
+  "slots": 256
+}

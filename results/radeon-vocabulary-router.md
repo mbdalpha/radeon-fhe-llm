@@ -63,3 +63,24 @@ git -C "$evaluator" apply "$patches/radeon-routed-selector-test.patch"
 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$run/evaluator.mod" -run '^TestRoutedVocabularySelector$' .
 ```
+
+## Replay scores from the adapted checkpoint
+
+The archive contains six calibration rows from the trained final-block fixture and four held-out rows from the wider-normalization renewal replay. Each row has all 50,277 logits divided by 64. The float64 check uses exact group maxima as an oracle for the group scores. This lets the replay test the comparison schedule independently of the learned router.
+
+The fixed gain of 128 passed one of four held-out rows in each of two vocabulary layouts. The other three rows exceeded the permitted polynomial interval. Fitting a power-of-two gain for each fold on the six calibration rows passed all four held-out rows in both layouts with two boost polynomials. Both layouts also passed the recorded perturbations to token scores and oracle group scores. A third boost gave no additional passes on these rows. [Full-width replay](radeon-router-score-replay.json)
+
+The CPU test encrypted the oracle group scores and reference local scores separately in 256-slot ciphertexts. It used the full evaluator's residual primes in a degree-512 ring and the reduced-ring bootstrap settings. All 16 masks passed, including masks from rows with the winner's gap reduced by 0.00002. The largest mask L1 error was 1.45 × 10⁻⁷. Each mask used 16 refreshes from level zero. Encrypted routing between the two comparisons at full degree and measured Radeon latency remain open. [CKKS mask checks](radeon-router-score-masks.json)
+
+Use the score archive with the digest in the replay report. Store the six archived final-block rows in `calibration` and the four wider-normalization rows in `heldout`. Both arrays use original token-ID order and the divide-by-64 scale.
+
+```bash
+python results/screen-radeon-router-score-replay.py \
+	--scores "$scores" --out "$run/router-replay.json" --vectors "$run/router-vectors.json"
+
+git -C "$evaluator" apply "$patches/radeon-router-score-test.patch"
+env RADEON_ROUTER_SCORE_FIXTURE="$run/router-vectors.json" \
+	RADEON_ROUTER_SCORE_REPORT="$run/router-masks.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$run/evaluator.mod" -run '^TestRoutedRealScoreMasks$' .
+```
