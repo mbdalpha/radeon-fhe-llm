@@ -127,6 +127,8 @@ The isolated pinned-key benchmark ended early to free the Radeon for the combine
 
 The compact time mixer uses level 6 for its input projection. The packed vocabulary selector still needs 15 of the projection's non-power-of-two rotations at level 10. Lowering the other 37 keys to level 6 would save 446,169,088 bytes of seeded coefficients and 892,338,176 bytes of expanded coefficients. The calculation reproduces the existing residual mapping size. The smaller-ring channel keys keep their existing shape. A different residual key shape needs explicit client and evaluator negotiation. Encrypted generation with this plan remains untested. [Residual key budget](radeon-compact-residual-key-budget.json)
 
+With an evaluator that supports the compact residual key mode, pass `--compact-residual-keys --small-channel-ring` to the capture runner and to `--verify-progress`. The verifier checks the request size and the mapped residual key size before counting a reply. The isolated namespace replay passed with archived model records and synthetic replies. [Capture checks](radeon-profiled-generation-smoke.json)
+
 ### Profile the file-backed rotation cache
 
 Apply the [file-backed rotation cache patch](radeon-mapped-refresh-rotations.patch) and the [generation integration patch](radeon-mapped-refresh-generation.patch) after the streamed on-demand patch. Pass `--stream-mapped-keys --file-backed-refresh-cache` to both generation and `--verify-progress`. The heap-cache and pinned-rotation flags select the other cache profile.

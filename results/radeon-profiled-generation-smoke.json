@@ -206,5 +206,26 @@
       "omitted --projection-moddown"
     ],
     "trained_radeon_measurement_available": false
+  },
+  "compact_residual_key_mode_replay": {
+    "scope": "Actual evaluator namespace with a substitute worker. The request size, mappings and replies use synthetic records. The model blocks come from an archived trace.",
+    "runner_sha256": "1fa5e2bfef469ef9069bced2f422c8d8e4a5631e89444421a61b0045c584ed6c",
+    "renewal_verifier_sha256": "c0ce5c08f0d28da388804f9820736813085e431ed3e5ee5cc73ca651510707c5",
+    "expected_request_bytes": 6579935243,
+    "seeded_request_bytes_saved": 446177080,
+    "residual_mapping_bytes": 2844786688,
+    "mapping_verified": true,
+    "archived_block_evaluations": 72,
+    "verified_synthetic_replies": 2,
+    "native_compact_residual_generation_verified": false,
+    "rejected_controls": [
+      "omitted --small-channel-ring",
+      "omitted --compact-residual-keys",
+      "old request",
+      "old residual mapping",
+      "duplicate mapping",
+      "missing mapping",
+      "late mapping"
+    ]
   }
 }

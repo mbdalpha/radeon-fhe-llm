@@ -14,7 +14,45 @@ BLOCK_RECORD = re.compile(r"Evaluated encrypted block (\d+) for sample (\d+)/(\d
 SAVE_RECORD = re.compile(r"Saved windowed scan checkpoint in block (\d+) for sample (\d+)/(\d+) at level (\d+)")
 
 
-def request_wire_profile(small_channel_ring):
+def compact_residual_key_profile():
+    budget = json.loads((RESULTS / "radeon-compact-residual-key-budget.json").read_text())
+    parameters = json.loads((RESULTS / "radeon-factored-moduli.json").read_text())["parameters"]
+    residual = next(row["residual"] for row in parameters if row["name"] == "factored_14_prime")
+    p_count = len(residual["p"])
+
+    def row_headers(level):
+        q_count = level + 1
+        digits = (q_count + p_count - 1) // p_count
+        # Each digit has two count fields, two polynomial headers, and their limb lengths.
+        return digits * (32 + 8 * (q_count + p_count))
+
+    lowered = len(budget["projection_only_offsets_lowered_to_compact_level"])
+    header_savings = lowered * (row_headers(budget["legacy_projection_level"])
+                                - row_headers(budget["compact_level"]))
+    return {
+        "seeded_request_bytes_saved": budget["seeded_coefficient_bytes_saved"] + header_savings,
+        "residual_mapping_bytes": 2 * budget["candidate_seeded_residual_coefficient_bytes"],
+    }
+
+
+def verify_compact_residual_mapping(log, compact_residual_keys, *, ready):
+    if not compact_residual_keys:
+        return {}
+    profile = compact_residual_key_profile()
+    lines = log.splitlines()
+    first_block = next((i for i, line in enumerate(lines) if BLOCK_RECORD.fullmatch(line)), len(lines))
+    records = [(i, line) for i, line in enumerate(lines) if line.startswith("Radeon mapped residual keys:")]
+    expected = f"Radeon mapped residual keys: {profile['residual_mapping_bytes']} bytes"
+    if records and (len(records) != 1 or records[0][1] != expected or records[0][0] >= first_block):
+        raise ValueError("the compact residual key mapping differs from the enrolled wire profile")
+    if ready and not records:
+        raise ValueError("the evaluator did not map the compact residual keys before block evaluation")
+    return {"compact_residual_keys": {**profile, "mapping_verified": bool(records)}}
+
+
+def request_wire_profile(small_channel_ring, *, compact_residual_keys=False):
+    if compact_residual_keys and not small_channel_ring:
+        raise ValueError("compact residual keys require the smaller channel ring")
     baseline = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
     if not small_channel_ring:
         return baseline["total_request_bytes"], 0
@@ -29,6 +67,8 @@ def request_wire_profile(small_channel_ring):
         wire_bytes += group["count"] * (32 + component)
         if group["key_degree"] == 32768:
             mapped_bytes += group["count"] * 2 * component
+    if compact_residual_keys:
+        wire_bytes -= compact_residual_key_profile()["seeded_request_bytes_saved"]
     return baseline["total_request_bytes"] + wire_bytes, mapped_bytes
 
 
@@ -122,12 +162,15 @@ def selector_refreshes(measured, selector_tail):
     return plan["full_context_refreshes"], plan["sparse_context_refreshes"]
 
 
-def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail="serial", *, small_channel_ring=False):
+def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail="serial", *,
+                     small_channel_ring=False, compact_residual_keys=False):
+    if compact_residual_keys and selector_tail != "packed-shallow":
+        raise ValueError("compact residual keys require packed-shallow selection")
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
     selector = json.loads((RESULTS / "radeon-short-comparisons-device.json").read_text())
-    wire_bytes, _ = request_wire_profile(small_channel_ring)
+    wire_bytes, _ = request_wire_profile(small_channel_ring, compact_residual_keys=compact_residual_keys)
     expected = autonomous["verify_baseline"](oracle, baseline, fits_sha256, reply_count)
     parallel = oracle["parallel_blocks"]
     if parallel != baseline["parallel_blocks"]:
@@ -168,6 +211,7 @@ def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tai
         "export_sha256": oracle["export_sha256"],
         **trace,
         **verify_channel_ring(log, small_channel_ring, ready=True),
+        **verify_compact_residual_mapping(log, compact_residual_keys, ready=True),
         **schedule,
         "feedback_refreshes": feedback_refreshes,
         "selector_sparse_refreshes": sparse_refreshes,
@@ -180,9 +224,11 @@ def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tai
     }
 
 
-def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_tail="serial", *, small_channel_ring=False):
+def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_tail="serial", *,
+               small_channel_ring=False, compact_residual_keys=False):
     report = verify_execution(
-        oracle, fits_sha256, log, reply_count, paired, selector_tail, small_channel_ring=small_channel_ring)
+        oracle, fits_sha256, log, reply_count, paired, selector_tail, small_channel_ring=small_channel_ring,
+        compact_residual_keys=compact_residual_keys)
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     reply_trace = {"trace_errors": []}
     observed = autonomous["verify_replies"](replies, report["expected_token_ids"], reply_trace)
@@ -191,13 +237,16 @@ def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_
     return {**report, "observed_token_ids": observed, "client_replies_verified": True}
 
 
-def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail, *, small_channel_ring=False):
+def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail, *,
+                  small_channel_ring=False, compact_residual_keys=False):
+    if compact_residual_keys and selector_tail != "packed-shallow":
+        raise ValueError("compact residual keys require packed-shallow selection")
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     phases = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
     selector = json.loads((RESULTS / "radeon-short-comparisons-device.json").read_text())
-    wire_bytes, _ = request_wire_profile(small_channel_ring)
+    wire_bytes, _ = request_wire_profile(small_channel_ring, compact_residual_keys=compact_residual_keys)
     autonomous["verify_baseline"](oracle, baseline, fits_sha256, reply_count)
     if oracle["parallel_blocks"] != baseline["parallel_blocks"]:
         raise ValueError("the oracle uses a different shared normalization schedule")
@@ -255,6 +304,7 @@ def verify_prefix(oracle, fits_sha256, log, reply_count, paired, selector_tail, 
         "recorded_block_phases_in_unfinished_reply": phases["block_totals"](unfinished_phases),
         "client_replies_verified": False,
         **verify_channel_ring(log, small_channel_ring, ready=True),
+        **verify_compact_residual_mapping(log, compact_residual_keys, ready=True),
     }
 
 
@@ -270,6 +320,8 @@ def main():
     parser.add_argument("--paired", action="store_true", help="require same-block refresh pairing at renewal")
     parser.add_argument("--small-channel-ring", action="store_true",
                         help="verify the degree-32,768 packed channels and extended key enrollment")
+    parser.add_argument("--compact-residual-keys", action="store_true",
+                        help="verify the compact residual evaluation key bundle")
     parser.add_argument("--selector-tail", choices=(
         "serial", "packed-shallow", "packed-shallow-early", "packed-shallow-bounded"
     ), default="serial")
@@ -278,7 +330,7 @@ def main():
         oracle = json.loads(args.oracle.read_text())
         fits = hashlib.sha256(args.fits.read_bytes()).hexdigest()
         log = args.trace.read_text()
-        options = {"small_channel_ring": args.small_channel_ring}
+        options = {"small_channel_ring": args.small_channel_ring, "compact_residual_keys": args.compact_residual_keys}
         if args.trace_prefix:
             report = verify_prefix(oracle, fits, log, args.reply_count, args.paired, args.selector_tail, **options)
         elif args.trace_only:
