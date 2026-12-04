@@ -88,6 +88,17 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	-modfile "$build/trained.mod" -run '^TestRadeonCombinedModUpRefresh$' .
 ```
 
+## Count refresh work in the full model prefill
+
+The prefill summary checks every block and prompt position, and counts each block's preparation once. It can run as soon as the last prefill block finishes. If vocabulary projection has also finished, its time appears separately. The report contains timings and work counts without token IDs or ciphertext fingerprints.
+
+```bash
+python3 results/summarize-radeon-autonomous.py \
+	--trace "$run/evaluator.log" --prefill-positions 2 > "$run/prefill-summary.json"
+```
+
+In the signed-bit run on the RX 5700 XT, the two-token prefill completed 48 block evaluations and 70 refreshes. Refreshes took 1,030.725 of the 1,875.929 seconds recorded inside block evaluation, or 55%. The 26 block positions that used one refresh spent a median of 14.799 seconds per position refreshing. The 22 positions that used two spent a median of 29.143 seconds. Dividing by each position's refresh count gives similar individual refresh times across the two groups. This single prefill observation leaves the first token's correctness, selector latency and follow-up decoding unmeasured. [Prefill timings](radeon-signed-prefill-phases.json)
+
 ## Copy evaluation-key coefficients during refresh
 
 The Radeon gadget product takes one decomposition digit and one evaluation-key coefficient per modular product. The host still reduces every digit below its modulus `q`. That keeps the product below `q × 2⁶⁴` for any 64-bit key coefficient. The existing Montgomery kernel returns a canonical residue using that bound, so the host can copy key rows directly into the upload buffer.

@@ -1,0 +1,25 @@
+{
+  "scope": "Completed encrypted model prefill. Selection, client reply verification, and setup are outside this report.",
+  "model_blocks": 24,
+  "prompt_positions": 2,
+  "completed_block_evaluations": 48,
+  "refreshes": 70,
+  "block_preparation_seconds": 91.048,
+  "block_refresh_seconds": 1030.725,
+  "block_evaluation_seconds_including_refresh": 1875.929,
+  "vocabulary_projection_seconds": 15.912,
+  "timings_by_refresh_count": [
+    {
+      "refreshes_per_block_position": 1,
+      "block_evaluations": 26,
+      "median_refresh_seconds_per_position": 14.799,
+      "median_seconds_per_refresh": 14.799
+    },
+    {
+      "refreshes_per_block_position": 2,
+      "block_evaluations": 22,
+      "median_refresh_seconds_per_position": 29.143,
+      "median_seconds_per_refresh": 14.572
+    }
+  ]
+}
