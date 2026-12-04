@@ -129,7 +129,11 @@ python "$patches/verify-radeon-autonomous-renewal.py" --paired \
 	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl"
 ```
 
-The verifier passed on the recorded two-reply autonomous run in separate-refresh mode with `--reply-count 2`. The recorded four-reply model trace passed the checkpoint schedule check. Synthetic four-reply controls passed with the expected pairings and rejected a missing pairing, a changed feedback ciphertext, a GPU fallback, and a wrong final token. The full autonomous paired run remains pending.
+The RX 5700 XT completed all 120 block evaluations and all four full-vocabulary selections. The trace matched all three encrypted feedback handoffs and recorded 23 paired renewals. The final model frame used 36 refreshes. The separate-refresh control used 59 for that frame. The evaluator logged 5,434 GPU key switches and 8,398 GPU modulus-down conversions in the shared model and sparse-selector context, with zero fallbacks. [Verified execution trace summary](radeon-autonomous-paired-renewal-rejection.json)
+
+The client rejected digit zero in the third radix-256 reply and withheld the entire batch. The run verifies the encrypted execution schedule. The four-token client parity check failed, and the ciphertext needed to diagnose the rejected digit was unavailable. The observed work counts can be reproduced with `--trace-only` in place of `--replies`. Use `--replies` to require matching client tokens.
+
+For the [two-refresh packed selector](radeon-vocabulary-router.md#fit-the-packed-comparison-in-two-refreshes), apply its patch stack and the [precision patch](radeon-packed-tail-precision.patch) to the same paired evaluator. Set `RADEON_SELECTOR_TAIL=packed-shallow` and add `--selector-tail packed-shallow` to the verifier command. The verifier derives the prefix from the measured serial schedule and expects eleven wide and ten sparse refreshes per reply. The ordinary serial check expects eleven wide and seventeen sparse refreshes. Both checks require the same token, recurrent checkpoint, and encrypted feedback evidence.
 
 ### Reproduce the original-layout measurement
 

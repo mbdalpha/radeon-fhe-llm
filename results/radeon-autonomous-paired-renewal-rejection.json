@@ -1,0 +1,210 @@
+{
+  "selector_tail": "serial",
+  "expected_token_ids": [
+    273,
+    611,
+    999,
+    556
+  ],
+  "client_replies_verified": false,
+  "fits_sha256": "10e5d0d2fed6870338e2e534146abd0fc0f8b091e702653ed26b4a0f9390b3ce",
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "checked_trace_events": 143,
+  "encrypted_client_requests": 1,
+  "encrypted_client_request_bytes": [
+    6640234179
+  ],
+  "completed_block_evaluations": 120,
+  "expected_block_evaluations": 120,
+  "matched_encrypted_feedback_handoffs": 3,
+  "wide_and_sparse_selection_refreshes_by_reply": [
+    [
+      11,
+      17
+    ],
+    [
+      11,
+      17
+    ],
+    [
+      11,
+      17
+    ],
+    [
+      11,
+      17
+    ]
+  ],
+  "vocabulary_projection_groups_by_reply": [
+    32,
+    32,
+    32,
+    32
+  ],
+  "model_context_gpu_modulus_down": [
+    {
+      "conversions": 8398,
+      "fallbacks": 0
+    }
+  ],
+  "model_block_refreshes_by_reply": [
+    70,
+    35,
+    35,
+    36
+  ],
+  "recurrent_checkpoints_saved": 24,
+  "paired_input_and_checkpoint_refreshes": [
+    {
+      "block": 1,
+      "position": 5
+    },
+    {
+      "block": 2,
+      "position": 5
+    },
+    {
+      "block": 3,
+      "position": 5
+    },
+    {
+      "block": 4,
+      "position": 5
+    },
+    {
+      "block": 5,
+      "position": 5
+    },
+    {
+      "block": 6,
+      "position": 5
+    },
+    {
+      "block": 7,
+      "position": 5
+    },
+    {
+      "block": 8,
+      "position": 5
+    },
+    {
+      "block": 9,
+      "position": 5
+    },
+    {
+      "block": 10,
+      "position": 5
+    },
+    {
+      "block": 11,
+      "position": 5
+    },
+    {
+      "block": 12,
+      "position": 5
+    },
+    {
+      "block": 13,
+      "position": 5
+    },
+    {
+      "block": 14,
+      "position": 5
+    },
+    {
+      "block": 15,
+      "position": 5
+    },
+    {
+      "block": 16,
+      "position": 5
+    },
+    {
+      "block": 17,
+      "position": 5
+    },
+    {
+      "block": 18,
+      "position": 5
+    },
+    {
+      "block": 19,
+      "position": 5
+    },
+    {
+      "block": 20,
+      "position": 5
+    },
+    {
+      "block": 21,
+      "position": 5
+    },
+    {
+      "block": 22,
+      "position": 5
+    },
+    {
+      "block": 23,
+      "position": 5
+    }
+  ],
+  "feedback_refreshes": 3,
+  "selector_sparse_refreshes": 68,
+  "model_context_refreshes": 247,
+  "model_context_gpu_key_switch_products": 5434,
+  "packed_channel_gpu_projection_groups": 7680,
+  "gpu_mod_down_layout": "fused",
+  "gpu_mod_down_conversions": 8398,
+  "gpu_mod_down_fallbacks": 0,
+  "gpu_mod_down_transfer_bytes": 200464662528,
+  "gpu_mod_down_elapsed_seconds": 108.953,
+  "combined_key_switches": 247,
+  "modulus_up_seconds": 698.137,
+  "recorded_phases_by_reply": [
+    {
+      "encrypted_model_positions": 2,
+      "block_preparation_seconds": 92.975,
+      "block_refresh_seconds": 1003.548,
+      "block_evaluation_seconds_including_refresh": 1844.533,
+      "vocabulary_projection_seconds": 15.324,
+      "selector_seconds": 596.32
+    },
+    {
+      "encrypted_model_positions": 1,
+      "block_preparation_seconds": 231.945,
+      "block_refresh_seconds": 762.997,
+      "block_evaluation_seconds_including_refresh": 1480.146,
+      "vocabulary_projection_seconds": 14.419,
+      "selector_seconds": 670.271
+    },
+    {
+      "encrypted_model_positions": 1,
+      "block_preparation_seconds": 178.898,
+      "block_refresh_seconds": 565.973,
+      "block_evaluation_seconds_including_refresh": 1108.746,
+      "vocabulary_projection_seconds": 16.441,
+      "selector_seconds": 643.448
+    },
+    {
+      "encrypted_model_positions": 1,
+      "block_preparation_seconds": 385.902,
+      "block_refresh_seconds": 1001.066,
+      "block_evaluation_seconds_including_refresh": 1823.207,
+      "vocabulary_projection_seconds": 70.42099999999999,
+      "selector_seconds": 667.493
+    }
+  ],
+  "scope": "One full paired autonomous execution on the RX 5700 XT. The evaluator trace passed verification. The local client rejected one compact reply digit and released no token records.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "binary_sha256": "90b181ecb353fd18ea05d215c6db365fbac326896ed23d7642e98e58cf6fac08",
+  "compact_reply_format": "radix-256",
+  "client_exit_code": 1,
+  "client_replies_released": 0,
+  "client_rejected_reply_number": 3,
+  "rejected_digit_index": 0,
+  "client_error": "encrypted reply digit falls outside its rounding interval",
+  "recorded_evaluator_phase_seconds": 9840.489,
+  "run_elapsed_seconds_from_local_file_timestamps": 10082.569,
+  "separate_checkpoint_refresh_control_last_frame_model_refreshes": 59
+}

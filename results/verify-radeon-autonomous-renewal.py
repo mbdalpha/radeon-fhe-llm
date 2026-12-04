@@ -57,7 +57,19 @@ def verify_schedule(log, frames, parallel, window, paired):
     }
 
 
-def verify_run(oracle, fits_sha256, log, replies, reply_count, paired):
+def selector_refreshes(measured, selector_tail):
+    if selector_tail == "serial":
+        return measured["full_context_refreshes"], measured["sparse_context_refreshes"]
+    if selector_tail != "packed-shallow":
+        raise ValueError(f"unknown selector tail {selector_tail}")
+    planner = runpy.run_path(str(RESULTS / "plan-radeon-selector-refresh.py"))
+    serial = planner["schedule"](measured["comparison_boosts_by_stage"], allow_early=False)
+    planner["check_counts"](serial, measured)
+    prefix = planner["route_tail"](serial, 32)
+    return prefix["wide_context_refreshes"], prefix["sparse_context_refreshes"] + 2
+
+
+def verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail="serial"):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -70,9 +82,8 @@ def verify_run(oracle, fits_sha256, log, replies, reply_count, paired):
     prefix_count = len(oracle["prompt_token_ids"])
     trace = autonomous["verify_trace"](
         log, prefix_count, reply_count, require_feedback=True,
-        selector_refreshes=(selector["full_context_refreshes"], selector["sparse_context_refreshes"]),
+        selector_refreshes=selector_refreshes(selector, selector_tail),
     )
-    observed = autonomous["verify_replies"](replies, expected, trace)
     errors = trace.pop("trace_errors")
     if errors:
         raise ValueError(errors[0])
@@ -97,8 +108,9 @@ def verify_run(oracle, fits_sha256, log, replies, reply_count, paired):
 
     phases = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))["phase_times"]
     return {
+        "selector_tail": selector_tail,
         "expected_token_ids": expected,
-        "observed_token_ids": observed,
+        "client_replies_verified": False,
         "fits_sha256": fits_sha256,
         "export_sha256": oracle["export_sha256"],
         **trace,
@@ -114,18 +126,35 @@ def verify_run(oracle, fits_sha256, log, replies, reply_count, paired):
     }
 
 
+def verify_run(oracle, fits_sha256, log, replies, reply_count, paired, selector_tail="serial"):
+    report = verify_execution(oracle, fits_sha256, log, reply_count, paired, selector_tail)
+    autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
+    reply_trace = {"trace_errors": []}
+    observed = autonomous["verify_replies"](replies, report["expected_token_ids"], reply_trace)
+    if reply_trace["trace_errors"]:
+        raise ValueError(reply_trace["trace_errors"][0])
+    return {**report, "observed_token_ids": observed, "client_replies_verified": True}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("oracle", "fits", "trace", "replies"):
+    for name in ("oracle", "fits", "trace"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    evidence = parser.add_mutually_exclusive_group(required=True)
+    evidence.add_argument("--replies", type=Path, help="verify the client token records and evaluator trace")
+    evidence.add_argument("--trace-only", action="store_true", help="verify evaluator work without claiming client token parity")
     parser.add_argument("--reply-count", type=int, choices=(2, 4), default=4)
     parser.add_argument("--paired", action="store_true", help="require same-block refresh pairing at renewal")
+    parser.add_argument("--selector-tail", choices=("serial", "packed-shallow"), default="serial")
     args = parser.parse_args()
     try:
-        report = verify_run(
-            json.loads(args.oracle.read_text()), hashlib.sha256(args.fits.read_bytes()).hexdigest(),
-            args.trace.read_text(), args.replies.read_text(), args.reply_count, args.paired,
-        )
+        oracle = json.loads(args.oracle.read_text())
+        fits = hashlib.sha256(args.fits.read_bytes()).hexdigest()
+        log = args.trace.read_text()
+        if args.trace_only:
+            report = verify_execution(oracle, fits, log, args.reply_count, args.paired, args.selector_tail)
+        else:
+            report = verify_run(oracle, fits, log, args.replies.read_text(), args.reply_count, args.paired, args.selector_tail)
     except (OSError, KeyError, TypeError, ValueError) as error:
         parser.exit(1, f"Radeon renewal verification failed. {error}\n")
     print(json.dumps(report, indent=2, allow_nan=False))
