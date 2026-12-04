@@ -1,6 +1,7 @@
 """Capture two verified signed-bit replies and their Radeon selector profiles."""
 
 import argparse
+from dataclasses import dataclass
 import errno
 import hashlib
 import json
@@ -22,6 +23,12 @@ REPLIES = 2
 TAIL = "packed-shallow"
 SAMPLE_SECONDS = 1.0
 ISOLATED_EVALUATOR = "/public/radeon-ckks"
+# Host giant-step modulus-down conversions per evaluated position: four compact
+# projections of 32 groups each convert both components of every rotated group
+# (stock) or only their shared sum (shared).
+PROJECTION_MODDOWN_CONVERSIONS = {"stock": 4 * 31 * 2, "shared": 4 * 2}
+PROJECTION_MODDOWN_MODE = "Projection modulus-down mode: "
+PROJECTION_MODDOWN_RECORD = re.compile(r"Projection modulus-down: block (\d+), (\d+) samples, (\d+) conversions")
 
 
 def digest(path, release_cache=False):
@@ -62,7 +69,8 @@ def prepare(binary, export, oracle_path, gpu, release_cache, *, small_channel_ri
 
 
 def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapped_keys=False, pin_offsets=None,
-                          file_backed_refresh_cache=False, stream_generated_client_keys=False):
+                          file_backed_refresh_cache=False, stream_generated_client_keys=False,
+                          projection_moddown=None):
     mapping = out / "key-mapping"
     mapping.mkdir(mode=0o700)
     env = os.environ.copy()
@@ -72,7 +80,7 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
                  "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER", "RADEON_SCAN_STATIC_PROJECTION",
                  "RADEON_COMPACT_PROJECTION_CACHE_DIR", "RADEON_LAZY_REFRESH_CACHE_MIB",
                  "RADEON_LAZY_REFRESH_PIN_ROTATIONS", "RADEON_FILE_BACKED_REFRESH_CACHE",
-                 "RADEON_STREAM_GENERATED_CLIENT_KEYS"):
+                 "RADEON_STREAM_GENERATED_CLIENT_KEYS", "RADEON_PROJECTION_MODDOWN"):
         env.pop(name, None)
     env.update(RADEON_GPU_REFRESH="1", RADEON_GPU_MODDOWN="fused", RADEON_MODUP_MODE="combined",
                RADEON_SEEDED_SESSION="packed", RADEON_MAPPED_KEY_COMPONENTS="all",
@@ -90,6 +98,8 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
         env["RADEON_STREAM_GENERATED_CLIENT_KEYS"] = "1"
     if pin_offsets is not None:
         env["RADEON_LAZY_REFRESH_PIN_ROTATIONS"] = pin_offsets
+    if projection_moddown is not None:
+        env["RADEON_PROJECTION_MODDOWN"] = projection_moddown
     return env
 
 
@@ -130,7 +140,7 @@ def stage_isolated_evaluator(command, fits, env, out, render):
                  "RADEON_TEST_FACTORED_BOOTSTRAP", "RADEON_COMPACT_TIME_BRANCH", "RADEON_MAPPED_KEY_COMPONENTS",
                  "RADEON_TRACE_ENCRYPTED_FEEDBACK", "RADEON_SELECTOR_TAIL", "RADEON_SELECTOR_REFRESH_PROFILE",
                  "RADEON_STREAM_MAPPED_KEYS", "RADEON_LAZY_REFRESH_CACHE_MIB", "RADEON_LAZY_REFRESH_PIN_ROTATIONS",
-                 "RADEON_FILE_BACKED_REFRESH_CACHE")
+                 "RADEON_FILE_BACKED_REFRESH_CACHE", "RADEON_PROJECTION_MODDOWN")
     worker_env = {name: env[name] for name in forwarded if name in env}
     worker_env.update(OCL_ICD_VENDORS=str(vendor), RUSTICL_ENABLE="radeonsi",
                       RADEON_VARIANCE_BIAS_FITS="/public/fits.json",
@@ -379,6 +389,76 @@ def verify_seeded_client_writer(trace, streamed, *, ready):
                                                "prompt_and_flush_seconds": prompt}}
 
 
+@dataclass
+class BlockApplication:
+    block: int
+    width: int
+    samples: int = 1
+    conversions: int | None = None
+
+    @property
+    def finished(self):
+        return self.samples == self.width
+
+
+def verify_projection_moddown(lines, mode, *, complete):
+    """Pair each completed model block application with the conversion aggregate that must follow it."""
+    if mode is None:
+        if any(line.startswith("Projection modulus-down") for line in lines):
+            raise ValueError("unexpected projection modulus-down records")
+        return {}
+    block_record = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))["BLOCK_RECORD"]
+    per_position = PROJECTION_MODDOWN_CONVERSIONS[mode]
+    mode_recorded = False
+    applications = []
+    for line in lines:
+        current = applications[-1] if applications else None
+        if line.startswith(PROJECTION_MODDOWN_MODE):
+            if mode_recorded or applications or line != PROJECTION_MODDOWN_MODE + mode:
+                raise ValueError("the projection modulus-down mode is repeated, late or differs from the request")
+            mode_recorded = True
+        elif line.startswith("Projection modulus-down"):
+            match = PROJECTION_MODDOWN_RECORD.fullmatch(line)
+            if match is None:
+                raise ValueError("invalid projection modulus-down record")
+            block, samples, conversions = map(int, match.groups())
+            if (current is None or current.conversions is not None or not current.finished
+                    or (block, samples) != (current.block, current.width) or conversions != samples * per_position):
+                raise ValueError("a projection modulus-down aggregate does not match its preceding completed block")
+            current.conversions = conversions
+        elif match := block_record.fullmatch(line):
+            block, sample, width, _ = map(int, match.groups())
+            if not mode_recorded:
+                raise ValueError("model block work precedes the projection modulus-down mode")
+            if current is not None and not current.finished:
+                if (block, sample, width) != (current.block, current.samples + 1, current.width):
+                    raise ValueError("an encrypted block application is interrupted")
+                current.samples = sample
+            elif current is not None and current.conversions is None:
+                raise ValueError("a completed block has no projection modulus-down aggregate")
+            elif sample != 1 or width < 1:
+                raise ValueError("an encrypted block application does not start at its first sample")
+            else:
+                applications.append(BlockApplication(block, width))
+        elif line.startswith(("Encrypted vocabulary: ", "Encrypted selection: ")):
+            if current is not None and current.conversions is None:
+                raise ValueError("vocabulary work precedes the last block's projection modulus-down aggregate")
+    verified = [application for application in applications if application.conversions is not None]
+    if complete and (not mode_recorded or len(verified) != len(applications)):
+        raise ValueError("the capture lacks projection modulus-down records for its block work")
+    positions = sum(application.width for application in verified)
+    report = {"mode": mode, "mode_recorded": mode_recorded, "verified_block_applications": len(verified),
+              "evaluated_block_positions": positions,
+              "host_giant_step_conversions_per_position": per_position,
+              "host_giant_step_conversions": sum(application.conversions for application in verified)}
+    if not complete:
+        # A live capture may stop between a block's last sample and its aggregate.
+        unaggregated = applications[len(verified):]
+        report["block_application_in_progress"] = any(not application.finished for application in unaggregated)
+        report["completed_block_awaiting_aggregate"] = any(application.finished for application in unaggregated)
+    return {"projection_modulus_down": report}
+
+
 def complete_lines(path):
     try:
         data = path.read_bytes()
@@ -390,7 +470,8 @@ def complete_lines(path):
 
 def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
                             stream_mapped_keys, pin_offsets, isolated, small_channel_ring,
-                            file_backed_refresh_cache=False, stream_generated_client_keys=False):
+                            file_backed_refresh_cache=False, stream_generated_client_keys=False,
+                            projection_moddown=None):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     projection = next((i for i, line in enumerate(lines) if line.startswith("Encrypted vocabulary: ")), len(lines))
     lines = lines[:projection + 1]
@@ -429,12 +510,13 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
     renewal["verify_schedule"](log, [frame[:done]], oracle["parallel_blocks"], full["SCAN_WINDOW"], False)
     return {"prefill": {**prefill, "scheduled_block_evaluations": len(frame),
                         "encrypted_request_verified": bool(requests),
-                        "key_setup_verified": bool(expansions)}, **startup}
+                        "key_setup_verified": bool(expansions)}, **startup,
+            **verify_projection_moddown(lines, projection_moddown, complete=False)}
 
 
 def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
                     stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False,
-                    file_backed_refresh_cache=False, stream_generated_client_keys=False):
+                    file_backed_refresh_cache=False, stream_generated_client_keys=False, projection_moddown=None):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -476,7 +558,8 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
         return {**status, **verify_prefill_progress(
             lines, oracle, renewal, lazy_refresh_cache_mib, stream_mapped_keys=stream_mapped_keys,
             pin_offsets=pin_offsets, isolated=isolated, small_channel_ring=small_channel_ring,
-            file_backed_refresh_cache=file_backed_refresh_cache, stream_generated_client_keys=stream_generated_client_keys)}
+            file_backed_refresh_cache=file_backed_refresh_cache, stream_generated_client_keys=stream_generated_client_keys,
+            projection_moddown=projection_moddown)}
 
     selections = [index for index, line in enumerate(lines) if line.startswith("Encrypted selection: ")]
     if len(selections) < count:
@@ -502,13 +585,15 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
                                              file_backed_refresh_cache=file_backed_refresh_cache)
     startup = verify_seeded_client_writer(prefix, stream_generated_client_keys, ready=True)
+    projection = verify_projection_moddown(prefix.splitlines(), projection_moddown, complete=True)
     return {**status, **trace, **schedule, **channel_ring, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
-            "selector_refresh_profiles": profiles, **key_storage, **startup, **verify_isolation(prefix, isolated)}
+            "selector_refresh_profiles": profiles, **key_storage, **startup, **verify_isolation(prefix, isolated),
+            **projection}
 
 
 def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
                    stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False,
-                   file_backed_refresh_cache=False, stream_generated_client_keys=False):
+                   file_backed_refresh_cache=False, stream_generated_client_keys=False, projection_moddown=None):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
     arrivals = capture_report["arrivals"]
@@ -531,11 +616,12 @@ def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_
                                              stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
                                              file_backed_refresh_cache=file_backed_refresh_cache)
     startup = verify_seeded_client_writer(trace, stream_generated_client_keys, ready=True)
+    projection = verify_projection_moddown(trace.splitlines(), projection_moddown, complete=True)
     return {**report, "reply_format": "RCB1", "delivery": "streamed", "wall_seconds_including_setup": wall,
             "time_to_first_reply_seconds": first, "time_between_replies_seconds": second - first,
             "selector_refresh_profiles": profiles,
             "sampled_memory": summarize_memory(capture_report["samples"]), **key_storage, **startup,
-            **verify_isolation(trace, isolated)}
+            **verify_isolation(trace, isolated), **projection}
 
 
 def main():
@@ -559,6 +645,8 @@ def main():
     parser.add_argument("--stream-generated-client-keys", action="store_true",
                         help="generate and send each seeded evaluation key in sequence on the client")
     parser.add_argument("--pin-refresh-rotations", help="retain only the specified comma-separated refresh rotations")
+    parser.add_argument("--projection-moddown", choices=sorted(PROJECTION_MODDOWN_CONVERSIONS),
+                        help="run and verify the compact projections with stock or shared giant-step modulus-down")
     parser.add_argument("--isolate-evaluator", type=Path, metavar="RENDER_NODE",
                         help="launch the evaluator in local namespaces with only this DRM render node")
     args = parser.parse_args()
@@ -578,7 +666,8 @@ def main():
                 raise ValueError("the capture directory does not exist")
             progress = verify_progress(out, json.loads(oracle.read_text()), digest(export / "fits.json"),
                                        args.lazy_refresh_cache_mib, **key_options, isolated=isolated,
-                                       small_channel_ring=args.small_channel_ring)
+                                       small_channel_ring=args.small_channel_ring,
+                                       projection_moddown=args.projection_moddown)
             print(json.dumps(progress, indent=2, allow_nan=False))
             return
         binary = args.binary.resolve()
@@ -588,12 +677,14 @@ def main():
         if args.gpu_memory_counter is not None:
             int(args.gpu_memory_counter.read_text())
         binary_sha256 = digest(binary)
-        env = evaluator_environment(fits, out, args.lazy_refresh_cache_mib, **key_options)
+        env = evaluator_environment(fits, out, args.lazy_refresh_cache_mib, **key_options,
+                                    projection_moddown=args.projection_moddown)
         if isolated:
             command = stage_isolated_evaluator(command, fits, env, out, args.isolate_evaluator)
         capture_report = capture(command, plan["prompt_token_ids"], env, out, args.gpu_memory_counter, isolated=isolated)
         result = verify_capture(out, capture_report, plan, fits_sha256, args.lazy_refresh_cache_mib,
-                                **key_options, isolated=isolated, small_channel_ring=args.small_channel_ring)
+                                **key_options, isolated=isolated, small_channel_ring=args.small_channel_ring,
+                                projection_moddown=args.projection_moddown)
         if args.gpu_memory_counter is not None and "board_vram" not in result["sampled_memory"]:
             raise ValueError("no board VRAM samples were recorded")
         result.update(device=args.gpu, ring_degree=65536, binary_sha256=binary_sha256,
