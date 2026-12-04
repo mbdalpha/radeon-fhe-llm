@@ -122,6 +122,19 @@
         "values_checked": 32
       }
     ],
-    "device_timing_measured": false
+    "device_timing_measured": false,
+    "generation_wiring": {
+      "patch_sha256": "b3e51b82cef0add2beb481d8aa896f9f4353c3c62990679e9801b83a4c8c97f8",
+      "capture_runner_sha256": "d4f0cd32f76bb57c14ee7f114f7282d383640501c07a43ac1da6ee4736d4e746",
+      "streamed_cpu_refreshes_matched_eager": 3,
+      "streamed_cpu_cache_test_ring_degree": 512,
+      "encrypted_wire_following_field_preserved": true,
+      "synthetic_capture_replies_verified": 2,
+      "synthetic_capture_feedback_handoffs_verified": 1,
+      "namespace_worker_received_file_cache_option": true,
+      "file_backed_prefill_prefix_verified": true,
+      "pinned_cache_replay_verified": true,
+      "trained_gpu_generation_measured": false
+    }
   }
 }

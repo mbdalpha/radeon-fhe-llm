@@ -61,7 +61,8 @@ def prepare(binary, export, oracle_path, gpu, release_cache, *, small_channel_ri
     return command, oracle, fits, fits_sha256
 
 
-def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapped_keys=False, pin_offsets=None):
+def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapped_keys=False, pin_offsets=None,
+                          file_backed_refresh_cache=False):
     mapping = out / "key-mapping"
     mapping.mkdir(mode=0o700)
     env = os.environ.copy()
@@ -70,7 +71,7 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
                  "RADEON_STREAM_MAPPED_KEYS", "RADEON_PACK_SEEDED_COEFFICIENTS", "RADEON_PAIR_CHECKPOINTS",
                  "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER", "RADEON_SCAN_STATIC_PROJECTION",
                  "RADEON_COMPACT_PROJECTION_CACHE_DIR", "RADEON_LAZY_REFRESH_CACHE_MIB",
-                 "RADEON_LAZY_REFRESH_PIN_ROTATIONS"):
+                 "RADEON_LAZY_REFRESH_PIN_ROTATIONS", "RADEON_FILE_BACKED_REFRESH_CACHE"):
         env.pop(name, None)
     env.update(RADEON_GPU_REFRESH="1", RADEON_GPU_MODDOWN="fused", RADEON_MODUP_MODE="combined",
                RADEON_SEEDED_SESSION="packed", RADEON_MAPPED_KEY_COMPONENTS="all",
@@ -80,6 +81,8 @@ def evaluator_environment(fits, out, lazy_refresh_cache_mib=None, *, stream_mapp
                RADEON_TRACE_ENCRYPTED_FEEDBACK="1", RADEON_SELECTOR_TAIL=TAIL, RADEON_SELECTOR_REFRESH_PROFILE="1")
     if lazy_refresh_cache_mib is not None:
         env["RADEON_LAZY_REFRESH_CACHE_MIB"] = str(lazy_refresh_cache_mib)
+    if file_backed_refresh_cache:
+        env["RADEON_FILE_BACKED_REFRESH_CACHE"] = "1"
     if stream_mapped_keys:
         env["RADEON_STREAM_MAPPED_KEYS"] = "1"
     if pin_offsets is not None:
@@ -123,7 +126,8 @@ def stage_isolated_evaluator(command, fits, env, out, render):
     forwarded = ("GOMAXPROCS", "GOMEMLIMIT", "RADEON_GPU_REFRESH", "RADEON_GPU_MODDOWN", "RADEON_MODUP_MODE",
                  "RADEON_TEST_FACTORED_BOOTSTRAP", "RADEON_COMPACT_TIME_BRANCH", "RADEON_MAPPED_KEY_COMPONENTS",
                  "RADEON_TRACE_ENCRYPTED_FEEDBACK", "RADEON_SELECTOR_TAIL", "RADEON_SELECTOR_REFRESH_PROFILE",
-                 "RADEON_STREAM_MAPPED_KEYS", "RADEON_LAZY_REFRESH_CACHE_MIB", "RADEON_LAZY_REFRESH_PIN_ROTATIONS")
+                 "RADEON_STREAM_MAPPED_KEYS", "RADEON_LAZY_REFRESH_CACHE_MIB", "RADEON_LAZY_REFRESH_PIN_ROTATIONS",
+                 "RADEON_FILE_BACKED_REFRESH_CACHE")
     worker_env = {name: env[name] for name in forwarded if name in env}
     worker_env.update(OCL_ICD_VENDORS=str(vendor), RUSTICL_ENABLE="radeonsi",
                       RADEON_VARIANCE_BIAS_FITS="/public/fits.json",
@@ -283,7 +287,8 @@ def verify_selector_profiles(trace, count):
     return profiles["completed_selectors"]
 
 
-def verify_refresh_key_storage(trace, lazy_refresh_cache_mib, *, complete, stream_mapped_keys=False, pin_offsets=None):
+def verify_refresh_key_storage(trace, lazy_refresh_cache_mib, *, complete, stream_mapped_keys=False, pin_offsets=None,
+                               file_backed_refresh_cache=False):
     lines = trace.splitlines()
     stream_record = "Radeon evaluation keys received directly into mappings"
     if lines.count(stream_record) != int(stream_mapped_keys):
@@ -295,13 +300,17 @@ def verify_refresh_key_storage(trace, lazy_refresh_cache_mib, *, complete, strea
     report = {"streamed_key_mapping": True} if stream_mapped_keys else {}
     mapping = [line for line in lines if line.startswith("Radeon mapped received refresh keys:")]
     rotations = [line for line in lines if line.startswith("Radeon seeded refresh rotations:")]
-    if lazy_refresh_cache_mib is None:
+    generated = [line for line in lines if line.startswith("Radeon mapped generated refresh rotations:")]
+    entries = [line for line in lines if line.startswith("Radeon mapped refresh rotation entries:")]
+    if not file_backed_refresh_cache and (generated or entries):
+        raise ValueError("unexpected file-backed refresh key storage")
+    if lazy_refresh_cache_mib is None and not file_backed_refresh_cache:
         if mapping or rotations:
             raise ValueError("unexpected lazy refresh key storage")
         return report
     eager_bytes = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())[
         "autonomous"]["refresh_coefficient_mapping_bytes"]
-    budget = lazy_refresh_cache_mib << 20
+    budget = 0 if file_backed_refresh_cache else lazy_refresh_cache_mib << 20
     expected_mapping = (f"Radeon mapped received refresh keys: {eager_bytes // 2} bytes; "
                         f"rotation cache budget {budget} bytes")
     if mapping != [expected_mapping] or any(line.startswith("Radeon mapped refresh keys:") for line in lines):
@@ -309,15 +318,27 @@ def verify_refresh_key_storage(trace, lazy_refresh_cache_mib, *, complete, strea
     storage = {"mapped_received_bytes": eager_bytes // 2, "rotation_cache_budget_bytes": budget}
     if pin_offsets is not None:
         storage["pinned_rotation_offsets"] = list(map(int, pin_offsets.split(",")))
+    if file_backed_refresh_cache:
+        generated_bytes = (re.fullmatch(r"Radeon mapped generated refresh rotations: (\d+) bytes", generated[0])
+                           if len(generated) == 1 else None)
+        if generated_bytes is None or not 0 < int(generated_bytes[1]) < storage["mapped_received_bytes"]:
+            raise ValueError("the evaluator did not report a valid generated rotation mapping")
+        storage.update(file_backed=True, mapped_generated_rotation_bytes=int(generated_bytes[1]))
     if complete:
         counts = re.fullmatch(r"Radeon seeded refresh rotations: (\d+) expansions, (\d+) hits, (\d+) retained bytes",
                               rotations[0]) if len(rotations) == 1 else None
         if counts is None:
             raise ValueError("the evaluator did not report final lazy rotation counters")
         expansions, hits, retained = map(int, counts.groups())
-        if expansions == 0 or retained > budget or (budget == 0 and hits):
+        if expansions == 0 or retained > budget or (budget == 0 and hits and not file_backed_refresh_cache):
             raise ValueError("the evaluator reported invalid lazy rotation counters")
         storage.update(rotation_expansions=expansions, rotation_cache_hits=hits, retained_rotation_bytes=retained)
+        if file_backed_refresh_cache:
+            entry_count = (re.fullmatch(r"Radeon mapped refresh rotation entries: (\d+)", entries[0])
+                           if len(entries) == 1 else None)
+            if entry_count is None or int(entry_count[1]) != expansions or hits == 0:
+                raise ValueError("the evaluator did not reuse each mapped rotation after its first expansion")
+            storage["mapped_rotation_entries"] = int(entry_count[1])
     return {**report, "lazy_refresh_keys": storage}
 
 
@@ -338,7 +359,8 @@ def complete_lines(path):
 
 
 def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
-                            stream_mapped_keys, pin_offsets, isolated, small_channel_ring):
+                            stream_mapped_keys, pin_offsets, isolated, small_channel_ring,
+                            file_backed_refresh_cache=False):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     projection = next((i for i, line in enumerate(lines) if line.startswith("Encrypted vocabulary: ")), len(lines))
     lines = lines[:projection + 1]
@@ -363,7 +385,8 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
         for duration in durations:
             full["seconds"](duration)
         startup.update(verify_refresh_key_storage(log, lazy_refresh_cache_mib, complete=False,
-                                                 stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets))
+                                                 stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
+                                                 file_backed_refresh_cache=file_backed_refresh_cache))
     if first_block < len(lines) and not expansions:
         raise ValueError("prefill block work precedes encrypted key setup")
 
@@ -379,7 +402,8 @@ def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
 
 
 def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
-                    stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False):
+                    stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False,
+                    file_backed_refresh_cache=False):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -420,7 +444,8 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
     if count == 0:
         return {**status, **verify_prefill_progress(
             lines, oracle, renewal, lazy_refresh_cache_mib, stream_mapped_keys=stream_mapped_keys,
-            pin_offsets=pin_offsets, isolated=isolated, small_channel_ring=small_channel_ring)}
+            pin_offsets=pin_offsets, isolated=isolated, small_channel_ring=small_channel_ring,
+            file_backed_refresh_cache=file_backed_refresh_cache)}
 
     selections = [index for index, line in enumerate(lines) if line.startswith("Encrypted selection: ")]
     if len(selections) < count:
@@ -443,13 +468,15 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
         raise ValueError("the evaluator did not map the smaller channel keys before block evaluation")
     profiles = verify_selector_profiles(prefix, count)
     key_storage = verify_refresh_key_storage(prefix, lazy_refresh_cache_mib, complete=False,
-                                             stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets)
+                                             stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
+                                             file_backed_refresh_cache=file_backed_refresh_cache)
     return {**status, **trace, **schedule, **channel_ring, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
             "selector_refresh_profiles": profiles, **key_storage, **verify_isolation(prefix, isolated)}
 
 
 def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
-                   stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False):
+                   stream_mapped_keys=False, pin_offsets=None, isolated=False, small_channel_ring=False,
+                   file_backed_refresh_cache=False):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
     arrivals = capture_report["arrivals"]
@@ -469,7 +496,8 @@ def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_
         raise ValueError("the evaluator did not map the smaller channel keys before block evaluation")
     profiles = verify_selector_profiles(trace, REPLIES)
     key_storage = verify_refresh_key_storage(trace, lazy_refresh_cache_mib, complete=True,
-                                             stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets)
+                                             stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets,
+                                             file_backed_refresh_cache=file_backed_refresh_cache)
     return {**report, "reply_format": "RCB1", "delivery": "streamed", "wall_seconds_including_setup": wall,
             "time_to_first_reply_seconds": first, "time_between_replies_seconds": second - first,
             "selector_refresh_profiles": profiles,
@@ -488,8 +516,11 @@ def main():
     parser.add_argument("--release-verified-weights", action="store_true", help="drop clean model pages after checksum reads")
     parser.add_argument("--small-channel-ring", action="store_true",
                         help="request and verify the degree-32,768 packed channels")
-    parser.add_argument("--lazy-refresh-cache-mib", type=int,
-                        help="map received refresh-key coefficients and cap retained generated rotations in MiB")
+    rotation_cache = parser.add_mutually_exclusive_group()
+    rotation_cache.add_argument("--lazy-refresh-cache-mib", type=int,
+                                help="map received refresh-key coefficients and cap retained generated rotations in MiB")
+    rotation_cache.add_argument("--file-backed-refresh-cache", action="store_true",
+                                help="expand each requested refresh rotation into a disk-backed mapping")
     parser.add_argument("--stream-mapped-keys", action="store_true", help="receive key coefficients into their mappings")
     parser.add_argument("--pin-refresh-rotations", help="retain only the specified comma-separated refresh rotations")
     parser.add_argument("--isolate-evaluator", type=Path, metavar="RENDER_NODE",
@@ -500,7 +531,8 @@ def main():
     if args.pin_refresh_rotations is not None:
         if args.lazy_refresh_cache_mib is None or re.fullmatch(r"-?\d+(?:,-?\d+)*", args.pin_refresh_rotations, re.ASCII) is None:
             parser.error("--pin-refresh-rotations requires --lazy-refresh-cache-mib and comma-separated integer offsets")
-    key_options = {"stream_mapped_keys": args.stream_mapped_keys, "pin_offsets": args.pin_refresh_rotations}
+    key_options = {"stream_mapped_keys": args.stream_mapped_keys, "pin_offsets": args.pin_refresh_rotations,
+                   "file_backed_refresh_cache": args.file_backed_refresh_cache}
     isolated = args.isolate_evaluator is not None
     export, oracle, out = (path.resolve() for path in (args.export, args.oracle, args.out))
     try:

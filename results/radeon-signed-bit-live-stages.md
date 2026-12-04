@@ -107,6 +107,14 @@ The verifier expects a 4,536,664,064-byte mapping from the enrolled key sizes. F
 
 Add `--isolate-evaluator /dev/dri/renderD128` to check the client and evaluator boundary in the same streaming run. Use the same flag with `--verify-progress`. [Namespace setup and proof](radeon-local-evaluator-isolation.md#profile-streamed-replies-with-an-isolated-evaluator)
 
+### Profile the file-backed rotation cache
+
+Apply the [file-backed rotation cache patch](radeon-mapped-refresh-rotations.patch) and the [generation integration patch](radeon-mapped-refresh-generation.patch) after the streamed on-demand patch. Pass `--stream-mapped-keys --file-backed-refresh-cache` to both generation and `--verify-progress`. The heap-cache and pinned-rotation flags select the other cache profile.
+
+The evaluator maps seeded coefficients as they arrive. It generates each rotation into a session-local file mapping on first use. A completed capture verifies the mapping size, the number of expanded rotations, and reuse of those rotations. The verifier still checks both streamed replies and the encrypted feedback handoff.
+
+The streamed enrollment test on CPU matched three complete refresh ciphertexts to the eager reference. The isolated capture replay verified the option at the worker boundary, the prefill trace, and two synthetic replies. Trained Radeon generation with this cache remains to be measured. [Integration checks](radeon-lazy-seeded-refresh.json)
+
 ## Reuse evaluation keys across prompts
 
 Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.

@@ -1,0 +1,317 @@
+diff --git a/ckks/mapped_refresh_cache_test.go b/ckks/mapped_refresh_cache_test.go
+--- a/ckks/mapped_refresh_cache_test.go
++++ b/ckks/mapped_refresh_cache_test.go
+@@ -1,8 +1,10 @@
+ package main
+ 
+ import (
++	"bufio"
+ 	"bytes"
+ 	"math"
++	"os"
+ 	"testing"
+ 	"unsafe"
+ 
+@@ -51,12 +53,23 @@
+ 		t.Fatal(err)
+ 	}
+ 	defer eagerMapping.close()
+-	received, err := mapSeededKeyRows(directory, source.MemEvaluationKeySet, bootstrapParams, plan, mapReceivedSeededRows)
++	payload := append(bytes.Clone(wire), 'n', 'e', 'x', 't')
++	reader := bufio.NewReader(bytes.NewReader(payload))
++	enrolled, received, err := readMappedSeededRefreshKeys(reader, directory, settings, plan, mapReceivedSeededRows)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	defer received.close()
+-	cache, generated, err := newMappedSeededRefreshKeys(source.MemEvaluationKeySet, bootstrapParams, plan, directory)
++	if tail, err := reader.Peek(4); err != nil || string(tail) != "next" {
++		t.Fatalf("unexpected following wire field %q: %v", tail, err)
++	}
++	clearRefreshRotationSettings(t)
++	t.Setenv("RADEON_FILE_BACKED_REFRESH_CACHE", "1")
++	config, err := readRefreshRotationConfig(directory)
++	if err != nil || !config.onDemand() {
++		t.Fatalf("could not select on-demand file cache: %v", err)
++	}
++	cache, generated, err := config.open(enrolled.MemEvaluationKeySet, bootstrapParams, plan)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -65,7 +78,7 @@
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	mappedEval, err := bootstrapping.NewEvaluatorWithKeySet(settings, source, cache)
++	mappedEval, err := bootstrapping.NewEvaluatorWithKeySet(settings, &enrolled, cache)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -125,7 +138,7 @@
+ 		}
+ 		t.Logf("refresh=%d expansions=%d hits=%d values_checked=%d", run+1, cache.expansions, cache.hits, len(decoded))
+ 	}
+-	after, err := source.MarshalBinary()
++	after, err := enrolled.MarshalBinary()
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -133,6 +146,16 @@
+ 		t.Fatal("seeded wire keys changed or the cache never served a key")
+ 	}
+ 	t.Logf("mapped_generated_bytes=%d unique_rotation_keys=%d", len(generated), len(cache.rotations))
++}
++
++func clearRefreshRotationSettings(t *testing.T) {
++	t.Helper()
++	for _, key := range []string{"RADEON_FILE_BACKED_REFRESH_CACHE", "RADEON_LAZY_REFRESH_CACHE_MIB", "RADEON_LAZY_REFRESH_PIN_ROTATIONS"} {
++		t.Setenv(key, "")
++		if err := os.Unsetenv(key); err != nil {
++			t.Fatal(err)
++		}
++	}
+ }
+ 
+ func assertMappedRotationRows(t *testing.T, cache *lazySeededRefreshKeys, mapping mappedKeyCoefficients) {
+diff --git a/ckks/refresh_rotation_config.go b/ckks/refresh_rotation_config.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/refresh_rotation_config.go
+@@ -0,0 +1,71 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"strconv"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type refreshRotationMode uint8
++
++const (
++	eagerRefreshRotations refreshRotationMode = iota
++	heapRefreshRotations
++	fileRefreshRotations
++)
++
++type refreshRotationConfig struct {
++	mode      refreshRotationMode
++	directory string
++	budget    uint64
++	pins      string
++}
++
++func readRefreshRotationConfig(directory string) (refreshRotationConfig, error) {
++	config := refreshRotationConfig{directory: directory, pins: os.Getenv("RADEON_LAZY_REFRESH_PIN_ROTATIONS")}
++	budgetText, heap := os.LookupEnv("RADEON_LAZY_REFRESH_CACHE_MIB")
++	file := os.Getenv("RADEON_FILE_BACKED_REFRESH_CACHE")
++	if file != "" {
++		if file != "1" || directory == "" {
++			return config, fmt.Errorf("RADEON_FILE_BACKED_REFRESH_CACHE requires 1 and RADEON_BOOTSTRAP_KEY_DIR")
++		}
++		if heap || config.pins != "" {
++			return config, fmt.Errorf("RADEON_FILE_BACKED_REFRESH_CACHE cannot be combined with a heap cache or pinned rotations")
++		}
++		config.mode = fileRefreshRotations
++	} else if heap {
++		mib, err := strconv.ParseUint(budgetText, 10, 32)
++		if err != nil || directory == "" {
++			return config, fmt.Errorf("RADEON_LAZY_REFRESH_CACHE_MIB requires a nonnegative MiB count and RADEON_BOOTSTRAP_KEY_DIR")
++		}
++		config.mode, config.budget = heapRefreshRotations, mib<<20
++	} else if config.pins != "" {
++		return config, fmt.Errorf("RADEON_LAZY_REFRESH_PIN_ROTATIONS requires RADEON_LAZY_REFRESH_CACHE_MIB")
++	}
++	return config, nil
++}
++
++func (config refreshRotationConfig) onDemand() bool {
++	return config.mode != eagerRefreshRotations
++}
++
++func (config refreshRotationConfig) open(source *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (
++	*lazySeededRefreshKeys, mappedKeyCoefficients, error,
++) {
++	if config.mode == fileRefreshRotations {
++		return newMappedSeededRefreshKeys(source, params, plan, config.directory)
++	}
++	keys, err := newLazySeededRefreshKeys(source, params, plan, config.budget)
++	if err != nil {
++		return nil, nil, err
++	}
++	if config.pins != "" {
++		if err := keys.pinRotations(config.pins); err != nil {
++			return nil, nil, err
++		}
++	}
++	return keys, nil, nil
++}
+diff --git a/ckks/refresh_rotation_config_test.go b/ckks/refresh_rotation_config_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/refresh_rotation_config_test.go
+@@ -0,0 +1,53 @@
++package main
++
++import "testing"
++
++func TestRefreshRotationConfig(t *testing.T) {
++	for _, test := range []struct {
++		name    string
++		file    string
++		heap    string
++		pins    string
++		needDir bool
++		mode    refreshRotationMode
++		budget  uint64
++		invalid bool
++	}{
++		{name: "eager", mode: eagerRefreshRotations},
++		{name: "uncached", heap: "0", needDir: true, mode: heapRefreshRotations},
++		{name: "pinned", heap: "512", pins: "1,2", needDir: true, mode: heapRefreshRotations, budget: 512 << 20},
++		{name: "file", file: "1", needDir: true, mode: fileRefreshRotations},
++		{name: "file without directory", file: "1", invalid: true},
++		{name: "disabled file flag", file: "0", needDir: true, invalid: true},
++		{name: "file and heap", file: "1", heap: "0", needDir: true, invalid: true},
++		{name: "file and pins", file: "1", pins: "1", needDir: true, invalid: true},
++		{name: "pins without heap", pins: "1", needDir: true, invalid: true},
++	} {
++		t.Run(test.name, func(t *testing.T) {
++			clearRefreshRotationSettings(t)
++			if test.file != "" {
++				t.Setenv("RADEON_FILE_BACKED_REFRESH_CACHE", test.file)
++			}
++			if test.heap != "" {
++				t.Setenv("RADEON_LAZY_REFRESH_CACHE_MIB", test.heap)
++			}
++			if test.pins != "" {
++				t.Setenv("RADEON_LAZY_REFRESH_PIN_ROTATIONS", test.pins)
++			}
++			directory := ""
++			if test.needDir {
++				directory = t.TempDir()
++			}
++			config, err := readRefreshRotationConfig(directory)
++			if test.invalid {
++				if err == nil {
++					t.Fatal("accepted an invalid cache configuration")
++				}
++				return
++			}
++			if err != nil || config.mode != test.mode || config.budget != test.budget || config.pins != test.pins {
++				t.Fatalf("unexpected refresh cache configuration %+v: %v", config, err)
++			}
++		})
++	}
++}
+diff --git a/ckks/split.go b/ckks/split.go
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -11,7 +11,6 @@
+ 	"os/exec"
+ 	"runtime"
+ 	"runtime/debug"
+-	"strconv"
+ 	"time"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+@@ -177,18 +176,9 @@
+ 		return fmt.Errorf("RADEON_MODUP_MODE must be stock, combined, or unset")
+ 	}
+ 	refreshDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
+-	refreshCacheText, lazyRefresh := os.LookupEnv("RADEON_LAZY_REFRESH_CACHE_MIB")
+-	refreshPins := os.Getenv("RADEON_LAZY_REFRESH_PIN_ROTATIONS")
+-	if refreshPins != "" && !lazyRefresh {
+-		return fmt.Errorf("RADEON_LAZY_REFRESH_PIN_ROTATIONS requires RADEON_LAZY_REFRESH_CACHE_MIB")
+-	}
+-	var refreshCacheBytes uint64
+-	if lazyRefresh {
+-		mib, err := strconv.ParseUint(refreshCacheText, 10, 32)
+-		if err != nil || refreshDirectory == "" {
+-			return fmt.Errorf("RADEON_LAZY_REFRESH_CACHE_MIB requires a nonnegative MiB count and RADEON_BOOTSTRAP_KEY_DIR")
+-		}
+-		refreshCacheBytes = mib << 20
++	rotations, err := readRefreshRotationConfig(refreshDirectory)
++	if err != nil {
++		return err
+ 	}
+ 	residualDirectory := os.Getenv("RADEON_RESIDUAL_KEY_DIR")
+ 	mapReceived := false
+@@ -300,7 +290,7 @@
+ 	}
+ 	trim := trimmedKeyRequest(request.Tag)
+ 	seededRefresh := request.Tag == seededSessionTag || trim
+-	if refreshPins != "" && !seededRefresh {
++	if rotations.pins != "" && !seededRefresh {
+ 		return fmt.Errorf("pinned refresh rotations require a seeded request")
+ 	}
+ 	if !seededRefresh {
+@@ -337,7 +327,7 @@
+ 		residualDuration = time.Since(started)
+ 		fmt.Fprintf(os.Stderr, "Radeon mapped residual keys: %d bytes\n", len(residualMapping))
+ 		layout := mapExpandedSeededRows
+-		if lazyRefresh {
++		if rotations.onDemand() {
+ 			layout = mapReceivedSeededRows
+ 		}
+ 		started = time.Now()
+@@ -346,7 +336,7 @@
+ 			return fmt.Errorf("receive mapped refresh evaluation keys: %w", err)
+ 		}
+ 		refreshDuration = time.Since(started)
+-		if !lazyRefresh {
++		if !rotations.onDemand() {
+ 			fmt.Fprintf(os.Stderr, "Radeon mapped refresh keys: %d bytes\n", len(refreshMapping))
+ 		}
+ 		fmt.Fprintln(os.Stderr, "Radeon evaluation keys received directly into mappings")
+@@ -387,7 +377,7 @@
+ 			}
+ 			residualDuration = time.Since(started)
+ 			started = time.Now()
+-			if lazyRefresh {
++			if rotations.onDemand() {
+ 				refreshMapping, err = mapSeededKeyRows(refreshDirectory, bootstrapKeys.MemEvaluationKeySet,
+ 					settings.BootstrappingParameters, refreshPlan, mapReceivedSeededRows)
+ 			} else {
+@@ -399,25 +389,29 @@
+ 			}
+ 			refreshDuration = time.Since(started)
+ 		}
+-		if lazyRefresh {
++		if rotations.onDemand() {
+ 			started := time.Now()
+-			keys, err := newLazySeededRefreshKeys(bootstrapKeys.MemEvaluationKeySet,
+-				settings.BootstrappingParameters, refreshPlan, refreshCacheBytes)
++			keys, generated, err := rotations.open(bootstrapKeys.MemEvaluationKeySet,
++				settings.BootstrappingParameters, refreshPlan)
+ 			if err != nil {
+ 				return fmt.Errorf("prepare seeded refresh key cache: %w", err)
+ 			}
+-			if refreshPins != "" {
+-				if err := keys.pinRotations(refreshPins); err != nil {
+-					return err
+-				}
+-				fmt.Fprintf(os.Stderr, "Radeon seeded refresh pinned rotations: %s\n", refreshPins)
++			defer generated.releaseSessionKeys("generated refresh rotations")
++			if rotations.pins != "" {
++				fmt.Fprintf(os.Stderr, "Radeon seeded refresh pinned rotations: %s\n", rotations.pins)
+ 			}
+ 			refreshOperations = keys
+ 			fmt.Fprintf(os.Stderr, "Radeon mapped received refresh keys: %d bytes; rotation cache budget %d bytes\n",
+-				len(refreshMapping), refreshCacheBytes)
++				len(refreshMapping), rotations.budget)
++			if len(generated) != 0 {
++				fmt.Fprintf(os.Stderr, "Radeon mapped generated refresh rotations: %d bytes\n", len(generated))
++			}
+ 			defer func() {
+ 				fmt.Fprintf(os.Stderr, "Radeon seeded refresh rotations: %d expansions, %d hits, %d retained bytes\n",
+ 					keys.expansions, keys.hits, keys.retained)
++				if len(generated) != 0 {
++					fmt.Fprintf(os.Stderr, "Radeon mapped refresh rotation entries: %d\n", len(keys.rotations))
++				}
+ 			}()
+ 			refreshDuration += time.Since(started)
+ 		}
