@@ -591,6 +591,14 @@ jq -c '.prompt_token_ids' "$oracle" | \
 
 For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifier checks that the selected embedding reaches the refresh and that the refreshed ciphertext reaches block zero. The CPU control used real CKKS ciphertexts with a substitute model. The verifier rejected substituted inputs, missing records, and a skipped refresh.
 
+#### Check a two-slot compact reply over a process pipe
+
+A CPU check sent encrypted synthetic masks and evaluation keys to a separate process. The evaluator packed each reply and switched it to the client reply key. Both reply layouts sent 131,390 bytes per ciphertext. The client accepted the lightly contaminated token 273 with the two-slot format. The original format rejected that input. The two-slot format also rejected a 50/50 mixture of tokens 0 and 2, which the original format decoded as token 1. Both readers rejected a wrong layout, a truncated batch, and trailing data. The test also rejected a complete batch when the evaluator exit check failed. [Process test results](radeon-compact-reply-wire.json)
+
+The two-slot format encodes three radix-37 digits and a weighted squared norm. The client checks the squared distance to the rounded token. This control uses synthetic masks and preconfigured reply formats. A separate signed-mask control passed that check with zero weight on the decoded token. The check provides a concentration bound only for normalized, nonnegative masks. The autonomous selector still needs end-to-end validation on its own encrypted masks.
+
+#### Verify the selector refresh counts
+
 For the [shorter selector](#verify-the-shorter-comparisons-on-the-radeon), require its measured 11 wide and 17 sparse refreshes on every reply.
 
 ```bash

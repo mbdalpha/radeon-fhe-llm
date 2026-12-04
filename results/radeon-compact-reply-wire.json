@@ -1,0 +1,67 @@
+{
+  "scope": "Local CPU process pipe. The test client provides synthetic encrypted masks and evaluation keys to a separate process. Both ends are preconfigured for the reply layout.",
+  "model_ring_degree": 65536,
+  "reply_ring_degree": 8192,
+  "bytes_per_ciphertext": 131390,
+  "batch_bytes_per_layout": 525560,
+  "cases": [
+    {
+      "mask": [
+        [
+          273,
+          1
+        ]
+      ],
+      "legacy_token": 273,
+      "distance_token": 273
+    },
+    {
+      "mask": [
+        [
+          273,
+          0.9988
+        ],
+        [
+          255,
+          0.0012
+        ]
+      ],
+      "legacy_token": null,
+      "distance_token": 273
+    },
+    {
+      "mask": [
+        [
+          50276,
+          1
+        ]
+      ],
+      "legacy_token": 50276,
+      "distance_token": 50276
+    },
+    {
+      "mask": [
+        [
+          0,
+          0.5
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "legacy_token": 1,
+      "distance_token": null
+    }
+  ],
+  "null_token_indicates_client_rejection": true,
+  "batch_rejection_controls": [
+    "wrong slot layout",
+    "truncated last ciphertext",
+    "trailing byte",
+    "evaluator exit error"
+  ],
+  "client_sent_reply_decryption_key": false,
+  "distance_test_requires_normalized_nonnegative_weights_for_concentration_bound": true,
+  "full_model_checked": false
+}
