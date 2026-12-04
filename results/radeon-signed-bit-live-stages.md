@@ -31,6 +31,18 @@ export RADEON_TEST_AUTONOMOUS_STAGE_FILE="$run/encrypted-stages.bin"
 (umask 077; : > "$RADEON_TEST_AUTONOMOUS_STAGE_FILE")
 ```
 
+### Verify an interrupted batch
+
+Use the evaluator log to verify completed work up to an interruption. At least one selector must have finished. The verifier checks block order, refresh counts, saved checkpoints, and encrypted feedback fingerprints. It counts only completed block evaluations and records any unfinished reply separately. Client token parity requires the client reply records.
+
+```bash
+python3 "$patches/verify-radeon-autonomous-renewal.py" \
+	--oracle "$oracle" --fits "$fits" --trace "$run/evaluator.log" \
+	--paired --selector-tail packed-shallow --trace-prefix
+```
+
+The four-reply signed-bit run reached its four-hour timeout on the RX 5700 XT. The verifier confirmed 89 of 120 scheduled block evaluations, two completed selections, and two encrypted handoffs. The third reply reached block 17 of 24. The client batch stayed empty. The run stopped before paired renewal for the fourth reply. [Terminal trace summary](radeon-signed-bit-batch-timeout.json)
+
 ## Emit tokens as their ciphertexts arrive
 
 The optional [client patch](radeon-client-reply-stream.patch) applies after the live-stages patch. Unset both diagnostic capture variables and add `-stream-replies` to an `-autonomous -generate` client command. Either reply format can use the flag. The evaluator sends the same encrypted frames. The client decrypts each reply locally and writes its token ID as a JSON line on standard output.

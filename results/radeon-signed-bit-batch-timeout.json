@@ -1,0 +1,83 @@
+{
+  "scope": "One interrupted four-reply batch decode on a 24-block public checkpoint. The report verifies the evaluator prefix and encrypted ciphertext handoffs. It contains no decrypted reply evidence.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "selector_tail": "packed-shallow",
+  "requested_replies": 4,
+  "completed_evaluator_selections": 2,
+  "completed_block_evaluations": 89,
+  "block_evaluations_in_unfinished_reply": 17,
+  "scheduled_block_evaluations": 120,
+  "model_refreshes_by_completed_selection": [
+    70,
+    35
+  ],
+  "model_refreshes_in_unfinished_reply": 28,
+  "recurrent_checkpoints_saved": 17,
+  "paired_checkpoint_refreshes": 0,
+  "matched_encrypted_feedback_handoffs": 2,
+  "selector_refreshes_by_completed_selection": [
+    [
+      11,
+      10
+    ],
+    [
+      11,
+      10
+    ]
+  ],
+  "recorded_phases_by_completed_selection": [
+    {
+      "encrypted_model_positions": 2,
+      "block_preparation_seconds": 91.048,
+      "block_refresh_seconds": 1030.725,
+      "block_evaluation_seconds_including_refresh": 1875.929,
+      "vocabulary_projection_seconds": 15.912,
+      "selector_seconds": 470.616
+    },
+    {
+      "encrypted_model_positions": 1,
+      "block_preparation_seconds": 200.996,
+      "block_refresh_seconds": 565.769,
+      "block_evaluation_seconds_including_refresh": 1121.722,
+      "vocabulary_projection_seconds": 14.881,
+      "selector_seconds": 1725.732
+    }
+  ],
+  "recorded_block_phases_in_unfinished_reply": {
+    "block_preparation_seconds": 920.225,
+    "block_refresh_seconds": 3778.746,
+    "block_evaluation_seconds_including_refresh": 7521.208
+  },
+  "confirmed_client_replies": 0,
+  "client_batch_bytes": 0,
+  "client_replies_verified": false,
+  "final_gpu_counters_available": false,
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "fits_sha256": "10e5d0d2fed6870338e2e534146abd0fc0f8b091e702653ed26b4a0f9390b3ce",
+  "evaluator_trace_sha256": "dd25a3191635ac57d7f7066327cd5a2543ca98c1bddb65962c50cb607a8763f3",
+  "configured_timeout_seconds": 14400,
+  "timeout_process_lifetime_observation_seconds": [
+    14400.0,
+    14403.0
+  ],
+  "final_client_status_available": false,
+  "original_processes_ended": true,
+  "terminal_evaluator_signal": "SIGTERM",
+  "evaluator_memory_sample_near_deadline": {
+    "resident_bytes": 11159048192,
+    "swap_bytes": 7781572608
+  },
+  "prefix_checker": {
+    "sha256": "34c9ca8b25dfd3b661d465e99b6868e0de29660f227406cf3455b0ae1e69cd91",
+    "existing_complete_trace_regression_passed": true,
+    "negative_controls": [
+      "unordered model block",
+      "altered handoff digest",
+      "wrong wide refresh count",
+      "missing saved checkpoint",
+      "partial timing record",
+      "duplicate in-flight pair"
+    ]
+  }
+}
