@@ -107,6 +107,19 @@ The block-9 check used two trained reference sequences. It fit three variants on
 
 The [quality screen](screen_ssm_time_readout_refit.py) ranks the variants on separate training windows before it evaluates the selected variant and its affine-only control on validation text. It first reproduces the measured twelve-block control and uses the same next-token thresholds. Use the same checkpoint, maps and WikiText splits as the earlier shared normalization screen. [Quality inputs and reproduction](radeon-5700xt.md#test-single-block-extensions-of-the-twelve-block-layout)
 
+## Screen lower-degree channel gates
+
+The trained channel branch multiplies a cubic activation by a quadratic gate. This screen drops or refits the leading term of one factor at a time to produce a degree-four product. It also tests a ridge correction to the output projection, which can be folded into the existing readout weights.
+
+The screen reproduces the trained channel output and uses separate three-position sequences for fitting and checking each block. It covers serial block 9 and shared-normalization block 20. Both missed the 3% held-out relative RMS error gate. The lowest errors were 14.27% at block 9 and 35.58% at block 20, both after refitting the readout. These are plaintext channel-output errors from a small fixture screen. [Per-fit errors and fixture digests](radeon-ssm-channel-degree.json)
+
+Set `reference` to the reference fixture directory from the shared-normalization export. Use the binary fixtures and accompanying JSON reports.
+
+```bash
+env OPENBLAS_NUM_THREADS=1 python3 results/screen_ssm_channel_degree.py \
+	"$reference/pbd430a-block-09.bin" "$reference/pbd430a-block-20.bin"
+```
+
 ## Copy evaluation-key coefficients during refresh
 
 The Radeon gadget product takes one decomposition digit and one evaluation-key coefficient per modular product. The host still reduces every digit below its modulus `q`. That keeps the product below `q × 2⁶⁴` for any 64-bit key coefficient. The existing Montgomery kernel returns a canonical residue using that bound, so the host can copy key rows directly into the upload buffer.

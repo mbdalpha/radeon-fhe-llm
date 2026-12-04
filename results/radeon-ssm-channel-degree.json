@@ -1,0 +1,271 @@
+{
+  "scope": "Float64 channel-branch replay with float32 polynomial coefficients and float64 readout corrections. Fits use the first archived sequence only. No language-quality or device measurement.",
+  "heldout_channel_relative_rms_limit": 0.03,
+  "blocks": [
+    {
+      "block": 9,
+      "shared_normalization": false,
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+      "fixture_sha256": "2f7be292cb75ed2f2bf97ec718ec890d5f54ee0cfe503736f9194d491251f4f6",
+      "reference_error": {
+        "relative_rms": 1.712952791383249e-16,
+        "max_absolute": 6.938893903907228e-18
+      },
+      "fit_positions": 3,
+      "heldout_positions": 3,
+      "heldout_projection_values_outside_fit_interval": 4969,
+      "variants": {
+        "drop_cubic_activation": {
+          "fit": {
+            "relative_rms": 0.30076543709233233,
+            "max_absolute": 0.00472582835952752
+          },
+          "heldout": {
+            "relative_rms": 0.39052193549983694,
+            "max_absolute": 0.002898177507715642
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.04491458519534109,
+            "max_absolute": 0.0007941832447154618
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.3301822784508451,
+            "max_absolute": 0.0028710532296084635
+          },
+          "max_export_coefficient": 0.21935901045799255
+        },
+        "interval_quadratic_activation": {
+          "fit": {
+            "relative_rms": 0.019997870902499264,
+            "max_absolute": 0.00019053985487785686
+          },
+          "heldout": {
+            "relative_rms": 0.39478221131122115,
+            "max_absolute": 0.004147236461382696
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.003652575839764982,
+            "max_absolute": 2.9823841735762257e-05
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.39471043710673265,
+            "max_absolute": 0.004149764962995995
+          },
+          "max_export_coefficient": 0.21935901045799255
+        },
+        "gate_weighted_quadratic_activation": {
+          "fit": {
+            "relative_rms": 0.007285858948083869,
+            "max_absolute": 9.707359827631394e-05
+          },
+          "heldout": {
+            "relative_rms": 0.9795326413789391,
+            "max_absolute": 0.013746961847839639
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.0013957941495416437,
+            "max_absolute": 1.532514900759452e-05
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.9795254125162545,
+            "max_absolute": 0.01375257191926123
+          },
+          "max_export_coefficient": 29.996187210083008
+        },
+        "drop_quadratic_gate": {
+          "fit": {
+            "relative_rms": 0.5806933136112888,
+            "max_absolute": 0.021484341775010518
+          },
+          "heldout": {
+            "relative_rms": 0.5852365686301612,
+            "max_absolute": 0.021484341775010518
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.045237007836617986,
+            "max_absolute": 0.0016994521438603374
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.19247518807141736,
+            "max_absolute": 0.004158171101659461
+          },
+          "max_export_coefficient": 0.21935901045799255,
+          "degree_four_factorization_error": 3.469446951953614e-18
+        },
+        "interval_linear_gate": {
+          "fit": {
+            "relative_rms": 0.04813157908570094,
+            "max_absolute": 0.0011731597970375852
+          },
+          "heldout": {
+            "relative_rms": 0.14660493030912058,
+            "max_absolute": 0.0011810734633175791
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.010709343208367495,
+            "max_absolute": 0.00032162933152994795
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.1426937639311791,
+            "max_absolute": 0.001199792673667459
+          },
+          "max_export_coefficient": 0.45344141125679016,
+          "degree_four_factorization_error": 6.938893903907228e-18
+        },
+        "activation_weighted_linear_gate": {
+          "fit": {
+            "relative_rms": 0.04015839453922496,
+            "max_absolute": 0.0009879413374281332
+          },
+          "heldout": {
+            "relative_rms": 0.14523815755322295,
+            "max_absolute": 0.0011734552336673506
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.00956603468126645,
+            "max_absolute": 0.0003002486288190623
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.14324728968602954,
+            "max_absolute": 0.0011792253796057339
+          },
+          "max_export_coefficient": 0.453544020652771,
+          "degree_four_factorization_error": 6.938893903907228e-18
+        }
+      }
+    },
+    {
+      "block": 20,
+      "shared_normalization": true,
+      "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+      "fixture_sha256": "7b9dbdf66fb917b5c4e72d745febde322ef1f3b7d6d017e9383803b1b706e72d",
+      "reference_error": {
+        "relative_rms": 1.9646593642090633e-16,
+        "max_absolute": 1.0408340855860843e-17
+      },
+      "fit_positions": 3,
+      "heldout_positions": 3,
+      "heldout_projection_values_outside_fit_interval": 4930,
+      "variants": {
+        "drop_cubic_activation": {
+          "fit": {
+            "relative_rms": 0.31276031159106327,
+            "max_absolute": 0.004493126727294416
+          },
+          "heldout": {
+            "relative_rms": 0.3847663751525404,
+            "max_absolute": 0.006074115896737415
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.030337543214456038,
+            "max_absolute": 0.0004182373595733105
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.3558456118649972,
+            "max_absolute": 0.006291556436282722
+          },
+          "max_export_coefficient": 0.16456343233585358
+        },
+        "interval_quadratic_activation": {
+          "fit": {
+            "relative_rms": 0.025443020360315864,
+            "max_absolute": 0.0007243147038478934
+          },
+          "heldout": {
+            "relative_rms": 0.4357827400100252,
+            "max_absolute": 0.006759374612031011
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.0024979653620244425,
+            "max_absolute": 6.103679238689784e-05
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.4356931745742459,
+            "max_absolute": 0.006751147741503976
+          },
+          "max_export_coefficient": 0.22272813320159912
+        },
+        "gate_weighted_quadratic_activation": {
+          "fit": {
+            "relative_rms": 0.0090595414279899,
+            "max_absolute": 0.00027756369691196454
+          },
+          "heldout": {
+            "relative_rms": 2.931097665478093,
+            "max_absolute": 0.050070416259672575
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.001103966776959151,
+            "max_absolute": 3.6540128833889574e-05
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 2.9310758883179377,
+            "max_absolute": 0.050071965148840304
+          },
+          "max_export_coefficient": 25.194780349731445
+        },
+        "drop_quadratic_gate": {
+          "fit": {
+            "relative_rms": 0.33203445147998656,
+            "max_absolute": 0.0039168622114803715
+          },
+          "heldout": {
+            "relative_rms": 0.41656531384705947,
+            "max_absolute": 0.00575488275398206
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.032994300150724465,
+            "max_absolute": 0.00033187455908885444
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.3931030353029668,
+            "max_absolute": 0.005751688824085745
+          },
+          "max_export_coefficient": 0.16456343233585358,
+          "degree_four_factorization_error": 6.938893903907228e-18
+        },
+        "interval_linear_gate": {
+          "fit": {
+            "relative_rms": 0.06970380166997187,
+            "max_absolute": 0.0011290413873696302
+          },
+          "heldout": {
+            "relative_rms": 0.38915577041675276,
+            "max_absolute": 0.007460359408639254
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.007363395084967903,
+            "max_absolute": 0.00011115645368451298
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.38754757935138334,
+            "max_absolute": 0.007450321887811397
+          },
+          "max_export_coefficient": 0.2692273259162903,
+          "degree_four_factorization_error": 6.938893903907228e-18
+        },
+        "activation_weighted_linear_gate": {
+          "fit": {
+            "relative_rms": 0.030758943666827278,
+            "max_absolute": 0.00035410024503159613
+          },
+          "heldout": {
+            "relative_rms": 0.40024462429684426,
+            "max_absolute": 0.006806638151045465
+          },
+          "fit_after_readout_refit": {
+            "relative_rms": 0.0036913638604802804,
+            "max_absolute": 4.502972983248403e-05
+          },
+          "heldout_after_readout_refit": {
+            "relative_rms": 0.39970997913974465,
+            "max_absolute": 0.006798717611839752
+          },
+          "max_export_coefficient": 0.4988759756088257,
+          "degree_four_factorization_error": 6.938893903907228e-18
+        }
+      }
+    }
+  ],
+  "eligible_for_language_quality_screen": []
+}
