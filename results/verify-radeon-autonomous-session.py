@@ -2,9 +2,16 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import runpy
+
+
+def request_segments(log):
+    headers = list(re.finditer(r"^Autonomous request (\d+) complete$", log, re.M))
+    assert [event[1] for event in headers] == ["1", "2"]
+    return log[:headers[0].start()], log[headers[0].end():headers[1].start()]
 
 
 def verify(log, replies, baseline, wire_plan, trace_spec):
@@ -12,8 +19,6 @@ def verify(log, replies, baseline, wire_plan, trace_spec):
     expected = baseline["expected_token_ids"]
     assert len(expected) == 2
     assert [json.loads(line)["token_ids"] for line in replies.splitlines()] == [expected, expected]
-    headers = list(re.finditer(r"^Autonomous request (\d+) complete$", log, re.M))
-    assert [event[1] for event in headers] == ["1", "2"]
     enrollment = re.findall(r"^Seeded request: (\d+) bytes$", log, re.M)
     reuse = re.findall(r"^Autonomous continuation: (\d+) bytes$", log, re.M)
     assert [int(size) for size in enrollment] == baseline["encrypted_client_request_bytes"]
@@ -21,7 +26,7 @@ def verify(log, replies, baseline, wire_plan, trace_spec):
     bootstrap_count = re.findall(r"^Seeded expansion: residual ", log, re.M)
     assert len(bootstrap_count) == 1
     assert re.findall(r"^Radeon mapped (residual|refresh) keys: \d+ bytes$", log, re.M) == ["residual", "refresh"]
-    segments = (log[:headers[0].start()], log[headers[0].end():headers[1].start()])
+    segments = request_segments(log)
     assert "Seeded request:" in segments[0] and "Seeded expansion:" in segments[0]
     assert "Autonomous continuation:" in segments[1]
     expected_events = []
@@ -66,19 +71,55 @@ def verify(log, replies, baseline, wire_plan, trace_spec):
     }
 
 
+def measure_phases(log, baseline, wall_seconds, phase_times):
+    measured = []
+    for segment in request_segments(log):
+        phases = phase_times(segment, baseline["model_blocks"], len(baseline["prompt_token_ids"]),
+                             len(baseline["expected_token_ids"]))
+        for reply in phases:
+            reply["block_evaluation_seconds_excluding_refresh"] = round(
+                reply["block_evaluation_seconds_including_refresh"] - reply["block_refresh_seconds"], 3
+            )
+            reply["recorded_phase_seconds"] = round(
+                reply["block_preparation_seconds"] + reply["block_evaluation_seconds_including_refresh"]
+                + reply["vocabulary_projection_seconds"] + reply["selector_seconds"], 3
+            )
+        measured.append(phases)
+
+    covered = round(sum(reply["recorded_phase_seconds"] for request in measured for reply in request), 3)
+    if covered > wall_seconds + 1:
+        raise ValueError("the separately timed phases exceed the session wall time")
+    return {
+        "scope": "Recorded phases of the Radeon decoder for two repeats of the same public prompt in one session.",
+        "phase_seconds_by_request_and_reply": measured,
+        "recorded_phase_seconds_excluding_setup_and_feedback": covered,
+        "session_wall_seconds_including_key_setup": wall_seconds,
+        "wall_seconds_outside_recorded_phases": round(max(0, wall_seconds - covered), 3),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log", required=True, type=Path)
     parser.add_argument("--replies", required=True, type=Path)
     parser.add_argument("--elapsed", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--phases", type=Path, help="optionally report recorded phases for each request and reply")
     args = parser.parse_args()
     results = Path(__file__).resolve().parent
     baseline = json.loads((results / "radeon-autonomous-full-instrumented.json").read_text())
     wire = json.loads((results / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
     trace = runpy.run_path(str(results / "verify-radeon-autonomous.py"))
-    report = verify(args.log.read_text(), args.replies.read_text(), baseline, wire, trace)
-    report["session_wall_seconds_including_key_setup"] = round(float(args.elapsed.read_text()))
+    log = args.log.read_text()
+    report = verify(log, args.replies.read_text(), baseline, wire, trace)
+    elapsed = float(args.elapsed.read_text())
+    if not math.isfinite(elapsed) or elapsed <= 0:
+        parser.error("--elapsed must contain a positive wall time in seconds")
+    report["session_wall_seconds_including_key_setup"] = round(elapsed)
+    if args.phases:
+        phases = runpy.run_path(str(results / "summarize-radeon-autonomous.py"))
+        detail = measure_phases(log, baseline, elapsed, phases["phase_times"])
+        args.phases.write_text(json.dumps(detail, indent=2, allow_nan=False) + "\n")
     args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
 
 

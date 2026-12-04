@@ -9,6 +9,8 @@ The RX 5700 XT evaluated the 24-block adapted model twice in one autonomous sess
 
 The second request carries its encrypted prompt and a 12-byte header. The evaluator completed 144 encrypted block evaluations and 9,520 model-context modulus-down conversions with zero fallbacks. Both feedback traces matched the ciphertext reaching the next model position. The session took 9,529 seconds including setup. [Measured session and token IDs](radeon-autonomous-session-reuse-device.json)
 
+The recorded phases took 31.4 and 31.6 minutes for the follow-up token in each request. Encrypted token selection took 9.8–10.0 minutes. Model evaluation took 18.0–18.2 minutes, including about 9.1 minutes of ciphertext refresh. The phase totals include block preparation and vocabulary projection and exclude setup and encrypted feedback. [Phase timings](radeon-autonomous-session-phases.json)
+
 The two hardware requests repeat the same prompt. The earlier split-process CPU test covered three different prompts with a synthetic CKKS recurrence. The distinct-prompt test with the trained Radeon model remains separate.
 
 ## Reproduce the session
@@ -25,5 +27,6 @@ Pipe those two lines into the existing full-model command with `-autonomous-sess
 ```bash
 python results/verify-radeon-autonomous-session.py \
 	--log "$run/evaluator.log" --replies "$run/client-replies.jsonl" \
-	--elapsed "$run/elapsed" --out "$run/session-verified.json"
+	--elapsed "$run/elapsed" --out "$run/session-verified.json" \
+	--phases "$run/session-phases.json"
 ```

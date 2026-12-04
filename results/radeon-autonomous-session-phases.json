@@ -1,0 +1,52 @@
+{
+  "scope": "Recorded phases of the Radeon decoder for two repeats of the same public prompt in one session.",
+  "phase_seconds_by_request_and_reply": [
+    [
+      {
+        "encrypted_model_positions": 2,
+        "block_preparation_seconds": 87.717,
+        "block_refresh_seconds": 1069.866,
+        "block_evaluation_seconds_including_refresh": 1910.426,
+        "vocabulary_projection_seconds": 14.974,
+        "selector_seconds": 668.619,
+        "block_evaluation_seconds_excluding_refresh": 840.56,
+        "recorded_phase_seconds": 2681.736
+      },
+      {
+        "encrypted_model_positions": 1,
+        "block_preparation_seconds": 191.025,
+        "block_refresh_seconds": 546.227,
+        "block_evaluation_seconds_including_refresh": 1081.685,
+        "vocabulary_projection_seconds": 14.436,
+        "selector_seconds": 597.142,
+        "block_evaluation_seconds_excluding_refresh": 535.458,
+        "recorded_phase_seconds": 1884.288
+      }
+    ],
+    [
+      {
+        "encrypted_model_positions": 2,
+        "block_preparation_seconds": 134.424,
+        "block_refresh_seconds": 1082.528,
+        "block_evaluation_seconds_including_refresh": 2115.933,
+        "vocabulary_projection_seconds": 14.784,
+        "selector_seconds": 595.28,
+        "block_evaluation_seconds_excluding_refresh": 1033.405,
+        "recorded_phase_seconds": 2860.421
+      },
+      {
+        "encrypted_model_positions": 1,
+        "block_preparation_seconds": 200.961,
+        "block_refresh_seconds": 545.056,
+        "block_evaluation_seconds_including_refresh": 1093.577,
+        "vocabulary_projection_seconds": 14.639,
+        "selector_seconds": 587.962,
+        "block_evaluation_seconds_excluding_refresh": 548.521,
+        "recorded_phase_seconds": 1897.139
+      }
+    ]
+  ],
+  "recorded_phase_seconds_excluding_setup_and_feedback": 9323.584,
+  "session_wall_seconds_including_key_setup": 9529.0,
+  "wall_seconds_outside_recorded_phases": 205.416
+}
