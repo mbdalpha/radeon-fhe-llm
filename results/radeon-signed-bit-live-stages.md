@@ -121,6 +121,8 @@ The file-backed cache targets repeated key expansion. Shared projection conversi
 
 The earlier completed run and the isolated pinned-key run used the same model export, fits, head, and prompt. They each ran 18 refreshes across the first ten block positions. The earlier run spent 246.1 s in refresh and 185.5 s in other encrypted evaluation. The isolated run spent 2,934.9 s and 1,324.4 s in those phases. Projection preparation also took longer, at 108.2 s compared with 17.1 s. The builds, key storage, isolation, and host activity differed. Each matched position has a completion record and a timing record. The isolated client had verified zero replies at this checkpoint. [Matched prefill positions and timings](radeon-matched-prefill.json) · [Earlier completed run](radeon-autonomous-full-instrumented.json)
 
+The isolated pinned-key benchmark ended early to free the Radeon for the combined evaluator. The final verifier checked key enrollment, 15 of 48 prefill positions, and 26 refreshes. The evaluator reached neither vocabulary projection nor a reply. This capture provides partial model timing evidence. [Terminal prefill record](radeon-pinned-prefill-terminal.json)
+
 ### Profile the file-backed rotation cache
 
 Apply the [file-backed rotation cache patch](radeon-mapped-refresh-rotations.patch) and the [generation integration patch](radeon-mapped-refresh-generation.patch) after the streamed on-demand patch. Pass `--stream-mapped-keys --file-backed-refresh-cache` to both generation and `--verify-progress`. The heap-cache and pinned-rotation flags select the other cache profile.

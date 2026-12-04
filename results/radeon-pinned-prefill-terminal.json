@@ -1,0 +1,52 @@
+{
+  "device": "RX 5700 XT",
+  "scope": "Terminal prefix of an intentionally shortened encrypted prefill benchmark. Covers key enrollment and completed model positions.",
+  "stopped_intentionally": true,
+  "stopped_reason": "Release the shared hardware lock for validation of the combined evaluator.",
+  "evaluator_trace_sha256": "9d9eee6455718153cfab5bc079937c647b1e135034880961a3c97c9979eb3692",
+  "client_replies_requested": 2,
+  "client_replies_verified": 0,
+  "full_run_verified": false,
+  "streamed_key_mapping": true,
+  "isolated_before_encrypted_enrollment": true,
+  "lazy_refresh_keys": {
+    "mapped_received_bytes": 4536664064,
+    "rotation_cache_budget_bytes": 536870912,
+    "pinned_rotation_offsets": [
+      1,
+      2,
+      3,
+      4,
+      1024
+    ]
+  },
+  "prefill": {
+    "scope": "Recorded encrypted prefill block work and timing records.",
+    "model_blocks": 24,
+    "prompt_positions": 2,
+    "completed_block_evaluations": 15,
+    "timed_block_evaluations": 15,
+    "refreshes": 26,
+    "block_preparation_seconds": 165.233,
+    "block_refresh_seconds": 3996.751,
+    "block_evaluation_seconds_including_refresh": 5788.862,
+    "vocabulary_projection_seconds": null,
+    "timings_by_refresh_count": [
+      {
+        "refreshes_per_block_position": 1,
+        "block_evaluations": 4,
+        "median_refresh_seconds_per_position": 159.685,
+        "median_seconds_per_refresh": 159.685
+      },
+      {
+        "refreshes_per_block_position": 2,
+        "block_evaluations": 11,
+        "median_refresh_seconds_per_position": 301.88,
+        "median_seconds_per_refresh": 150.94
+      }
+    ],
+    "scheduled_block_evaluations": 48,
+    "encrypted_request_verified": true,
+    "key_setup_verified": true
+  }
+}
