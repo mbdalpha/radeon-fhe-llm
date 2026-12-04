@@ -135,5 +135,45 @@
     ],
     "progress_and_completion_cli_checked": true,
     "renewal_verifier_sha256": "9b2de57f3eefdddc171f2d0dd5a0b2b490bfccdc88be99d92b31d8d2e17a16c1"
+  },
+  "projection_modulus_down_replay": {
+    "scope": "Actual isolated worker invocation using archived block records and synthetic projection counters and replies.",
+    "runner_sha256": "8c76131e04828bcb110751a21ecd3b4fd06db066d475d8a460b8be91ab117acf",
+    "replayed_replies_per_mode": 2,
+    "worker_environment_checked": true,
+    "capture_and_cli_progress_verified": true,
+    "live_capture_with_pending_aggregate_accepted": true,
+    "rejected_controls_per_mode": [
+      "missing mode",
+      "duplicate mode",
+      "missing conversion",
+      "duplicate conversion",
+      "wrong position width",
+      "wrong conversions",
+      "foreign block",
+      "malformed conversion",
+      "early conversion",
+      "late conversion"
+    ],
+    "both_modes_rejected_without_explicit_opt_in": true,
+    "modes": {
+      "shared": {
+        "mode": "shared",
+        "mode_recorded": true,
+        "verified_block_applications": 48,
+        "evaluated_block_positions": 72,
+        "host_giant_step_conversions_per_position": 8,
+        "host_giant_step_conversions": 576
+      },
+      "stock": {
+        "mode": "stock",
+        "mode_recorded": true,
+        "verified_block_applications": 48,
+        "evaluated_block_positions": 72,
+        "host_giant_step_conversions_per_position": 248,
+        "host_giant_step_conversions": 17856
+      }
+    },
+    "trained_radeon_measurement_available": false
   }
 }

@@ -127,6 +127,18 @@ The evaluator maps seeded coefficients as they arrive. It generates each rotatio
 
 The streamed enrollment test on CPU matched three complete refresh ciphertexts to the eager reference. The isolated capture replay verified the option at the worker boundary, the prefill trace, and two synthetic replies. Trained Radeon generation with this cache remains to be measured. [Integration checks](radeon-lazy-seeded-refresh.json)
 
+### Verify shared projection conversion during generation
+
+Apply the [shared projection generation patch](radeon-shared-projection-generation.patch) to the file-backed rotation cache evaluator. Pass `--projection-moddown shared` to the capture runner and to `--verify-progress`. Select `stock` to count the original per-rotation conversions on the same evaluator build. The verifier checks the conversion count against each completed block and the number of prompt or decode positions processed in that block.
+
+```bash
+patch -d "$evaluator" -p1 < "$patches/radeon-shared-projection-generation.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -modfile "$modfile" \
+	-run '^TestAutonomousProjectionDownBoundary$' .
+```
+
+In the isolated replay, both modes passed the full capture and live progress checks. Each replay used 72 archived model block records and two synthetic replies. The trained generation run with shared conversion is queued behind the file-backed control. [Projection replay evidence](radeon-profiled-generation-smoke.json)
+
 ### Generate and send seeded keys in sequence
 
 The existing client builds the whole refresh-key set before sending it. In one isolated Radeon capture, refresh-key setup took 202.068 seconds and the following pipe write took 42.110 seconds. These intervals are client startup phases. [Verified enrollment timing](radeon-streamed-client-keys.json)
