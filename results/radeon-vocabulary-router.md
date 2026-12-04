@@ -286,3 +286,23 @@ The cubic uses one extra multiplication level. The level replay leaves the outpu
 ```bash
 OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-refresh-error.py "$scores" --head "$head"
 ```
+
+### Check the packed tail with CPU ciphertexts
+
+The CPU check ran real CKKS bootstraps at ring degree 2,048. It started with encrypted 32-candidate score rows and used the same ciphertext for each selector pair. The packed tail used three refreshes in both cases. The serial tail used nine and finished with enough levels to project the feedback. Both masks selected the reference token. The largest packed feedback error across both 1,024-channel outputs was 1.66 × 10⁻⁷. The stress cases use two archived rows and fresh keys. [CPU ciphertext results](radeon-packed-tail-ckks-cpu.json)
+
+A separate degree-4,096 ciphertext check verified the transpose over both physical copies of the packed matrix. The largest complex slot error was 2.34 × 10⁻⁷. The bootstrapped check starts after the polynomial prefix and measures the selector tail and its encrypted embedding. Full-model Radeon latency and precision still require a device run.
+
+Apply the [packed selector patch](radeon-packed-tail-ckks.patch) after the [shorter-selector evaluator recipe](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). The test takes a private fixture that contains archived scores and tied-embedding values. Enable the experimental selector in an autonomous evaluator with `RADEON_SELECTOR_TAIL=packed`.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-packed-tail-ckks.patch"
+OPENBLAS_NUM_THREADS=1 python3 results/prepare-radeon-packed-tail-ckks.py "$scores" \
+	--head "$head" --destination "$run/packed-tail-fixture.json"
+env RADEON_PACKED_TAIL_FIXTURE="$run/packed-tail-fixture.json" \
+	RADEON_PACKED_TAIL_REPORT="$run/packed-tail-cpu.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$run/evaluator.mod" -run '^TestPackedTailCiphertext$' .
+```
+
+The package test checks a larger set of cases. To test the full ring on Radeon, set `RADEON_PACKED_TAIL_GPU='RX 5700 XT'` and run `TestPackedTailRadeon` with the same fixture and the usual OpenCL environment.

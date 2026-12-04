@@ -1,0 +1,100 @@
+{
+  "scope": "Isolated CPU CKKS for the 32-candidate tail after the archived scores were folded in float64. Both arms operate on identical ciphertexts and compute feedback before the diagnostic decryptions. Fresh keys were generated for each bootstrapped case. There is no device timing or full-model result.",
+  "source_score_archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "fixture_sha256": "c335c48a8e5508cc2160d280c0e57f5bdc8b0f93b580252644f5e9c5bea6a99c",
+  "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "production_patch_sha256": "48aaea0efda1cdae7f1b2303b8427a15ede48ef0453e3cbb2b83ac1140698a58",
+  "verified_ciphertext_source_sha256": {
+    "vocabulary_packed_tail.go": "e4389ac429a24bbd68650bcc5a9e490f885b0b686d42748d04815565f9c36a10",
+    "vocabulary_packed_tail_test.go": "ecb845f29402c106ad6c43c0f9e862550f8f7b5b64501f4ffbccf45b53a533d6"
+  },
+  "bootstrap_parameters_scope": "Reduced degree with the production residual primes and scale, using the CPU combined modulus-up. The synthetic and reduced-degree diagnostic profiles carry no security claim.",
+  "bootstrapped_ring_degree": 2048,
+  "selector_input_level": 1,
+  "candidate_count": 32,
+  "embedding_values_per_check": 1024,
+  "serial_final_refresh_added": false,
+  "bootstrapped_cases": [
+    {
+      "split": "calibration",
+      "row": 5,
+      "input_score_stress": 6e-06,
+      "winner_runner_up_gap": 1.097178061575544e-05,
+      "packed": {
+        "embedding_max_error": 1.659048497138931e-07,
+        "mask_l1_error": 6.720779916167024e-07,
+        "mask_level": 8,
+        "passed": true,
+        "physical_mask_max_error": 3.8426558821568854e-07,
+        "refreshes": 3
+      },
+      "serial": {
+        "embedding_max_error": 1.3491500100620551e-07,
+        "mask_l1_error": 1.1290983217563904e-07,
+        "mask_level": 2,
+        "passed": true,
+        "physical_mask_max_error": 1.8591994651281797e-07,
+        "refreshes": 9
+      }
+    },
+    {
+      "split": "heldout",
+      "row": 3,
+      "input_score_stress": 6e-06,
+      "winner_runner_up_gap": 2.1367579691782858e-05,
+      "packed": {
+        "embedding_max_error": 1.147388328298216e-07,
+        "mask_l1_error": 4.492942933774232e-07,
+        "mask_level": 8,
+        "passed": true,
+        "physical_mask_max_error": 6.747559346993631e-08,
+        "refreshes": 3
+      },
+      "serial": {
+        "embedding_max_error": 1.5610228157091007e-07,
+        "mask_l1_error": 9.400847732585118e-08,
+        "mask_level": 2,
+        "passed": true,
+        "physical_mask_max_error": 1.608404353519834e-07,
+        "refreshes": 9
+      }
+    }
+  ],
+  "separate_encrypted_layout_and_polynomial_check": {
+    "checked_candidate_slots": 32,
+    "checks": [
+      {
+        "decoded_physical_slots": 2048,
+        "transpose_max_error": 2.3330108406353474e-07,
+        "cubic_mask_max_error": 1.0731159293737085e-07,
+        "encrypted_embedding_max_error_against_plain_cubic": 1.871801492193222e-07,
+        "encrypted_embedding_max_error_against_winner": 1.88350777440229e-07
+      },
+      {
+        "decoded_physical_slots": 2048,
+        "transpose_max_error": 2.163502306532639e-07,
+        "cubic_mask_max_error": 1.344842873207926e-07,
+        "encrypted_embedding_max_error_against_plain_cubic": 2.0335517036734982e-07,
+        "encrypted_embedding_max_error_against_winner": 1.9568674403597213e-07
+      },
+      {
+        "decoded_physical_slots": 2048,
+        "transpose_max_error": 1.8551402525079908e-07,
+        "cubic_mask_max_error": 1.0031819120168957e-07,
+        "encrypted_embedding_max_error_against_plain_cubic": 1.8182699349456817e-07,
+        "encrypted_embedding_max_error_against_winner": 2.574841271660744e-07
+      },
+      {
+        "decoded_physical_slots": 2048,
+        "transpose_max_error": 2.02070873115252e-07,
+        "cubic_mask_max_error": 1.4747390669261677e-07,
+        "encrypted_embedding_max_error_against_plain_cubic": 1.7755195291288945e-07,
+        "encrypted_embedding_max_error_against_winner": 1.7910615526544675e-07
+      }
+    ],
+    "existing_rotation_keys": 62,
+    "ring_degree": 4096,
+    "uses_bootstrap": false,
+    "uses_gpu": false
+  }
+}

@@ -1,0 +1,528 @@
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -191,6 +191,13 @@
+ 	tournament := newVocabularyTournament(s.params, s.eval, refresh)
+ 	stages := shortVocabularyComparisons()
+ 	tournament.stages = stages[:]
++	switch os.Getenv("RADEON_SELECTOR_TAIL") {
++	case "", "serial":
++	case "packed":
++		tournament.packedTail = true
++	default:
++		return out, fmt.Errorf("RADEON_SELECTOR_TAIL must be serial, packed, or unset")
++	}
+ 	started = time.Now()
+ 	masks, err := tournament.selectMasks(scores, headVocabulary)
+ 	if err != nil {
+--- a/ckks/vocabulary_tournament.go
++++ b/ckks/vocabulary_tournament.go
+@@ -31,6 +31,7 @@
+ 	polynomial  *polynomial.Evaluator
+ 	composition []bignum.Polynomial
+ 	stages      []vocabularyComparison
++	packedTail  bool
+ 	refresh     func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)
+ }
+ 
+@@ -64,6 +65,14 @@
+ 	}
+ 	var factors []*rlwe.Ciphertext
+ 	for best.Slots() > 1 {
++		if t.packedTail && best.Slots() == packedTailCandidates {
++			factor, err := t.selectPackedTail(best)
++			if err != nil {
++				return masks, fmt.Errorf("select packed vocabulary tail: %w", err)
++			}
++			factors = append(factors, factor)
++			break
++		}
+ 		bestNext, factor, err := t.fold(best, t.comparisonAt(len(factors)+1))
+ 		if err != nil {
+ 			return masks, fmt.Errorf("compare vocabulary groups at %d slots: %w", best.Slots(), err)
+--- /dev/null
++++ b/ckks/vocabulary_packed_tail.go
+@@ -0,0 +1,177 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++)
++
++const (
++	packedTailCandidates  = 32
++	packedTailSlots       = packedTailCandidates * packedTailCandidates
++	packedTailLogSlots    = 10
++	packedTailBaby        = 8
++	packedTailFactorLevel = 5
++)
++
++// The operand repeats every 1,024 slots, so each shift can use two existing
++// width-1,024 projection rotations.
++func (t vocabularyTournament) rotatePackedTail(input *rlwe.Ciphertext, offset int) (*rlwe.Ciphertext, error) {
++	offset &= packedTailSlots - 1
++	for _, step := range []int{offset &^ (packedTailCandidates - 1), offset % packedTailCandidates} {
++		if step != 0 {
++			rotated, err := t.eval.RotateNew(input, step)
++			if err != nil {
++				return nil, err
++			}
++			input = rotated
++		}
++	}
++	return input, nil
++}
++
++func (t vocabularyTournament) packedTailTranspose(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	var babies [packedTailBaby]*rlwe.Ciphertext
++	for baby := range babies {
++		rotated, err := t.rotatePackedTail(input, baby*(packedTailCandidates-1))
++		if err != nil {
++			return nil, err
++		}
++		babies[baby] = rotated
++	}
++	var transposed *rlwe.Ciphertext
++	weights := make([]float64, packedTailSlots)
++	for group := -4; group <= 3; group++ {
++		base := group * packedTailBaby
++		shift := base * (packedTailCandidates - 1)
++		var subtotal *rlwe.Ciphertext
++		for baby, rotated := range babies {
++			diagonal := base + baby
++			if diagonal <= -packedTailCandidates || diagonal >= packedTailCandidates {
++				continue
++			}
++			clear(weights)
++			for row := range packedTailCandidates {
++				col := row + diagonal
++				if col >= 0 && col < packedTailCandidates {
++					slot := (row*packedTailCandidates + col + shift) & (packedTailSlots - 1)
++					weights[slot] = 1
++				}
++			}
++			term, err := t.project(rotated, weights)
++			if err != nil {
++				return nil, err
++			}
++			if subtotal == nil {
++				subtotal = term
++			} else if err := t.eval.Add(subtotal, term, subtotal); err != nil {
++				return nil, err
++			}
++		}
++		groupSum, err := t.rotatePackedTail(subtotal, shift)
++		if err != nil {
++			return nil, err
++		}
++		if transposed == nil {
++			transposed = groupSum
++		} else if err := t.eval.Add(transposed, groupSum, transposed); err != nil {
++			return nil, err
++		}
++	}
++	return transposed, nil
++}
++
++func (t vocabularyTournament) selectPackedTail(scores *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	if scores.Slots() != packedTailCandidates || t.params.MaxSlots() < packedTailSlots {
++		return nil, fmt.Errorf("packed selector needs 32 periodic candidate scores and 1,024 matrix slots")
++	}
++	matrix := scores.CopyNew()
++	matrix.LogDimensions.Cols = packedTailLogSlots
++	if matrix.Level() == 0 {
++		fresh, err := t.refresh(matrix)
++		if err != nil {
++			return nil, err
++		}
++		matrix = fresh
++	}
++	// The reused projection keys reach timeProjectionLevel.
++	if matrix.Level() > timeProjectionLevel {
++		t.eval.DropLevel(matrix, matrix.Level()-timeProjectionLevel)
++	}
++	peers, err := t.packedTailTranspose(matrix)
++	if err != nil {
++		return nil, fmt.Errorf("transpose packed score matrix: %w", err)
++	}
++	difference, err := t.eval.SubNew(peers, matrix)
++	if err != nil {
++		return nil, err
++	}
++	if err := t.eval.Mul(difference, 64, difference); err != nil {
++		return nil, err
++	}
++	loss, err := t.compare(difference, 3, 2)
++	if err != nil {
++		return nil, fmt.Errorf("compare packed scores: %w", err)
++	}
++	offDiagonal := make([]float64, packedTailSlots)
++	for slot := range offDiagonal {
++		if slot/packedTailCandidates != slot%packedTailCandidates {
++			offDiagonal[slot] = 1
++		}
++	}
++	loss, err = t.project(loss, offDiagonal)
++	if err != nil {
++		return nil, err
++	}
++	product, err := multiplyRescale(t.eval, loss, loss)
++	if err != nil {
++		return nil, err
++	}
++	if err := t.eval.Mul(product, -1, product); err != nil {
++		return nil, err
++	}
++	if err := t.eval.Add(product, 1, product); err != nil {
++		return nil, err
++	}
++	for offset := packedTailCandidates; offset < packedTailSlots; offset *= 2 {
++		// Reserve a prime for restoring the scale at the next refresh.
++		if product.Level() < 2 {
++			product, err = t.refresh(product)
++			if err != nil {
++				return nil, err
++			}
++		}
++		other, err := t.eval.RotateNew(product, offset)
++		if err != nil {
++			return nil, err
++		}
++		product, err = multiplyRescale(t.eval, product, other)
++		if err != nil {
++			return nil, err
++		}
++	}
++	product.LogDimensions = scores.LogDimensions
++	const polishDepth = 2
++	if product.Level() < packedTailFactorLevel+polishDepth {
++		product, err = t.refresh(product)
++		if err != nil {
++			return nil, err
++		}
++		if product.Level() < packedTailFactorLevel+polishDepth {
++			return nil, fmt.Errorf("packed selector is missing levels for the final mask polynomial")
++		}
++	}
++	// x²(3−2x) has zero derivative at zero and one.
++	squared, err := multiplyRescale(t.eval, product, product)
++	if err != nil {
++		return nil, err
++	}
++	linear, err := t.eval.MulNew(product, -2)
++	if err != nil {
++		return nil, err
++	}
++	if err := t.eval.Add(linear, 3, linear); err != nil {
++		return nil, err
++	}
++	return multiplyRescale(t.eval, squared, linear)
++}
+--- /dev/null
++++ b/ckks/vocabulary_packed_tail_test.go
+@@ -0,0 +1,304 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"math"
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++type packedTailTestFixture struct {
++	ArchiveSHA256 string `json:"archive_sha256"`
++	Cases         []struct {
++		Split          string
++		Row, Winner    int
++		Stress, Margin float64
++		Scores         []float64
++		Embeddings     [][]float64
++	}
++}
++
++type packedTailCheck struct {
++	Arm             string  `json:"arm"`
++	Case            int     `json:"case"`
++	Refreshes       int     `json:"refreshes"`
++	MaskError       float64 `json:"mask_l1_error"`
++	EmbeddingError  float64 `json:"embedding_max_error"`
++	SelectorSeconds float64 `json:"selector_seconds"`
++	MaxRepeatError  float64 `json:"max_repeated_mask_error"`
++}
++
++func TestPackedTailCiphertext(t *testing.T) {
++	checkPackedTailCiphertext(t, "")
++}
++
++func TestPackedTailRadeon(t *testing.T) {
++	device := os.Getenv("RADEON_PACKED_TAIL_GPU")
++	if device == "" {
++		t.Skip("set the packed tail device")
++	}
++	checkPackedTailCiphertext(t, device)
++}
++
++func checkPackedTailCiphertext(t *testing.T, device string) {
++	t.Helper()
++	path := os.Getenv("RADEON_PACKED_TAIL_FIXTURE")
++	if path == "" {
++		t.Skip("set the packed tail fixture")
++	}
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var fixture packedTailTestFixture
++	if err := json.Unmarshal(raw, &fixture); err != nil {
++		t.Fatal(err)
++	}
++	if len(fixture.Cases) < 2 {
++		t.Fatal("packed tail fixture needs at least two trained cases")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if device == "" {
++		params, err = ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++			LogN: 11, Q: params.Q(), P: params.P(), LogDefaultScale: params.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++		})
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	plan := residualSeededKeyPlan(params, projectionElements(params, packedTailSlots, packedTailCandidates, 1), packedTailSlots, timeProjectionLevel, true)
++	plan.rotations[params.GaloisElementForComplexConjugation()] = params.MaxLevel()
++	for offset := 1; offset < packedTailSlots; offset *= 2 {
++		plan.rotations[params.GaloisElement(offset)] = params.MaxLevel()
++	}
++	keys := seededKeySet(params, secret, plan)
++	var keyDir string
++	if device != "" {
++		keyDir = t.TempDir()
++	}
++	residual, err := expandSessionKeySet("packed tail rotations", keyDir, keys, params, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer residual.releaseSessionKeys("packed tail rotations")
++	eval := ckks.NewEvaluator(params, keys)
++	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++	literal.LogN, literal.LogSlots = utils.Pointy(params.LogN()), utils.Pointy(packedTailLogSlots)
++	literal.LogP = []int{56, 56, 56, 56, 56}
++	literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++	literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	bootPlan := bootstrapSeededKeyPlan(settings, true)
++	bootKeys, err := seededBootstrapKeys(settings, secret, bootPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refreshMapping, err := expandSessionKeySet("packed tail refresh", keyDir, bootKeys.MemEvaluationKeySet, settings.BootstrappingParameters, bootPlan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer refreshMapping.releaseSessionKeys("packed tail refresh")
++	boot, err := bootstrapping.NewEvaluator(settings, bootKeys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	var moddown *gpuModDown
++	var gadget *gadgetGPUEvaluator
++	if device != "" {
++		moddown, err = openModDown(device, settings.BootstrappingParameters, false)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer moddown.close()
++		gadget = &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++		defer gadget.close()
++		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
++			gadgetGPUEvaluator: gadget, moddown: moddown,
++		})
++	}
++	refreshes := 0
++	selector := newVocabularyTournament(params, eval, func(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++		if input.Slots() > packedTailSlots {
++			return nil, fmt.Errorf("packed tail exceeded the sparse refresh context")
++		}
++		refreshes++
++		periodic := input.CopyNew()
++		periodic.LogDimensions.Cols = packedTailLogSlots
++		out, err := refreshCiphertext(eval, boot, periodic)
++		if err != nil {
++			return nil, err
++		}
++		out.LogDimensions = input.LogDimensions
++		return out, nil
++	})
++	encoder, encryptor, decryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	results := make([]packedTailCheck, 0, len(fixture.Cases)*2)
++	for round := range len(fixture.Cases) + 1 {
++		i := max(0, round-1)
++		sample := fixture.Cases[i]
++		pairRefreshes := make(map[string]int, 2)
++		if len(sample.Scores) != packedTailCandidates || len(sample.Embeddings) != packedTailCandidates ||
++			sample.Winner < 0 || sample.Winner >= packedTailCandidates {
++			t.Fatalf("case %d has a bad layout", i)
++		}
++		for _, row := range sample.Embeddings {
++			if len(row) != packedTailSlots {
++				t.Fatalf("case %d must cover all feedback channels", i)
++			}
++		}
++		input, err := encryptBlockInput(params, encoder, encryptor, sample.Scores)
++		if err != nil {
++			t.Fatal(err)
++		}
++		// The measured serial prefix reaches 32 candidates at level one.
++		eval.DropLevel(input, input.Level()-1)
++		for offset := range 2 {
++			packed := (i+offset)%2 == 1
++			started := time.Now()
++			before := refreshes
++			var mask *rlwe.Ciphertext
++			arm := "serial"
++			if packed {
++				arm = "packed"
++				mask, err = selector.selectPackedTail(input)
++			} else {
++				mask, err = serialTailControl(selector, input)
++			}
++			stat := packedTailCheck{Arm: arm, Case: i, Refreshes: refreshes - before, SelectorSeconds: time.Since(started).Seconds()}
++			if err != nil {
++				t.Fatalf("case %d %s: %v", i, arm, err)
++			}
++			minimumLevel := 1
++			if packed {
++				minimumLevel = packedTailFactorLevel
++			}
++			if mask.Level() < minimumLevel || mask.Slots() != packedTailCandidates {
++				t.Fatalf("case %d %s returned %d slots at level %d", i, arm, mask.Slots(), mask.Level())
++			}
++			feedback, err := packedTailFeedback(selector, mask, sample.Embeddings)
++			if err != nil {
++				t.Fatalf("case %d %s embedding: %v", i, arm, err)
++			}
++			// Both ciphertexts are complete before the client decrypts either.
++			mask.LogDimensions.Cols = packedTailLogSlots
++			decoded := make([]complex128, packedTailSlots)
++			if err := encoder.Decode(decryptor.DecryptNew(mask), decoded); err != nil {
++				t.Fatal(err)
++			}
++			for slot, value := range decoded {
++				expected := 0.
++				if slot%packedTailCandidates == sample.Winner {
++					expected = 1.
++				}
++				deviation := math.Hypot(real(value)-expected, imag(value))
++				stat.MaxRepeatError = max(stat.MaxRepeatError, deviation)
++				if slot < packedTailCandidates {
++					stat.MaskError += deviation
++				}
++			}
++			if err := encoder.Decode(decryptor.DecryptNew(feedback), decoded); err != nil {
++				t.Fatal(err)
++			}
++			for channel, value := range decoded {
++				deviation := math.Hypot(real(value)-sample.Embeddings[sample.Winner][channel], imag(value))
++				stat.EmbeddingError = max(stat.EmbeddingError, deviation)
++			}
++			t.Logf("round %d case %d %s: %d refreshes, mask L1 %.6g, repeated error %.6g, embedding error %.6g",
++				round, i, arm, stat.Refreshes, stat.MaskError, stat.MaxRepeatError, stat.EmbeddingError)
++			if round != 0 {
++				results = append(results, stat)
++			}
++			pairRefreshes[arm] = stat.Refreshes
++			if !(stat.MaxRepeatError < 2e-4 && stat.MaskError < 2e-4 && stat.EmbeddingError < 2e-6) {
++				t.Errorf("case %d %s failed the token mask or encrypted feedback tolerance", i, arm)
++			}
++		}
++		if pairRefreshes["packed"] >= pairRefreshes["serial"] {
++			t.Errorf("case %d packed selector required %d refreshes, serial required %d", i, pairRefreshes["packed"], pairRefreshes["serial"])
++		}
++	}
++	if moddown != nil && (moddown.failure != nil || moddown.fallbacks != 0 || moddown.calls == 0 || gadget.calls == 0) {
++		t.Error("device test requires actual refresh work with zero Radeon modulus-down fallbacks")
++	}
++	if path := os.Getenv("RADEON_PACKED_TAIL_REPORT"); path != "" {
++		report := map[string]any{"passed": !t.Failed(), "archive_sha256": fixture.ArchiveSHA256,
++			"ring_degree": params.N(), "device": device, "warmup_pairs_excluded": 1,
++			"packed_mask_polynomial": "cubic smoothstep", "serial_final_refresh_added": false, "checks": results}
++		if moddown != nil {
++			report["gpu_modulus_down_calls"] = moddown.calls
++			report["gpu_modulus_down_fallbacks"] = moddown.fallbacks
++			report["gpu_gadget_products"] = gadget.calls
++		}
++		if err := writeJSONReport(path, report); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
++
++func serialTailControl(selector vocabularyTournament, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	stages := shortVocabularyComparisons()
++	var factors []*rlwe.Ciphertext
++	for _, stage := range stages[len(stages)-5:] {
++		next, weight, err := selector.fold(input, stage)
++		if err != nil {
++			return nil, err
++		}
++		lifted, err := selector.liftFactor(weight, 5)
++		if err != nil {
++			return nil, err
++		}
++		factors = append(factors, lifted)
++		input = next
++	}
++	return selector.product(factors)
++}
++
++func packedTailFeedback(selector vocabularyTournament, mask *rlwe.Ciphertext, embedding [][]float64) (*rlwe.Ciphertext, error) {
++	expanded := mask.CopyNew()
++	expanded.LogDimensions.Cols = packedTailLogSlots
++	if expanded.Level() > timeProjectionLevel {
++		selector.eval.DropLevel(expanded, expanded.Level()-timeProjectionLevel)
++	}
++	coefficients := make([]float64, packedTailSlots)
++	var output *rlwe.Ciphertext
++	for offset := range packedTailCandidates {
++		rotated, err := selector.rotatePackedTail(expanded, offset)
++		if err != nil {
++			return nil, err
++		}
++		for slot := range coefficients {
++			coefficients[slot] = embedding[(slot+offset)%packedTailCandidates][slot]
++		}
++		term, err := selector.project(rotated, coefficients)
++		if err != nil {
++			return nil, err
++		}
++		if output == nil {
++			output = term
++		} else if err := selector.eval.Add(output, term, output); err != nil {
++			return nil, err
++		}
++	}
++	return output, nil
++}
