@@ -56,5 +56,37 @@
     "process_swap_kib_end": 863872
   },
   "verified_replies_at_capture_check": 0,
-  "full_run_verified_at_capture_check": false
+  "full_run_verified_at_capture_check": false,
+  "cpu_stack_windows": {
+    "scope": "Two partial user-space CPU call-stack samples in the same encrypted block evaluation at block index 1, prompt position 2. They measure CPU sample shares within each window. Inclusive counts can overlap.",
+    "sample_period_ns": 20000000,
+    "time_projection": {
+      "wall_seconds": 24.379,
+      "process_cpu_seconds": 23.65,
+      "stack_samples": 1178,
+      "lost_samples_reported": 0,
+      "unresolved_leaf_samples": 6,
+      "inclusive_stack_counts": {
+        "compact_time_start_projection": 1168,
+        "giant_step_rotations_in_add_group": 773,
+        "baby_step_upload": 394,
+        "basis_modulus_down_inside_add_group": 332,
+        "basis_modulus_down_inside_upload": 295
+      }
+    },
+    "refresh": {
+      "wall_seconds": 24.421,
+      "process_cpu_seconds": 23.67,
+      "stack_samples": 1121,
+      "lost_samples_reported": 0,
+      "unresolved_leaf_samples": 0,
+      "inclusive_stack_counts": {
+        "block_refresh": 1115,
+        "mod_up_trace": 920,
+        "seeded_key_expansion": 465,
+        "seeded_key_expansion_inside_trace": 379,
+        "basis_modulus_down_inside_trace": 133
+      }
+    }
+  }
 }

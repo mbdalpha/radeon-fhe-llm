@@ -113,7 +113,11 @@ The isolated pinned-rotation run on the RX 5700 XT reached the first two block e
 
 Across 46 samples spanning 90.24 seconds during the next block, the evaluator used 91.36 CPU-seconds and its Radeon compute-engine counter advanced by 0.253 seconds. The process recorded 1,798 major faults and its swap occupancy grew by 388 MiB. The driver counter covers one client and one engine. The samples show where the evaluator spent the observed window and leave individual host operations and fault causes unresolved. [Linux DRM counters](https://github.com/torvalds/linux/blob/master/Documentation/gpu/drm-usage-stats.rst#utilization)
 
-The evaluator already counts decomposition, packing, key upload and GPU product time. It reports these totals when the process exits. Reporting the corresponding deltas alongside each block's phase timings would attribute host work within a completed block.
+Two later CPU stack windows sampled the second position of block index 1. In the first window, 1,168 of 1,178 samples were in the compact time-mix input projection. The giant-step rotations accounted for 773 samples, including 332 in host modulus-down. The baby-step upload accounted for 394 samples, including 295 in host modulus-down. [Stack counts](radeon-pinned-prefill-resources.json)
+
+In the second window, 1,115 of 1,121 samples were inside a refresh. Lattigo's modulus-up Trace appeared in 920 samples. Seeded key expansion appeared in 465 samples, including 379 inside Trace. Each window covered about 24 seconds of the same block evaluation. The counts measure sampled CPU work and overlap when one function calls another. [Stack counts](radeon-pinned-prefill-resources.json) · [Linux performance event interface](https://github.com/torvalds/linux/blob/master/include/uapi/linux/perf_event.h)
+
+The file-backed cache targets repeated key expansion. Shared projection conversion targets the host modulus-down inside giant steps. The earlier two-block experiment checked shared conversion on the RX 5700 XT. The current isolated full-model evaluator still needs a measured run with the shared path. [Two-block conversion experiment](radeon-modup.md#share-modulus-conversion-across-projection-rotations)
 
 ### Profile the file-backed rotation cache
 

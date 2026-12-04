@@ -84,7 +84,8 @@
       "clock_ticks_per_second": 100,
       "drm_compute_engine_time_ns": 211362022,
       "checked_rounds_at_start": 2,
-      "checked_rounds_at_end": 3
+      "checked_rounds_at_end": 3,
+      "scope": "End of the on-demand arm and checks in round 2, then the start of the on-demand arm in round 3."
     }
   },
   "full_autonomous_latency_measured": false,
