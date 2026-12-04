@@ -274,3 +274,15 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail.py "$run/tail-f
 OPENBLAS_NUM_THREADS=1 python3 results/replay-radeon-packed-tail.py "$scores" \
 	--head "$head" --polynomials results/screen-radeon-hierarchical-selector.py --candidates 32
 ```
+
+### Limit refresh error in the packed mask
+
+The packed circuit refreshes the comparison products before the last three row multiplications. An error in a winning column can pass through those multiplications to the mask. Finish the mask with `x²(3 − 2x)`. Its derivative is zero at both zero and one, so small errors near either endpoint contribute at quadratic order.
+
+The bound allows independent complex perturbations in every slot of the last refresh. It covers all four row partitions and carries the resulting mask error through the full vocabulary and tied embedding. With a per-slot error budget of 10⁻⁴, the cubic kept the maximum feedback error bound at 7.77 × 10⁻⁷ across all 20 replay cases. This isolates the last packed refresh. Earlier ciphertext noise and the remaining encrypted operations still need a device check. [Refresh error bounds](radeon-packed-tail-refresh-error.json)
+
+The cubic uses one extra multiplication level. The level replay leaves the output mask at level eight and projects no extra refresh for this profile.
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-refresh-error.py "$scores" --head "$head"
+```

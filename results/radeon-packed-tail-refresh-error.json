@@ -1,0 +1,456 @@
+{
+  "scope": "Float64 upper bound with arbitrary complex additive error in each slot at the last packed-tail refresh. The existing approximate prefix, other operations, and earlier refresh values are replayed without ciphertext noise. The input archives cover six calibration and four held-out rows, each replayed alone and with 6e-6 per-score stress. The calculation covers all four row partitions and checks ten deterministic complex perturbations per case and error budget.",
+  "archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "feedback_maximum_absolute_error_limit": 2e-06,
+  "mask_l1_limit": 0.0002,
+  "last_refresh_row_partitions_checked": 4,
+  "additional_modeled_levels_for_smoothstep": 1,
+  "results": {
+    "calibration": [
+      {
+        "refresh_slot_error": 0.0,
+        "square": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 2.3304957312911267e-08,
+          "max_mask_l1_error_bound": 1.9302041699506203e-07
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.107998578961827e-08,
+          "max_mask_l1_error_bound": 3.8592544327821713e-07
+        }
+      },
+      {
+        "refresh_slot_error": 5e-08,
+        "square": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 2.0375087821037343e-07,
+          "max_mask_l1_error_bound": 9.930566322911533e-07
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.109985344357316e-08,
+          "max_mask_l1_error_bound": 3.860338524624795e-07
+        }
+      },
+      {
+        "refresh_slot_error": 1e-07,
+        "square": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 4.075019106687156e-07,
+          "max_mask_l1_error_bound": 1.7930934526379196e-06
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.111972976466801e-08,
+          "max_mask_l1_error_bound": 3.8614323678845345e-07
+        }
+      },
+      {
+        "refresh_slot_error": 5e-07,
+        "square": {
+          "cases": 12,
+          "passed": 10,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 2.0375157232755215e-06,
+          "max_mask_l1_error_bound": 8.193409797288003e-06
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.127905235250208e-08,
+          "max_mask_l1_error_bound": 3.8705341671495835e-07
+        }
+      },
+      {
+        "refresh_slot_error": 1e-06,
+        "square": {
+          "cases": 12,
+          "passed": 10,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 4.075046871446893e-06,
+          "max_mask_l1_error_bound": 1.6193859683035905e-05
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.147898564466092e-08,
+          "max_mask_l1_error_bound": 3.882789059510917e-07
+        }
+      },
+      {
+        "refresh_slot_error": 3e-06,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 1.2225325715290555e-05,
+          "max_mask_l1_error_bound": 4.8196264289188235e-05
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.228738644562544e-08,
+          "max_mask_l1_error_bound": 3.9415605707334243e-07
+        }
+      },
+      {
+        "refresh_slot_error": 7e-06,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 2.8526623831414295e-05,
+          "max_mask_l1_error_bound": 0.000112203977894222
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.394579621452283e-08,
+          "max_mask_l1_error_bound": 4.105916676999665e-07
+        }
+      },
+      {
+        "refresh_slot_error": 1e-05,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 4.075324532110641e-05,
+          "max_mask_l1_error_bound": 0.0001602123045501412
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.522601496647126e-08,
+          "max_mask_l1_error_bound": 4.2701497647037567e-07
+        }
+      },
+      {
+        "refresh_slot_error": 2e-05,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 8.151266143648562e-05,
+          "max_mask_l1_error_bound": 0.0003202557941377113
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 7.971886491103305e-08,
+          "max_mask_l1_error_bound": 5.071245810989467e-07
+        }
+      },
+      {
+        "refresh_slot_error": 5e-05,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 0.0002038279433491849,
+          "max_mask_l1_error_bound": 0.0008005315300800631
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 1.2447960918263915e-07,
+          "max_mask_l1_error_bound": 9.81718631792569e-07
+        }
+      },
+      {
+        "refresh_slot_error": 0.0001,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 0.0004078102445820813,
+          "max_mask_l1_error_bound": 0.0016014755207035842
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 12,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 4.982266095001493e-07,
+          "max_mask_l1_error_bound": 2.5544622685781095e-06
+        }
+      },
+      {
+        "refresh_slot_error": 0.0003,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 0.0012252852313035109,
+          "max_mask_l1_error_bound": 0.004811314916700363
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 6,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 4.495152252344745e-06,
+          "max_mask_l1_error_bound": 1.8651232923996624e-05
+        }
+      },
+      {
+        "refresh_slot_error": 0.001,
+        "square": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 0.004106012727449022,
+          "max_mask_l1_error_bound": 0.01612259000811856
+        },
+        "smoothstep": {
+          "cases": 12,
+          "passed": 0,
+          "winners_guaranteed": 12,
+          "max_embedding_error_bound": 5.03809071724663e-05,
+          "max_mask_l1_error_bound": 0.00020047250022190346
+        }
+      }
+    ],
+    "heldout": [
+      {
+        "refresh_slot_error": 0.0,
+        "square": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 1.1352030426792226e-14,
+          "max_mask_l1_error_bound": 2.5451862839531714e-13
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 1.1352030426792226e-14,
+          "max_mask_l1_error_bound": 2.5451862839531714e-13
+        }
+      },
+      {
+        "refresh_slot_error": 5e-08,
+        "square": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 3.182888995737246e-07,
+          "max_mask_l1_error_bound": 8.000005570187e-07
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 1.938434149987286e-13,
+          "max_mask_l1_error_bound": 7.420189298954177e-13
+        }
+      },
+      {
+        "refresh_slot_error": 1e-07,
+        "square": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 6.365780397775566e-07,
+          "max_mask_l1_error_bound": 1.6000014645192026e-06
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 7.753741394815358e-13,
+          "max_mask_l1_error_bound": 2.2045210403969284e-12
+        }
+      },
+      {
+        "refresh_slot_error": 5e-07,
+        "square": {
+          "cases": 8,
+          "passed": 6,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 3.1828998241126074e-06,
+          "max_mask_l1_error_bound": 8.000030504590378e-06
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 1.938444938465085e-11,
+          "max_mask_l1_error_bound": 4.9004820129402186e-11
+        }
+      },
+      {
+        "refresh_slot_error": 1e-06,
+        "square": {
+          "cases": 8,
+          "passed": 4,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 6.3658237113899505e-06,
+          "max_mask_l1_error_bound": 1.6000121255092626e-05
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 7.753827702954787e-11,
+          "max_mask_l1_error_bound": 1.9525693064450528e-10
+        }
+      },
+      {
+        "refresh_slot_error": 3e-06,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 1.9097759895569134e-05,
+          "max_mask_l1_error_bound": 4.800108927001678e-05
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 6.978617552281558e-10,
+          "max_mask_l1_error_bound": 1.7553196439333227e-09
+        }
+      },
+      {
+        "refresh_slot_error": 7e-06,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 4.4562787347856825e-05,
+          "max_mask_l1_error_bound": 0.00011200592945140523
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 3.799657527363305e-09,
+          "max_mask_l1_error_bound": 9.556081873309741e-09
+        }
+      },
+      {
+        "refresh_slot_error": 1e-05,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 6.366256867863591e-05,
+          "max_mask_l1_error_bound": 0.00016001210082853775
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 7.754690841419008e-09,
+          "max_mask_l1_error_bound": 1.9502666679735747e-08
+        }
+      },
+      {
+        "refresh_slot_error": 2e-05,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 0.00012733476392378165,
+          "max_mask_l1_error_bound": 0.00032004840484682454
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 3.1022600023463664e-08,
+          "max_mask_l1_error_bound": 7.801955309646346e-08
+        }
+      },
+      {
+        "refresh_slot_error": 5e-05,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 0.0003184091227514952,
+          "max_mask_l1_error_bound": 0.0008003025722505461
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 1.9396320670165277e-07,
+          "max_mask_l1_error_bound": 4.878030663966886e-07
+        }
+      },
+      {
+        "refresh_slot_error": 0.0001,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 0.0006370590466252576,
+          "max_mask_l1_error_bound": 0.0016012105761674484
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 8,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 7.76332793564992e-07,
+          "max_mask_l1_error_bound": 1.9524195395527834e-06
+        }
+      },
+      {
+        "refresh_slot_error": 0.0003,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 0.0019140701808658632,
+          "max_mask_l1_error_bound": 0.004810905532072767
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 4,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 7.004302826303927e-06,
+          "max_mask_l1_error_bound": 1.7615310370517522e-05
+        }
+      },
+      {
+        "refresh_slot_error": 0.001,
+        "square": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 0.006414130493173696,
+          "max_mask_l1_error_bound": 0.016121576154156242
+        },
+        "smoothstep": {
+          "cases": 8,
+          "passed": 0,
+          "winners_guaranteed": 8,
+          "max_embedding_error_bound": 7.850272445986958e-05,
+          "max_mask_l1_error_bound": 0.0001974288951168345
+        }
+      }
+    ]
+  }
+}
