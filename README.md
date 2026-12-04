@@ -40,6 +40,8 @@ A two-block Radeon pilot streamed evaluation keys into their file-backed mapping
 
 A second two-block pilot reused encoded public projections on the second encrypted frame. Both runs matched the reference outputs. Apply the cache patch to the lookahead build. Set `RADEON_PREFETCH_PROJECTIONS=1` and point `RADEON_PROJECTION_CACHE_DIR` at a writable directory. The first frame creates the archives. The run used one session per mode in fixed order. [Measurements](results/radeon-cached-lookahead.json), [cache patch](results/radeon-cached-lookahead.patch)
 
+A Radeon component test reused encoded public embedding weights for encrypted token feedback. A separate warm-cache test shared the CPU modulus-down across rotated projection groups. Both tests checked the embedding against the trained head. [Feedback measurements and reproduction](results/radeon-vocabulary-feedback.md)
+
 ## Reproduce the two-block check
 
 Use Linux with a working OpenCL ICD, a C compiler, Go 1.24 or newer, and Python 3.12. The commands below use the Mesa Rusticl AMD driver.

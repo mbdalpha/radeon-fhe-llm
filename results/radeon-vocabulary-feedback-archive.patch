@@ -1,0 +1,474 @@
+diff --git a/ckks/projection.go b/ckks/projection.go
+index 5ff33d3..dff1ab9 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -17,6 +17,7 @@ type projection struct {
+ 	slots, inputs, stride, baby, level int
+ 	weightScale                        rlwe.Scale
+ 	streamedWeights                    func(row, sourceSlot int) complex128
++	archive                            *vocabularyProjectionArchive
+ 	diagonals                          [][]uint64
+ }
+ 
+@@ -273,10 +274,18 @@ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionS
+ 	group := ckks.NewCiphertext(p.params, 1, p.level)
+ 	*group.MetaData = *uploaded.ciphertext.MetaData
+ 	group.Scale = uploaded.ciphertext.Scale.Mul(p.diagonalScale())
+-	cached := len(p.diagonals)
++	diagonals := p.diagonals
++	if p.archive != nil {
++		var err error
++		diagonals, err = p.archive.prepare(p)
++		if err != nil {
++			return err
++		}
++	}
++	cached := len(diagonals)
+ 	var encode func(int, []uint64) error
+ 	var streamed []uint64
+-	if p.streamedWeights != nil {
++	if p.archive == nil && p.streamedWeights != nil {
+ 		var err error
+ 		encode, err = p.streamedDiagonalEncoder()
+ 		if err != nil {
+@@ -288,7 +297,7 @@ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionS
+ 	for i := range cached {
+ 		diagonal := streamed
+ 		if encode == nil {
+-			diagonal = p.diagonals[i]
++			diagonal = diagonals[i]
+ 		} else if err := encode(i, diagonal); err != nil {
+ 			return fmt.Errorf("encode projection group %d: %w", i, err)
+ 		}
+diff --git a/ckks/vocabulary_archive.go b/ckks/vocabulary_archive.go
+new file mode 100644
+index 0000000..0d8d401
+--- /dev/null
++++ b/ckks/vocabulary_archive.go
+@@ -0,0 +1,105 @@
++package main
++
++import (
++	"crypto/sha256"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"unsafe"
++
++	"golang.org/x/sys/unix"
++)
++
++// A projection archive keeps one packed weight scale mapped per vocabulary pass.
++type vocabularyProjectionArchive struct {
++	dir                   string
++	source                [32]byte
++	layout                projectionLayout
++	spec                  projectionArchiveSpec
++	data                  []byte
++	groups                [][]uint64
++	built, opened, reused int
++}
++
++func (a *vocabularyProjectionArchive) archiveSpec(p *projection) (projectionArchiveSpec, error) {
++	scale, err := p.diagonalScale().MarshalBinary()
++	if err != nil {
++		return projectionArchiveSpec{}, err
++	}
++	hash := sha256.New()
++	hash.Write(a.source[:])
++	hash.Write(scale)
++	return newProjectionArchiveSpec(p, [32]byte(hash.Sum(nil)), a.layout)
++}
++
++func (a *vocabularyProjectionArchive) prepare(p *projection) ([][]uint64, error) {
++	spec, err := a.archiveSpec(p)
++	if err != nil {
++		return nil, err
++	}
++	if a.data != nil && a.spec == spec {
++		a.reused++
++		return a.groups, nil
++	}
++	if err := a.close(); err != nil {
++		return nil, err
++	}
++	key, err := projectionArchiveKey(spec)
++	if err != nil {
++		return nil, err
++	}
++	path := filepath.Join(a.dir, fmt.Sprintf("%x.rcdiag", key))
++	cached, data, err := openProjectionArchive(path, p.params, spec)
++	if errors.Is(err, os.ErrNotExist) {
++		encode, encodeErr := p.streamedDiagonalEncoder()
++		if encodeErr != nil {
++			return nil, encodeErr
++		}
++		buffer := make([]uint64, spec.groupWords())
++		if err := writeProjectionArchiveGroups(path, spec, func(index int) ([]uint64, error) {
++			return buffer, encode(index, buffer)
++		}); err != nil {
++			return nil, fmt.Errorf("write vocabulary projection archive: %w", err)
++		}
++		a.built++
++		cached, data, err = openProjectionArchive(path, p.params, spec)
++	}
++	if err != nil {
++		return nil, fmt.Errorf("open vocabulary projection archive: %w", err)
++	}
++	a.opened++
++	a.spec, a.data, a.groups = spec, data, cached.diagonals
++	return a.groups, nil
++}
++
++func (a *vocabularyProjectionArchive) close() error {
++	if a.data == nil {
++		return nil
++	}
++	if err := unix.Munmap(a.data); err != nil {
++		return fmt.Errorf("unmap vocabulary projection archive: %w", err)
++	}
++	a.data, a.groups = nil, nil
++	return nil
++}
++
++func (s *autonomousSelector) cacheVocabulary(dir string, head clientHead) {
++	hash := sha256.New()
++	for _, values := range [][]float32{head.gain, head.weights} {
++		hash.Write(unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(values))), 4*len(values)))
++	}
++	source := [32]byte(hash.Sum(nil))
++	s.scores.archive = &vocabularyProjectionArchive{dir: dir, source: source, layout: pairedVocabularyScores}
++	s.embedding.archive = &vocabularyProjectionArchive{dir: dir, source: source, layout: pairedVocabularyFeedback}
++}
++
++func (s *autonomousSelector) closeVocabularyArchives() error {
++	if s.scores.archive == nil {
++		return nil
++	}
++	scores, embedding := s.scores.archive, s.embedding.archive
++	fmt.Fprintf(os.Stderr, "Vocabulary weight archives: scores %d built, %d mapped, %d reused; feedback %d built, %d mapped, %d reused\n",
++		scores.built, scores.opened, scores.reused, embedding.built, embedding.opened, embedding.reused)
++	return errors.Join(scores.close(), embedding.close())
++}
+diff --git a/ckks/vocabulary_archive_device_test.go b/ckks/vocabulary_archive_device_test.go
+new file mode 100644
+index 0000000..77ee812
+--- /dev/null
++++ b/ckks/vocabulary_archive_device_test.go
+@@ -0,0 +1,121 @@
++package main
++
++import (
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestRadeonVocabularyFeedbackArchiveReuse(t *testing.T) {
++	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
++	report := os.Getenv("RADEON_VOCABULARY_ARCHIVE_REPORT")
++	if headPath == "" || report == "" {
++		t.Skip("set the trained vocabulary head and archive report paths")
++	}
++	head, err := readClientHead(headPath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	p, err := prepareEmbeddingFeedback(params, head)
++	if err != nil {
++		t.Fatal(err)
++	}
++	p.level = 1
++	const selected = headVocabulary - 1
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decryptor := rlwe.NewDecryptor(params, secret)
++	var masks [2]*rlwe.Ciphertext
++	for lane := range masks {
++		values := make([]float64, p.slots)
++		if lane == selected/p.slots {
++			values[selected%p.slots] = 1
++		}
++		plaintext := ckks.NewPlaintext(params, p.level)
++		plaintext.Scale = params.DefaultScale().Mul(rlwe.NewScale(1 << 16))
++		if err := encoder.Encode(values, plaintext); err != nil {
++			t.Fatal(err)
++		}
++		masks[lane], err = encryptor.EncryptNew(plaintext)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	p.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[p.level])).Div(masks[0].Scale)
++	elements := append(p.galoisElements(), params.GaloisElementForComplexConjugation())
++	for shift := blockWidth; shift < p.slots; shift *= 2 {
++		elements = append(elements, params.GaloisElement(shift))
++	}
++	keys := keygen.GenGaloisKeysNew(elements, secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(p.level)})
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, keys...))
++	gpu, err := openGPU("RX 5700 XT", params.N(), p.level+1, p.baby, 2*p.slots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer gpu.close()
++
++	type timing struct {
++		Seconds float64         `json:"seconds"`
++		Stats   projectionStats `json:"projection"`
++	}
++	measure := func() (*rlwe.Ciphertext, timing) {
++		t.Helper()
++		started := time.Now()
++		out, stats, err := p.embeddingFeedback(eval, masks, gpu, false)
++		elapsed := time.Since(started).Seconds()
++		if err != nil {
++			t.Fatal(err)
++		}
++		if out.Level() != 0 || !out.Scale.Equal(params.DefaultScale()) || out.Slots() != blockWidth || len(stats.GroupSeconds) != 32 {
++			t.Fatal("the embedding did not complete all projection groups at the recurrent input scale")
++		}
++		return out, timing{Seconds: elapsed, Stats: stats}
++	}
++	reference, streamed := measure()
++	gap, err := checkBlockValues(encoder, decryptor, reference, head.embed(selected), 2e-6, 5e-5)
++	if err != nil {
++		t.Fatal(err)
++	}
++	selector := autonomousSelector{scores: &projection{}, embedding: p}
++	selector.cacheVocabulary(t.TempDir(), head)
++	defer func() {
++		if err := selector.closeVocabularyArchives(); err != nil {
++			t.Error(err)
++		}
++	}()
++	builtResult, built := measure()
++	reusedResult, reused := measure()
++	for _, result := range []*rlwe.Ciphertext{builtResult, reusedResult} {
++		for component, value := range result.Value {
++			for limb, coefficients := range value.Coeffs {
++				if !slices.Equal(coefficients, reference.Value[component].Coeffs[limb]) {
++					t.Fatalf("archive changed the embedding ciphertext at component %d, limb %d", component, limb)
++				}
++			}
++		}
++	}
++	archive := p.archive
++	if archive.built != 1 || archive.opened != 1 || archive.reused != 1 {
++		t.Fatalf("embedding archives built %d, mapped %d, reused %d", archive.built, archive.opened, archive.reused)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"scope":  "One Radeon feedback projection per mode on the same known encrypted token and trained public head.",
++		"device": "RX 5700 XT", "ring_degree": params.N(), "checked_channels": blockWidth,
++		"selected_token": selected, "archive_bytes": len(archive.data), "streamed": streamed,
++		"build_and_project": built, "reuse_and_project": reused, "max_embedding_error": gap.MaxAbsolute,
++		"archive_reuse_changed_no_ciphertext_residues": true, "passed": true,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/vocabulary_archive_test.go b/ckks/vocabulary_archive_test.go
+new file mode 100644
+index 0000000..5491fbd
+--- /dev/null
++++ b/ckks/vocabulary_archive_test.go
+@@ -0,0 +1,121 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestVocabularyProjectionArchiveScaleAndReuse(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{45, 35}, LogP: []int{50}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	const slots, inputs, baby = 16, 8, 2
++	calls := 0
++	weights := func(row, sourceSlot int) complex128 {
++		calls++
++		return complex(float64(row+sourceSlot+1)/128, float64(sourceSlot-row)/256)
++	}
++	p := &projection{params: params, slots: slots, inputs: inputs, stride: 1, baby: baby, level: 1,
++		weightScale: params.DefaultScale(), streamedWeights: weights}
++	archive := &vocabularyProjectionArchive{dir: t.TempDir(), source: [32]byte{1}, layout: pairedVocabularyScores}
++	t.Cleanup(func() {
++		if err := archive.close(); err != nil {
++			t.Error(err)
++		}
++	})
++	checkGroups := func(p *projection, mapped [][]uint64) {
++		t.Helper()
++		if len(mapped) != inputs/baby {
++			t.Fatalf("got %d mapped groups", len(mapped))
++		}
++		encoder, err := p.streamedDiagonalEncoder()
++		if err != nil {
++			t.Fatal(err)
++		}
++		want := make([]uint64, p.diagonalGroupWords())
++		for group, words := range mapped {
++			if err := encoder(group, want); err != nil {
++				t.Fatal(err)
++			}
++			if !slices.Equal(words, want) {
++				t.Fatalf("archive group %d differs from direct CKKS encoding", group)
++			}
++		}
++	}
++	groups, err := archive.prepare(p)
++	if err != nil {
++		t.Fatal(err)
++	}
++	checkGroups(p, groups)
++	base := slices.Clone(groups[0])
++	before := calls
++	groups, err = archive.prepare(p)
++	if err != nil || len(groups) != inputs/baby || calls != before || archive.reused != 1 {
++		t.Fatalf("same-scale lookup encoded again or failed: %v", err)
++	}
++
++	doubled := *p
++	doubled.weightScale = p.weightScale.Mul(rlwe.NewScale(2))
++	groups, err = archive.prepare(&doubled)
++	if err != nil {
++		t.Fatal(err)
++	}
++	checkGroups(&doubled, groups)
++	if slices.Equal(base, groups[0]) || archive.built != 2 {
++		t.Fatal("an updated CKKS scale reused the old encoded group")
++	}
++	before = calls
++	groups, err = archive.prepare(p)
++	if err != nil || len(groups) != inputs/baby || calls != before || !slices.Equal(base, groups[0]) || archive.opened != 3 {
++		t.Fatalf("original scale did not reopen its encoded groups: %v", err)
++	}
++	if err := archive.close(); err != nil {
++		t.Fatal(err)
++	}
++
++	spec, err := archive.archiveSpec(p)
++	if err != nil {
++		t.Fatal(err)
++	}
++	key, err := projectionArchiveKey(spec)
++	if err != nil {
++		t.Fatal(err)
++	}
++	path := filepath.Join(archive.dir, fmt.Sprintf("%x.rcdiag", key))
++	payload, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	payload[len(payload)-1] ^= 0x80
++	if err := os.WriteFile(path, payload, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	before = calls
++	if _, err := archive.prepare(p); err == nil || !strings.Contains(err.Error(), "archive checksum differs") || calls != before {
++		t.Fatalf("damaged coefficient archive was accepted or encoded again: %v", err)
++	}
++
++	other := &vocabularyProjectionArchive{dir: archive.dir, source: archive.source, layout: pairedVocabularyFeedback}
++	t.Cleanup(func() {
++		if err := other.close(); err != nil {
++			t.Error(err)
++		}
++	})
++	if _, err := other.prepare(p); err != nil || other.built != 1 {
++		t.Fatalf("another projection layout reused the score archive: %v", err)
++	}
++	files, err := filepath.Glob(filepath.Join(archive.dir, "*.rcdiag"))
++	if err != nil || len(files) != 3 {
++		t.Fatalf("wanted three separate archives, got %d: %v", len(files), err)
++	}
++}
+diff --git a/ckks/weight_archive.go b/ckks/weight_archive.go
+index 98aaf56..e7450e0 100644
+--- a/ckks/weight_archive.go
++++ b/ckks/weight_archive.go
+@@ -24,6 +24,8 @@ const (
+ 	regularProjection projectionLayout = iota
+ 	packedChannelPair
+ 	packedChannelReadout
++	pairedVocabularyScores
++	pairedVocabularyFeedback
+ )
+ 
+ type projectionArchiveSpec struct {
+@@ -68,6 +70,12 @@ func writeProjectionArchive(path string, spec projectionArchiveSpec, p *projecti
+ 	if len(p.diagonals) != spec.groups() {
+ 		return fmt.Errorf("invalid projection archive group count")
+ 	}
++	return writeProjectionArchiveGroups(path, spec, func(index int) ([]uint64, error) {
++		return p.diagonals[index], nil
++	})
++}
++
++func writeProjectionArchiveGroups(path string, spec projectionArchiveSpec, group func(int) ([]uint64, error)) error {
+ 	file, err := os.CreateTemp(filepath.Dir(path), ".projection-archive-")
+ 	if err != nil {
+ 		return err
+@@ -81,7 +89,11 @@ func writeProjectionArchive(path string, spec projectionArchiveSpec, p *projecti
+ 	}
+ 	hash := sha256.New()
+ 	stream := io.MultiWriter(file, hash)
+-	for _, diagonal := range p.diagonals {
++	for index := range spec.groups() {
++		diagonal, err := group(index)
++		if err != nil {
++			return fmt.Errorf("prepare projection archive group %d: %w", index, err)
++		}
+ 		if len(diagonal) != spec.groupWords() {
+ 			return fmt.Errorf("invalid projection archive group length")
+ 		}
+@@ -188,11 +200,10 @@ func (a *projectionCache) get(p *projection, layout projectionLayout, prepare fu
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	header, err := binary.Append(nil, binary.LittleEndian, spec)
++	key, err := projectionArchiveKey(spec)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	key := sha256.Sum256(header)
+ 	path := filepath.Join(a.dir, fmt.Sprintf("%x.rcdiag", key))
+ 	mapped, data, err := openProjectionArchive(path, p.params, spec)
+ 	if err == nil {
+@@ -213,6 +224,14 @@ func (a *projectionCache) get(p *projection, layout projectionLayout, prepare fu
+ 	return p, nil
+ }
+ 
++func projectionArchiveKey(spec projectionArchiveSpec) ([32]byte, error) {
++	header, err := binary.Append(nil, binary.LittleEndian, spec)
++	if err != nil {
++		return [32]byte{}, err
++	}
++	return sha256.Sum256(header), nil
++}
++
+ func projectionSourceDigest(matrices ...[]float64) [32]byte {
+ 	hash := sha256.New()
+ 	for _, values := range matrices {

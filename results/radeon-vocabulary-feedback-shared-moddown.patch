@@ -1,0 +1,298 @@
+diff --git a/ckks/giant_steps.go b/ckks/giant_steps.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/giant_steps.go
+@@ -0,0 +1,73 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type giantSum struct {
++	eval        *ckks.Evaluator
++	unrotated   *rlwe.Ciphertext
++	sum, temp   *rlwe.Element[ringqp.Poly]
++	digits      []ringqp.Poly
++	rotations   int
++	conversions int
++}
++
++func newGiantSum(eval *ckks.Evaluator, unrotated *rlwe.Ciphertext, levelP int) *giantSum {
++	params := eval.GetParameters()
++	levelQ := unrotated.Level()
++	ringQP := params.RingQP().AtLevel(levelQ, levelP)
++	sum, temp := rlwe.NewElementExtended(params, 1, levelQ, levelP), rlwe.NewElementExtended(params, 1, levelQ, levelP)
++	*sum.MetaData, *temp.MetaData = *unrotated.MetaData, *unrotated.MetaData
++	digits := make([]ringqp.Poly, params.BaseRNSDecompositionVectorSize(levelQ, levelP))
++	for i := range digits {
++		digits[i] = ringQP.NewPoly()
++	}
++	return &giantSum{eval: eval, unrotated: unrotated.CopyNew(), sum: sum, temp: temp, digits: digits}
++}
++
++func (g *giantSum) add(input *rlwe.Ciphertext, rotation int) error {
++	params := g.eval.GetParameters()
++	levelQ, levelP := g.sum.LevelQ(), g.sum.LevelP()
++	if input.Level() != levelQ || !input.Scale.Equal(g.unrotated.Scale) ||
++		input.LogDimensions != g.unrotated.LogDimensions || !input.IsNTT || input.Degree() != 1 {
++		return fmt.Errorf("giant step has a different ciphertext shape or scale")
++	}
++	element := params.GaloisElement(rotation)
++	key, err := g.eval.CheckAndGetGaloisKey(element)
++	if err != nil {
++		return err
++	}
++	if key.LevelP() != levelP || key.LevelQ() < levelQ {
++		return fmt.Errorf("giant step rotation uses different key moduli")
++	}
++	g.eval.DecomposeNTT(levelQ, levelP, levelP+1, input.Value[1], input.IsNTT, g.digits)
++	if err := g.eval.AutomorphismHoistedLazy(levelQ, input, g.digits, element, g.temp); err != nil {
++		return err
++	}
++	ringQP := params.RingQP().AtLevel(levelQ, levelP)
++	for i := range g.sum.Value {
++		ringQP.Add(g.sum.Value[i], g.temp.Value[i], g.sum.Value[i])
++	}
++	g.rotations++
++	return nil
++}
++
++func (g *giantSum) finish() (*rlwe.Ciphertext, error) {
++	if g.rotations == 0 {
++		return g.unrotated, nil
++	}
++	params := g.eval.GetParameters()
++	levelQ, levelP := g.sum.LevelQ(), g.sum.LevelP()
++	out := ckks.NewCiphertext(*params, 1, levelQ)
++	*out.MetaData = *g.unrotated.MetaData
++	for i, limb := range g.sum.Value {
++		g.eval.ModDownQPtoQNTT(levelQ, levelP, limb.Q, limb.P, out.Value[i])
++		g.conversions++
++	}
++	return out, g.eval.Add(out, g.unrotated, out)
++}
+diff --git a/ckks/projection.go b/ckks/projection.go
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -18,6 +18,7 @@
+ 	weightScale                        rlwe.Scale
+ 	streamedWeights                    func(row, sourceSlot int) complex128
+ 	archive                            *vocabularyProjectionArchive
++	sharedGiantDown                    bool
+ 	diagonals                          [][]uint64
+ }
+ 
+@@ -174,6 +175,7 @@
+ 	GroupSeconds    []float64 `json:"gpu_group_wall_seconds_including_transfer"`
+ 	UploadSeconds   float64   `json:"upload_rotation_seconds"`
+ 	RotationSeconds float64   `json:"cpu_rotation_seconds"`
++	GiantModDowns   int       `json:"giant_step_mod_downs"`
+ }
+ 
+ // Uploaded rotations are valid until the next upload to this GPU context.
+@@ -248,6 +250,9 @@
+ }
+ 
+ func (p *projection) applyUploaded(uploaded uploadedRotations, eval *ckks.Evaluator, stats *projectionStats, check bool) (*rlwe.Ciphertext, error) {
++	if p.sharedGiantDown && p.inputs/p.baby > 1 {
++		return p.applyWithSharedGiantDown(uploaded, eval, stats, check)
++	}
+ 	var sum *rlwe.Ciphertext
+ 	err := p.forEachGroup(uploaded, stats, check, func(i int, group *rlwe.Ciphertext) error {
+ 		var err error
+@@ -261,6 +266,36 @@
+ 		return nil, err
+ 	}
+ 	return sum, nil
++}
++
++func (p *projection) applyWithSharedGiantDown(uploaded uploadedRotations, eval *ckks.Evaluator, stats *projectionStats, check bool) (*rlwe.Ciphertext, error) {
++	element := p.params.GaloisElement(p.baby * p.stride)
++	key, err := eval.CheckAndGetGaloisKey(element)
++	if err != nil {
++		return nil, err
++	}
++	var sum *giantSum
++	err = p.forEachGroup(uploaded, stats, check, func(index int, group *rlwe.Ciphertext) error {
++		if index == 0 {
++			sum = newGiantSum(eval, group, key.LevelP())
++			return nil
++		}
++		started := time.Now()
++		err := sum.add(group, index*p.baby*p.stride)
++		stats.RotationSeconds += time.Since(started).Seconds()
++		return err
++	})
++	if err != nil {
++		return nil, err
++	}
++	started := time.Now()
++	result, err := sum.finish()
++	stats.RotationSeconds += time.Since(started).Seconds()
++	if err != nil {
++		return nil, err
++	}
++	stats.GiantModDowns += sum.conversions
++	return result, eval.Rescale(result, result)
+ }
+ 
+ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionStats, check bool, visit func(int, *rlwe.Ciphertext) error) error {
+@@ -334,5 +369,8 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if eval.GetParameters().MaxLevelP() >= 0 {
++		stats.GiantModDowns += len(shifted.Value)
++	}
+ 	return sum, eval.Add(sum, shifted, sum)
+ }
+diff --git a/ckks/vocabulary_archive_device_test.go b/ckks/vocabulary_archive_device_test.go
+--- a/ckks/vocabulary_archive_device_test.go
++++ b/ckks/vocabulary_archive_device_test.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"math"
+ 	"os"
+ 	"slices"
+ 	"testing"
+@@ -12,8 +13,16 @@
+ )
+ 
+ func TestRadeonVocabularyFeedbackArchiveReuse(t *testing.T) {
++	checkRadeonVocabularyFeedback(t, os.Getenv("RADEON_VOCABULARY_ARCHIVE_REPORT"), false)
++}
++
++func TestRadeonVocabularyFeedbackSharedModDown(t *testing.T) {
++	checkRadeonVocabularyFeedback(t, os.Getenv("RADEON_VOCABULARY_SHARED_DOWN_REPORT"), true)
++}
++
++func checkRadeonVocabularyFeedback(t *testing.T, report string, compareShared bool) {
++	t.Helper()
+ 	headPath := os.Getenv("RADEON_VOCABULARY_HEAD")
+-	report := os.Getenv("RADEON_VOCABULARY_ARCHIVE_REPORT")
+ 	if headPath == "" || report == "" {
+ 		t.Skip("set the trained vocabulary head and archive report paths")
+ 	}
+@@ -80,20 +89,104 @@
+ 		if out.Level() != 0 || !out.Scale.Equal(params.DefaultScale()) || out.Slots() != blockWidth || len(stats.GroupSeconds) != 32 {
+ 			t.Fatal("the embedding did not complete all projection groups at the recurrent input scale")
+ 		}
++		wantDowns := 62
++		if p.sharedGiantDown {
++			wantDowns = 2
++		}
++		if stats.GiantModDowns != wantDowns {
++			t.Fatalf("embedding ran %d giant-step modulus conversions, want %d", stats.GiantModDowns, wantDowns)
++		}
+ 		return out, timing{Seconds: elapsed, Stats: stats}
+ 	}
++	want := head.embed(selected)
++	var referenceValues [blockWidth]float64
++	checkOutput := func(out *rlwe.Ciphertext) float64 {
++		t.Helper()
++		gap, err := checkBlockValues(encoder, decryptor, out, want, 2e-6, 5e-5)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return gap.MaxAbsolute
++	}
++	selector := autonomousSelector{scores: &projection{}, embedding: p}
++	useArchive := func() {
++		t.Helper()
++		selector.cacheVocabulary(t.TempDir(), head)
++		t.Cleanup(func() {
++			if err := selector.closeVocabularyArchives(); err != nil {
++				t.Error(err)
++			}
++		})
++	}
++	if compareShared {
++		useArchive()
++		reference, _ := measure()
++		checkOutput(reference)
++		if err := encoder.Decode(decryptor.DecryptNew(reference), referenceValues[:]); err != nil {
++			t.Fatal(err)
++		}
++		p.sharedGiantDown = true
++		warmup, _ := measure()
++		checkOutput(warmup)
++		type pairedTiming struct {
++			First    string `json:"first"`
++			Separate timing `json:"separate"`
++			Shared   timing `json:"shared"`
++		}
++		const rounds = 5
++		pairs := make([]pairedTiming, rounds)
++		var maximumError, maximumDifference float64
++		for i := range pairs {
++			pair := &pairs[i]
++			order := []bool{false, true}
++			pair.First = "separate"
++			if i%2 == 1 {
++				slices.Reverse(order)
++				pair.First = "shared"
++			}
++			for _, shared := range order {
++				p.sharedGiantDown = shared
++				got, observation := measure()
++				if shared {
++					pair.Shared = observation
++				} else {
++					pair.Separate = observation
++				}
++				maximumError = max(maximumError, checkOutput(got))
++				var values [blockWidth]float64
++				if err := encoder.Decode(decryptor.DecryptNew(got), values[:]); err != nil {
++					t.Fatal(err)
++				}
++				for j, value := range values {
++					maximumDifference = max(maximumDifference, math.Abs(value-referenceValues[j]))
++				}
++			}
++			t.Logf("pair %d (%s first): separate %.3f s, shared %.3f s", i+1, pair.First, pair.Separate.Seconds, pair.Shared.Seconds)
++		}
++		archive := p.archive
++		if archive.built != 1 || archive.opened != 1 || archive.reused != 1+2*rounds {
++			t.Fatalf("embedding archives built %d, mapped %d, reused %d", archive.built, archive.opened, archive.reused)
++		}
++		if math.IsNaN(maximumDifference) || maximumDifference > 5e-8 {
++			t.Fatalf("shared modulus conversion changed the decoded embedding by %.4g", maximumDifference)
++		}
++		if err := writeJSONReport(report, map[string]any{
++			"scope":  "Warm Radeon embedding feedback on the same encrypted token and mapped public weights. Excludes key setup, archive build, and client checks.",
++			"device": "RX 5700 XT", "ring_degree": params.N(), "selected_token": selected,
++			"pairs": pairs, "checked_channels_per_arm": blockWidth,
++			"max_embedding_error": maximumError, "max_difference_from_separate": maximumDifference, "passed": true,
++		}); err != nil {
++			t.Fatal(err)
++		}
++		return
++	}
++
+ 	reference, streamed := measure()
+-	gap, err := checkBlockValues(encoder, decryptor, reference, head.embed(selected), 2e-6, 5e-5)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	selector := autonomousSelector{scores: &projection{}, embedding: p}
+-	selector.cacheVocabulary(t.TempDir(), head)
+-	defer func() {
+-		if err := selector.closeVocabularyArchives(); err != nil {
+-			t.Error(err)
+-		}
+-	}()
++	gap, err := checkBlockValues(encoder, decryptor, reference, want, 2e-6, 5e-5)
++	if err != nil {
++		t.Fatal(err)
++	}
++	useArchive()
+ 	builtResult, built := measure()
+ 	reusedResult, reused := measure()
+ 	for _, result := range []*rlwe.Ciphertext{builtResult, reusedResult} {
