@@ -1,0 +1,407 @@
+diff --git a/ckks/autonomous_selector.go b/ckks/autonomous_selector.go
+index 43be647..dc3f858 100644
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -226,8 +226,11 @@ func (s *autonomousSelector) selectToken(hidden *rlwe.Ciphertext, more bool) (en
+ 	case "packed-shallow-early":
+ 		tournament.tail = shallowVocabularyTail
+ 		stages = earlyPackedVocabularyComparisons()
++	case "packed-shallow-bounded":
++		tournament.tail = shallowVocabularyTail
++		stages = boundedPackedVocabularyComparisons()
+ 	default:
+-		return out, fmt.Errorf("RADEON_SELECTOR_TAIL must be serial, packed, packed-shallow, packed-shallow-early, or unset")
++		return out, fmt.Errorf("RADEON_SELECTOR_TAIL must be serial, packed, packed-shallow, packed-shallow-early, packed-shallow-bounded, or unset")
+ 	}
+ 	tournament.stages = stages[:]
+ 	started = time.Now()
+diff --git a/ckks/vocabulary_packed_plateau_radeon_test.go b/ckks/vocabulary_packed_plateau_radeon_test.go
+new file mode 100644
+index 0000000..7ff7121
+--- /dev/null
++++ b/ckks/vocabulary_packed_plateau_radeon_test.go
+@@ -0,0 +1,132 @@
++package main
++
++import (
++	"math"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonProjectedBoundedSelector(t *testing.T) {
++	report := os.Getenv("RADEON_BOUNDED_SELECTOR_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_BOUNDED_SELECTOR_REPORT to check projected selector parity")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	t.Setenv("RADEON_SELECTOR_REFRESH_PROFILE", "1")
++	const device = "RX 5700 XT"
++	fixture := readSelectorHandoffFixture(t)
++	head, err := readClientHead(os.Getenv("RADEON_VOCABULARY_HEAD"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	params := fixture.projection.params
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plan, err := planAutonomousKeys(params, settings, signedBitAutonomousReply)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(plan.reply).GenSecretKeyNew()
++	encoder := ckks.NewEncoder(params)
++	pt := ckks.NewPlaintext(params, vocabularyProjectionLevel)
++	pt.LogDimensions.Cols = blockLogSlots
++	if err := encoder.Encode(fixture.hidden, pt); err != nil {
++		t.Fatal(err)
++	}
++	hidden, err := rlwe.NewEncryptor(params, secret).EncryptNew(pt)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keys := seededKeySet(params, secret, plan.residual)
++	residual, err := mapSeededKeyExpansion(filepath.Dir(report), keys, params, plan.residual, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer residual.releaseSessionKeys("comparison residual")
++	refreshKeys, err := seededBootstrapKeys(settings, secret, plan.refresh)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refresh, err := mapSeededKeyExpansion(filepath.Dir(report), refreshKeys.MemEvaluationKeySet,
++		settings.BootstrappingParameters, plan.refresh, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer refresh.releaseSessionKeys("comparison refresh")
++	boot, err := bootstrapping.NewEvaluator(settings, refreshKeys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	boot.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
++	gadget := newGadgetGPUEvaluator(boot.Evaluator, device, true)
++	defer gadget.workspace.close()
++	moddown, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer moddown.close()
++	gpu := &modulusDownEvaluator{gadgetGPUEvaluator: gadget, moddown: moddown}
++	boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(gpu)
++	selector, err := prepareAutonomousSelector(device, params, head, ckks.NewEvaluator(params, keys), boot,
++		gpu, plan, refreshKeys, newAutonomousReplySwitch(params, secret, replySecret))
++	if err != nil {
++		t.Fatal(err)
++	}
++	debug.FreeOSMemory()
++
++	decoder := newAutonomousReplyDecoder(plan.reply, replySecret, signedBitAutonomousReply)
++	client := rlwe.NewDecryptor(params, secret)
++	start := fixture.token * blockWidth
++	var trials []map[string]any
++	for _, arm := range []string{"packed-shallow", "packed-shallow-bounded"} {
++		t.Setenv("RADEON_SELECTOR_TAIL", arm)
++		before := readSelectorRefreshResources()
++		started := time.Now()
++		output, err := selector.selectToken(hidden, true)
++		elapsed := time.Since(started)
++		process := readSelectorRefreshResources().since(before)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if output.embedding.Level() != 0 || !output.embedding.Scale.Equal(params.DefaultScale()) {
++			t.Fatal("encrypted feedback has the wrong scale or level")
++		}
++		token, err := decoder(0, output.reply)
++		if err != nil {
++			t.Fatal(err)
++		}
++		decoded := make([]float64, blockWidth)
++		if err := encoder.Decode(client.DecryptNew(output.embedding), decoded); err != nil {
++			t.Fatal(err)
++		}
++		maxError := 0.0
++		for i, value := range decoded {
++			maxError = max(maxError, math.Abs(value-float64(head.weights[start+i])))
++		}
++		if token != fixture.token || !(maxError < 2e-6) {
++			t.Fatalf("%s selected %d, want %d, feedback error %.9g", arm, token, fixture.token, maxError)
++		}
++		trials = append(trials, map[string]any{"profile": arm, "matched_reply": true, "feedback_values_checked": blockWidth,
++			"maximum_feedback_error": maxError, "seconds": elapsed.Seconds(), "process": process})
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"scope":          "One fixed-order pair through the production selector, signed-bit reply and encrypted embedding.",
++		"fixture_sha256": fixture.digest, "ring_degree": params.N(), "trials": trials, "passed": true,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/vocabulary_packed_plateau_test.go b/ckks/vocabulary_packed_plateau_test.go
+new file mode 100644
+index 0000000..68e00d4
+--- /dev/null
++++ b/ckks/vocabulary_packed_plateau_test.go
+@@ -0,0 +1,149 @@
++package main
++
++import (
++	"encoding/json"
++	"math"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestBoundedPackedPrefixRefresh(t *testing.T) {
++	fixture := os.Getenv("RADEON_BOUNDED_PREFIX_FIXTURE")
++	if fixture == "" {
++		t.Skip("set RADEON_BOUNDED_PREFIX_FIXTURE to replay the trained reduced prefix")
++	}
++	var cases []struct {
++		Split  string    `json:"split"`
++		Scores []float64 `json:"scores"`
++		Winner int       `json:"winner"`
++	}
++	data, err := os.ReadFile(fixture)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := json.Unmarshal(data, &cases); err != nil || len(cases) != 2 {
++		t.Fatalf("read two trained prefix sections: %v", err)
++	}
++	const logN, startLevel, first, last = 9, 3, 2, 7
++	literal := bootstrapping.N15QP768H192H32.SchemeParams
++	literal.LogN, literal.LogDefaultScale = logN, 35
++	literal.LogQ = []int{43, 50, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35}
++	literal.LogP = []int{51, 51, 51, 51}
++	params, err := ckks.NewParametersFromLiteral(literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	generator := rlwe.NewKeyGenerator(params)
++	secret := generator.GenSecretKeyNew()
++	rotations := []uint64{params.GaloisElementForComplexConjugation()}
++	for offset := 1; offset < params.MaxSlots(); offset *= 2 {
++		rotations = append(rotations, params.GaloisElement(offset))
++	}
++	keys := rlwe.NewMemEvaluationKeySet(generator.GenRelinearizationKeyNew(secret), generator.GenGaloisKeysNew(rotations, secret)...)
++	eval := ckks.NewEvaluator(params, keys)
++	boot, _, err := newBootstrapper(params, params.LogN()-1, secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder, encrypter := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	for _, item := range cases {
++		if len(item.Scores) != params.MaxSlots() || item.Winner < 0 || item.Winner >= len(item.Scores) ||
++			slices.Index(item.Scores, slices.Max(item.Scores)) != item.Winner {
++			t.Fatalf("invalid trained scores for %s", item.Split)
++		}
++		pt := ckks.NewPlaintext(params, startLevel)
++		if err := encoder.Encode(item.Scores, pt); err != nil {
++			t.Fatal(err)
++		}
++		input, err := encrypter.EncryptNew(pt)
++		if err != nil {
++			t.Fatal(err)
++		}
++		for _, arm := range []struct {
++			Name   string
++			Stages [16]vocabularyComparison
++			Calls  []int
++			Levels []int
++		}{
++			{"baseline", shortVocabularyComparisons(), []int{2, 2, 2, 2, 1, 2}, []int{1, 3, 1, 7, 3, 1}},
++			{"bounded", boundedPackedVocabularyComparisons(), []int{2, 2, 2, 1, 2, 1}, []int{3, 1, 6, 3, 7, 3}},
++		} {
++			t.Run(item.Split+"/"+arm.Name, func(t *testing.T) {
++				refreshes := 0
++				selector := newVocabularyTournament(params, eval, func(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					refreshes++
++					periodic := input.CopyNew()
++					periodic.LogDimensions.Cols = params.LogN() - 1
++					fresh, err := refreshCiphertext(eval, boot, periodic)
++					if err == nil {
++						fresh.LogDimensions = input.LogDimensions
++					}
++					return fresh, err
++				})
++				best := input.CopyNew()
++				ideal := slices.Clone(item.Scores)
++				factors := make([]*rlwe.Ciphertext, 0, last-first+1)
++				maxError, checked := 0.0, 0
++				for stage := first; stage <= last; stage++ {
++					before := refreshes
++					var weight *rlwe.Ciphertext
++					best, weight, err = selector.fold(best, arm.Stages[stage])
++					if err != nil {
++						t.Fatal(err)
++					}
++					index := stage - first
++					if best.Level() != arm.Levels[index] || refreshes-before != arm.Calls[index] {
++						t.Fatalf("stage %d got %d refreshes at level %d", stage, refreshes-before, best.Level())
++					}
++					half := len(ideal) / 2
++					for i := range half {
++						ideal[i] = max(ideal[i], ideal[i+half])
++					}
++					ideal = ideal[:half]
++					decoded := make([]float64, half)
++					if err := encoder.Decode(client.DecryptNew(best), decoded); err != nil {
++						t.Fatal(err)
++					}
++					for i, value := range decoded {
++						maxError = max(maxError, math.Abs(value-ideal[i]))
++					}
++					checked += half
++					weight, err = selector.liftFactor(weight, params.LogN()-1)
++					if err != nil {
++						t.Fatal(err)
++					}
++					factors = append(factors, weight)
++				}
++				mask, err := selector.product(factors)
++				if err != nil {
++					t.Fatal(err)
++				}
++				values := make([]float64, params.MaxSlots())
++				if err := encoder.Decode(client.DecryptNew(mask), values); err != nil {
++					t.Fatal(err)
++				}
++				maskL1 := 0.0
++				checkedMask := 0
++				for index := item.Winner % best.Slots(); index < len(values); index += best.Slots() {
++					value := values[index]
++					if index == item.Winner {
++						value -= 1
++					}
++					maskL1 += math.Abs(value)
++					checkedMask++
++				}
++				t.Logf("refreshes=%d score_values=%d mask_values=%d max_score_error=%.9g mask_l1_error=%.9g",
++					refreshes, checked, checkedMask, maxError, maskL1)
++				if !(maxError < 2e-5 && maskL1 < 2e-4) {
++					t.Fatal("encrypted prefix exceeded the score or mask limit")
++				}
++			})
++		}
++	}
++}
+diff --git a/ckks/vocabulary_packed_tail.go b/ckks/vocabulary_packed_tail.go
+index e361da6..f9a00b5 100644
+--- a/ckks/vocabulary_packed_tail.go
++++ b/ckks/vocabulary_packed_tail.go
+@@ -177,7 +177,7 @@ func (t vocabularyTournament) packedFactors(difference *rlwe.Ciphertext) (*rlwe.
+ 	if err := t.eval.Mul(difference, 64, difference); err != nil {
+ 		return nil, err
+ 	}
+-	loss, err := t.compare(difference, 3, 2)
++	loss, err := t.compare(difference, 3, vocabularyComparison{boosts: 2})
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff --git a/ckks/vocabulary_sign.go b/ckks/vocabulary_sign.go
+index f87f708..85df655 100644
+--- a/ckks/vocabulary_sign.go
++++ b/ckks/vocabulary_sign.go
+@@ -35,3 +35,17 @@ func comparisonBoost(degree int) bignum.Polynomial {
+ 	}
+ 	return bignum.NewPolynomial(bignum.Chebyshev, coefficients, [2]float64{-1, 1})
+ }
++
++// The odd sign map is scaled and translated to form the final selection gate.
++func boundedVocabularyGate() bignum.Polynomial {
++	return bignum.NewPolynomial(bignum.Chebyshev, []float64{
++		0.5, 0.62980731793214917, 0, -0.19411736840585747,
++		0, 0.10372697513401838, 0, -0.068020427163011821,
++		0, 0.05218623435473245, 0, -0.043776336376999313,
++		0, 0.03669399644628929, 0, -0.028714330071878801,
++		0, 0.020169335328579781, 0, -0.012421919846614235,
++		0, 0.00658143711138555, 0, -0.0029336816837569287,
++		0, 0.0010648783550624215, 0, -0.00029804814979718987,
++		0, 5.7856673926361646e-05, 0, -5.919638227598388e-06,
++	}, [2]float64{-1, 1})
++}
+diff --git a/ckks/vocabulary_tournament.go b/ckks/vocabulary_tournament.go
+index 5d71b8b..25f1fed 100644
+--- a/ckks/vocabulary_tournament.go
++++ b/ckks/vocabulary_tournament.go
+@@ -14,6 +14,7 @@ type vocabularyComparison struct {
+ 	gain          int
+ 	boosts        int
+ 	refreshScores bool
++	boundedPolish bool
+ }
+ 
+ func earlyPackedVocabularyComparisons() [16]vocabularyComparison {
+@@ -23,6 +24,14 @@ func earlyPackedVocabularyComparisons() [16]vocabularyComparison {
+ 	return stages
+ }
+ 
++func boundedPackedVocabularyComparisons() [16]vocabularyComparison {
++	stages := shortVocabularyComparisons()
++	stages[2].refreshScores = true
++	stages[4].boundedPolish = true
++	stages[6].refreshScores = true
++	return stages
++}
++
+ func shortVocabularyComparisons() [16]vocabularyComparison {
+ 	return [16]vocabularyComparison{
+ 		{gain: 128, boosts: 1}, {gain: 128, boosts: 1}, {gain: 128, boosts: 2}, {gain: 128, boosts: 2},
+@@ -217,7 +226,7 @@ func (t vocabularyTournament) chooseLane(scores *rlwe.Ciphertext, pairs int, sta
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+-	comparison, err = t.compare(comparison, 6, stage.boosts)
++	comparison, err = t.compare(comparison, 6, stage)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -268,7 +277,7 @@ func (t vocabularyTournament) fold(input *rlwe.Ciphertext, stage vocabularyCompa
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+-	weight, err = t.compare(amplified, 5, stage.boosts)
++	weight, err = t.compare(amplified, 5, stage)
+ 	if err != nil {
+ 		return nil, nil, err
+ 	}
+@@ -292,8 +301,14 @@ func (t vocabularyTournament) fold(input *rlwe.Ciphertext, stage vocabularyCompa
+ 	return mixed, weight, t.eval.SetScale(mixed, t.params.DefaultScale())
+ }
+ 
+-func (t vocabularyTournament) compare(input *rlwe.Ciphertext, reserve, boosts int) (*rlwe.Ciphertext, error) {
+-	return t.compareComposition(input, reserve, t.composition[2-boosts:])
++func (t vocabularyTournament) compare(input *rlwe.Ciphertext, reserve int, stage vocabularyComparison) (*rlwe.Ciphertext, error) {
++	if stage.boundedPolish {
++		var composition [3]bignum.Polynomial
++		copy(composition[:2], t.composition[:2])
++		composition[2] = boundedVocabularyGate()
++		return t.compareComposition(input, reserve, composition[2-stage.boosts:])
++	}
++	return t.compareComposition(input, reserve, t.composition[2-stage.boosts:])
+ }
+ 
+ func (t vocabularyTournament) compareComposition(input *rlwe.Ciphertext, reserve int, composition []bignum.Polynomial) (*rlwe.Ciphertext, error) {

@@ -60,7 +60,11 @@ def verify_schedule(log, frames, parallel, window, paired):
 def selector_refreshes(measured, selector_tail):
     if selector_tail == "serial":
         return measured["full_context_refreshes"], measured["sparse_context_refreshes"]
-    variants = {"packed-shallow": "baseline", "packed-shallow-early": "early"}
+    variants = {
+        "packed-shallow": "baseline",
+        "packed-shallow-early": "early",
+        "packed-shallow-bounded": "combined_polish",
+    }
     if selector_tail not in variants:
         raise ValueError(f"unknown selector tail {selector_tail}")
     planner = runpy.run_path(str(RESULTS / "plan-radeon-selector-refresh.py"))
@@ -148,7 +152,9 @@ def main():
     evidence.add_argument("--trace-only", action="store_true", help="verify evaluator work without claiming client token parity")
     parser.add_argument("--reply-count", type=int, choices=(2, 4), default=4)
     parser.add_argument("--paired", action="store_true", help="require same-block refresh pairing at renewal")
-    parser.add_argument("--selector-tail", choices=("serial", "packed-shallow", "packed-shallow-early"), default="serial")
+    parser.add_argument("--selector-tail", choices=(
+        "serial", "packed-shallow", "packed-shallow-early", "packed-shallow-bounded"
+    ), default="serial")
     args = parser.parse_args()
     try:
         oracle = json.loads(args.oracle.read_text())

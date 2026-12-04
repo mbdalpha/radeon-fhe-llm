@@ -385,6 +385,24 @@ go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
 	-run '^TestEarlierPackedPrefixRefresh$' .
 ```
 
+### Combine the fourth fold's two polish polynomials
+
+The bounded degree-31 fit keeps the gate near one for positive inputs above 0.65 after amplification. The fit uses the existing odd polynomial composition and a fixed interval. The selector replaces the two degree-15 polishes only at stage 4, with the lane comparison numbered 0. The proposed schedule refreshes folded scores before stages 2 and 6.
+
+The full-vocabulary float64 replay passed all 28 cases through the 32-candidate tail and tied embedding. The cases cover 14 distinct archived score rows with and without a 6 × 10⁻⁶ perturbation per score. The earlier unconstrained fit passed four cases at the same embedding tolerance. The bounded fit's largest embedding error bound was 5.23 × 10⁻⁹. [Replay, coefficients, and level counts](radeon-packed-prefix-bounded.json)
+
+Two paired ring-degree-512 CKKS checks ran the six folds from stages 2 through 7 on slices of trained score vectors. The bounded path used ten refreshes per case, down from eleven, and retained three levels on the folded scores. The checks cover the encrypted scores and the part of the mask that selects within the expected final group. The full-selector model predicts ten wide and ten sparse refreshes. The full-width Radeon reply and encrypted feedback check is queued. [Evaluator and test patch](radeon-packed-prefix-bounded.patch)
+
+Apply the patch after the [resizable gadget workspace patch](radeon-modup.md#reuse-the-opencl-allocation-across-modulus-shapes). Set `RADEON_SELECTOR_TAIL=packed-shallow-bounded` on the evaluator. Pass the same profile to the [renewal verifier](verify-radeon-autonomous-renewal.py) to check refresh counts alongside token parity.
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 results/screen-radeon-packed-prefix-plateau.py \
+	"$scores" --head "$head" --additional-scores "$additional_scores" \
+	--prefix-fixture "$run/trained-prefix.json"
+RADEON_BOUNDED_PREFIX_FIXTURE="$run/trained-prefix.json" GOMAXPROCS=2 \
+	go -C "$evaluator/ckks" test -p 1 -v -count=1 -modfile "$modfile" -run '^TestBoundedPackedPrefixRefresh$' .
+```
+
 ### Profile each selector refresh
 
 Apply the [selector workspace and profiling patch](radeon-selector-refresh-profile.patch) after the [earlier-refresh patch](radeon-packed-tail-early.patch). The selector releases the wide OpenCL context and its host buffers when it enters sparse refreshes. The full bootstrap evaluator restores its original transform backend at that boundary, so it can start the next reply with a fresh GPU context.
