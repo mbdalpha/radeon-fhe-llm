@@ -1,0 +1,260 @@
+diff --git a/ckks/signed_bit_reply_layout_test.go b/ckks/signed_bit_reply_layout_test.go
+new file mode 100644
+index 0000000..366b10c
+--- /dev/null
++++ b/ckks/signed_bit_reply_layout_test.go
+@@ -0,0 +1,86 @@
++package main
++
++import (
++	"fmt"
++	"math"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const signedBitSlots = 8
++
++func signedBitPair(token, pair int) complex128 {
++	return complex(float64(2*(token>>(2*pair)&1)-1), float64(2*(token>>(2*pair+1)&1)-1))
++}
++
++func parseSignedBitReply(values [signedBitSlots]complex128, vocabulary int) (int, error) {
++	token := 0
++	for pair, value := range values {
++		for lane, bit := range [2]float64{real(value), imag(value)} {
++			amplitude := math.Abs(bit)
++			if !(amplitude >= .5 && amplitude <= 1.001) {
++				return 0, fmt.Errorf("reply bit %d is outside its acceptance interval", 2*pair+lane)
++			}
++			if bit > 0 {
++				token |= 1 << (2*pair + lane)
++			}
++		}
++	}
++	if token >= vocabulary {
++		return 0, fmt.Errorf("token is outside the vocabulary")
++	}
++	return token, nil
++}
++
++func (s *autonomousSelector) packSignedBitReply(masks [2]*rlwe.Ciphertext, vocabulary int) (*rlwe.Ciphertext, int, error) {
++	var sum *rlwe.Ciphertext
++	rotations := 0
++	// Move each signed bit pair to its destination residue using only
++	// the level-zero unit rotation key. Horner accumulation shares rotations.
++	for shift := signedBitSlots - 1; shift >= 0; shift-- {
++		label := func(token int) complex128 {
++			if token >= vocabulary {
++				return 0
++			}
++			return signedBitPair(token, (token-shift)&(signedBitSlots-1))
++		}
++		term, err := s.multiplyReplyLabels(masks, label)
++		if err != nil {
++			return nil, rotations, err
++		}
++		if sum == nil {
++			sum = term
++			continue
++		}
++		rotated, err := s.eval.RotateNew(sum, 1)
++		if err != nil {
++			return nil, rotations, err
++		}
++		rotations++
++		if err := s.eval.Add(rotated, term, rotated); err != nil {
++			return nil, rotations, err
++		}
++		sum = rotated
++	}
++	for offset := signedBitSlots; offset < sum.Slots(); offset *= 2 {
++		rotated, err := s.eval.RotateNew(sum, offset)
++		if err != nil {
++			return nil, rotations, err
++		}
++		rotations++
++		if err := s.eval.Add(sum, rotated, sum); err != nil {
++			return nil, rotations, err
++		}
++	}
++	sum.LogDimensions.Cols = 3
++	if !sum.Scale.InDelta(s.replyParams.DefaultScale(), 30) {
++		return nil, rotations, fmt.Errorf("signed bit reply scale differs from the reply profile")
++	}
++	sum.Scale = s.replyParams.DefaultScale()
++	compact := ckks.NewCiphertext(s.replyParams, 1, 0)
++	if err := s.eval.ApplyEvaluationKey(sum, s.switchReply, compact); err != nil {
++		return nil, rotations, err
++	}
++	return compact, rotations, nil
++}
+diff --git a/ckks/signed_bit_reply_test.go b/ckks/signed_bit_reply_test.go
+new file mode 100644
+index 0000000..8b27bc9
+--- /dev/null
++++ b/ckks/signed_bit_reply_test.go
+@@ -0,0 +1,162 @@
++package main
++
++import (
++	"math"
++	"math/cmplx"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestSignedBitReply(t *testing.T) {
++	modelLogN, replyLogN := 11, 10
++	if os.Getenv("RADEON_FULL_REPLY_RING") == "1" {
++		modelLogN, replyLogN = 16, 13
++	}
++	model, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: modelLogN, Q: []uint64{8796090007553, 1125899908022273},
++		P: []uint64{2251799813554177}, LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	reply, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: replyLogN, Q: model.Q()[:1], LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	bitReply := reply
++	if os.Getenv("RADEON_SIGNED_REPLY_SCALE35") != "1" {
++		bitReply, err = ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++			LogN: replyLogN, Q: model.Q()[:1], LogDefaultScale: 40, Xs: ring.Ternary{H: 192},
++		})
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	keygen := rlwe.NewKeyGenerator(model)
++	modelKey := keygen.GenSecretKeyNew()
++	replyKey := rlwe.NewKeyGenerator(reply).GenSecretKeyNew()
++	scoped := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	rotations := make([]uint64, model.LogMaxSlots())
++	for i := range rotations {
++		rotations[i] = model.GaloisElement(1 << i)
++	}
++	keys := keygen.GenGaloisKeysNew(rotations, modelKey, scoped)
++	codec := autonomousSelector{
++		params: model, replyParams: bitReply, eval: ckks.NewEvaluator(model, rlwe.NewMemEvaluationKeySet(nil, keys...)),
++		switchReply: keygen.GenEvaluationKeyNew(modelKey, replyKey, scoped),
++	}
++	width := model.MaxSlots()
++	vocabulary := min(replyVocabulary, width+width/2+3)
++	if modelLogN == 16 {
++		vocabulary = replyVocabulary
++	}
++	modelEncoder, encryptor := ckks.NewEncoder(model), rlwe.NewEncryptor(model, modelKey)
++	replyEncoder, decryptor := ckks.NewEncoder(bitReply), rlwe.NewDecryptor(bitReply, replyKey)
++	legacyCodec := codec
++	legacyCodec.replyParams = reply
++	type score struct {
++		token  int
++		weight float64
++	}
++	cases := []struct {
++		name    string
++		entries []score
++		want    int
++	}{
++		{"zero", []score{{0, 1}}, 0},
++		{"last-left", []score{{width - 1, 1}}, width - 1},
++		{"first-right", []score{{width, 1}}, width},
++		{"last-token", []score{{vocabulary - 1, 1}}, vocabulary - 1},
++		{"archived-runner-up-control", []score{{273, .997}, {369, .003}}, 273},
++		{"twenty-percent-across-lanes", []score{{vocabulary - 1, .8}, {0, .2}}, vocabulary - 1},
++		{"twenty-percent-same-lane", []score{{1, .8}, {width - 1, .2}}, 1},
++		{"twenty-percent-padding", []score{{41, .8}, {vocabulary, .2}}, 41},
++		{"ambiguous-across-lanes", []score{{width - 1, .5}, {width, .5}}, -1},
++		{"ambiguous-one-bit", []score{{273, .51}, {272, .49}}, -1},
++		{"insufficient-winner-mass", []score{{0, .7}, {1, .3}}, -1},
++		{"empty", nil, -1},
++		{"padding", []score{{vocabulary, 1}}, -1},
++	}
++	for _, c := range cases {
++		t.Run(c.name, func(t *testing.T) {
++			var masks [2]*rlwe.Ciphertext
++			for lane := range masks {
++				values := make([]float64, width)
++				for _, e := range c.entries {
++					if e.token/width == lane {
++						values[e.token%width] = e.weight
++					}
++				}
++				pt := ckks.NewPlaintext(model, 1)
++				pt.Scale = rlwe.NewScale(1 << 51)
++				if err := modelEncoder.Encode(values, pt); err != nil {
++					t.Fatal(err)
++				}
++				masks[lane], err = encryptor.EncryptNew(pt)
++				if err != nil {
++					t.Fatal(err)
++				}
++			}
++			frame, used, err := codec.packSignedBitReply(masks, vocabulary)
++			if err != nil {
++				t.Fatal(err)
++			}
++			old, err := legacyCodec.compactReply(masks)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if frame.Slots() != signedBitSlots || frame.Level() != 0 || !frame.Scale.Equal(bitReply.DefaultScale()) || frame.BinarySize() != old.BinarySize() || used != model.LogMaxSlots()+4 {
++				t.Fatalf("reply with %d slots, %d levels, %d vs %d frame bytes, %d rotations", frame.Slots(), frame.Level(), frame.BinarySize(), old.BinarySize(), used)
++			}
++			serialized, err := frame.MarshalBinary()
++			if err != nil {
++				t.Fatal(err)
++			}
++			var received rlwe.Ciphertext
++			if err := received.UnmarshalBinary(serialized); err != nil {
++				t.Fatal(err)
++			}
++			var got [signedBitSlots]complex128
++			if err := replyEncoder.Decode(decryptor.DecryptNew(&received), got[:]); err != nil {
++				t.Fatal(err)
++			}
++			var worst float64
++			for pair, measured := range got {
++				var want complex128
++				for _, e := range c.entries {
++					if e.token < vocabulary {
++						want += complex(e.weight, 0) * signedBitPair(e.token, pair)
++					}
++				}
++				worst = max(worst, cmplx.Abs(measured-want))
++			}
++			if math.IsNaN(worst) || worst >= 2e-6 {
++				t.Fatalf("projected bit coordinates differ by %g", worst)
++			}
++			decoded, err := parseSignedBitReply(got, vocabulary)
++			if err != nil {
++				decoded = -1
++			}
++			if decoded != c.want {
++				t.Fatalf("decoded %d, want %d: %v", decoded, c.want, err)
++			}
++			var legacy [1]complex128
++			if err := replyEncoder.Decode(decryptor.DecryptNew(old), legacy[:]); err != nil {
++				t.Fatal(err)
++			}
++			legacyToken, legacyErr := parseReplyDigits(legacy[0])
++			if legacyErr != nil {
++				legacyToken = -1
++			}
++			t.Logf("case=%s signed=%d legacy=%d max-error=%.9g frame=%d rotations=%d", c.name, decoded, legacyToken, worst, len(serialized), used)
++		})
++	}
++	t.Logf("ring=%d reply-ring=%d vocabulary=%d reply-log-scale=%d", model.N(), reply.N(), vocabulary, bitReply.LogDefaultScale())
++}

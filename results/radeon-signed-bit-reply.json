@@ -1,0 +1,109 @@
+{
+  "scope": "Isolated CPU CKKS encoding, ring switch, and client decode of constructed masks. Both formats use the same test ciphertext pairs in each case.",
+  "model_ring_degree": 65536,
+  "reply_ring_degree": 8192,
+  "vocabulary": 50277,
+  "initial_scale35_control": {
+    "all_cases_exceeded_precision_limit": true,
+    "largest_absolute_complex_slot_error": 2.010077136286546e-05,
+    "precision_limit": 2e-06
+  },
+  "signed_bit_log_scale": 40,
+  "signed_bit_slots": 8,
+  "original_reply_log_scale": 35,
+  "accepted_decoded_bit_magnitude": [
+    0.5,
+    1.001
+  ],
+  "serialized_ciphertext_bytes_per_arm": 131390,
+  "level_zero_rotations": {
+    "signed_bit": 19,
+    "original": 15
+  },
+  "fresh_key_pairs_per_profile": 1,
+  "passed_cases": [
+    {
+      "case": "zero",
+      "signed_bit_decoded_token": 0,
+      "original_decoded_token": 0,
+      "maximum_absolute_complex_slot_error": 4.39854824e-07
+    },
+    {
+      "case": "last-left",
+      "signed_bit_decoded_token": 32767,
+      "original_decoded_token": 32767,
+      "maximum_absolute_complex_slot_error": 3.12681143e-07
+    },
+    {
+      "case": "first-right",
+      "signed_bit_decoded_token": 32768,
+      "original_decoded_token": 32768,
+      "maximum_absolute_complex_slot_error": 3.02814882e-07
+    },
+    {
+      "case": "last-token",
+      "signed_bit_decoded_token": 50276,
+      "original_decoded_token": 50276,
+      "maximum_absolute_complex_slot_error": 5.3867872e-07
+    },
+    {
+      "case": "archived-runner-up-control",
+      "signed_bit_decoded_token": 273,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 4.37564148e-07
+    },
+    {
+      "case": "twenty-percent-across-lanes",
+      "signed_bit_decoded_token": 50276,
+      "original_decoded_token": 40272,
+      "maximum_absolute_complex_slot_error": 3.04674597e-07
+    },
+    {
+      "case": "twenty-percent-same-lane",
+      "signed_bit_decoded_token": 1,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 4.10574749e-07
+    },
+    {
+      "case": "twenty-percent-padding",
+      "signed_bit_decoded_token": 41,
+      "original_decoded_token": 33,
+      "maximum_absolute_complex_slot_error": 4.48676565e-07
+    },
+    {
+      "case": "ambiguous-across-lanes",
+      "signed_bit_decoded_token": null,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 4.32452527e-07
+    },
+    {
+      "case": "ambiguous-one-bit",
+      "signed_bit_decoded_token": null,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 3.66530632e-07
+    },
+    {
+      "case": "insufficient-winner-mass",
+      "signed_bit_decoded_token": null,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 5.15698817e-07
+    },
+    {
+      "case": "empty",
+      "signed_bit_decoded_token": null,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 3.53171357e-07
+    },
+    {
+      "case": "padding",
+      "signed_bit_decoded_token": null,
+      "original_decoded_token": null,
+      "maximum_absolute_complex_slot_error": 4.98740579e-07
+    }
+  ],
+  "applied_patch_reproduction": {
+    "fresh_key_pairs": 1,
+    "cases_passed": 13,
+    "maximum_absolute_complex_slot_error": 7.15662922e-07
+  }
+}

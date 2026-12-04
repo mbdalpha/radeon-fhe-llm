@@ -633,6 +633,22 @@ env GOMAXPROCS=1 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=4 -v \
 	-modfile "$modfile" -run '^TestInterleavedCompactReply$' .
 ```
 
+#### Encode token bits in eight compact reply slots
+
+The candidate places the token's 16 bits in the real and imaginary parts of eight slots. Each bit is represented by −1 or +1. The client accepts bit magnitudes between 0.5 and 1.001 and uses their signs to read the token. If at least 80% of a normalized, nonnegative mask is on one token, every signed bit has the correct sign and magnitude at least 0.6 before ciphertext error. This bound applies across vocabulary lanes and does not depend on the token indices.
+
+A CPU check used the full 50,277-token vocabulary layout at ring degree 65,536. It switched each reply to degree 8,192, serialized it, and decoded it under the separate reply key. Both fresh-key runs at reply scale 2⁴⁰ produced the expected acceptance and token outcome for every case. The 13 cases include 20% runner-up mixtures, ambiguous selections, an empty mask, and padding. Maximum complex slot error was 7.16 × 10⁻⁷ across both runs. The 2³⁵ control missed the 2 × 10⁻⁶ numeric tolerance in all 13 cases. [Full-ring CPU measurements](radeon-signed-bit-reply.json)
+
+The eight-slot layout keeps the 131,390-byte ciphertext and uses the existing level-zero rotation and ring-switch key shapes. It needs 19 level-zero rotations, compared with 15 for the original one-slot reply. This check covers the compact encoding on constructed masks. The autonomous generation client still uses its existing reply formats.
+
+Apply the signed-bit test patch after the interleaved reply test patch. Use the same evaluator, OpenCL build environment, and module file. [Signed-bit test patch](radeon-signed-bit-reply-test.patch)
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-signed-bit-reply-test.patch"
+env RADEON_FULL_REPLY_RING=1 GOMAXPROCS=1 go -C "$evaluator/ckks" \
+	test -p 1 -parallel 1 -count=1 -v -modfile "$modfile" -run '^TestSignedBitReply$' .
+```
+
 #### Verify the selector refresh counts
 
 For the [shorter selector](#verify-the-shorter-comparisons-on-the-radeon), require its measured 11 wide and 17 sparse refreshes on every reply.
