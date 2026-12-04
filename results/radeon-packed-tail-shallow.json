@@ -1,0 +1,131 @@
+{
+  "scope": "Only the 32-candidate suffix, starting at level one after the score prefix. Float64 replay includes the approximate prefix, full vocabulary masks and trained tied embeddings. Reduced-ring CKKS covers the suffix and the production mask join with synthetic prefix factors. Full device and model latency are unmeasured.",
+  "source_score_archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "fixture_sha256": "c335c48a8e5508cc2160d280c0e57f5bdc8b0f93b580252644f5e9c5bea6a99c",
+  "patch_sha256": "c8451e9025d638b08ad220246690e8803b273ca45a7c2c1d4c7bd9b36686420e",
+  "checked_logic_source_sha256": {
+    "vocabulary_packed_tail.go": "a2b8265a3e3af69043655702fd18b81d19b6e0c7e4acc137269ccb4228ae53bb",
+    "vocabulary_sign.go": "323f62e6d8feb85c8e0e569632ce738b6b8e211e36e89106564bf269a6d9f58a",
+    "vocabulary_tournament.go": "65bf8573ca27c48fcd854250c5b85b2866648a2a98b3d9714aebd99a83b334f8"
+  },
+  "float64_baseline": {
+    "calibration": {
+      "passed": 12,
+      "cases": 12,
+      "max_l1": 3.8592544327821713e-07,
+      "max_embedding_error": 7.107998578961827e-08,
+      "winners": 12
+    },
+    "heldout": {
+      "passed": 8,
+      "cases": 8,
+      "max_l1": 2.544631172440859e-13,
+      "max_embedding_error": 1.1352030426792226e-14,
+      "winners": 8
+    }
+  },
+  "float64_selected": {
+    "configuration": {
+      "gain": 256,
+      "boost_degrees": [
+        63,
+        127
+      ],
+      "polish_degree": 7,
+      "loss_power": 1,
+      "mask_finish": "smoothstep"
+    },
+    "modeled_levels_after_second_refresh": 3,
+    "fits_two_refresh_and_three_output_levels": true,
+    "calibration": {
+      "passed": 12,
+      "cases": 12,
+      "max_l1": 1.5048777878988533e-07,
+      "max_embedding_error": 1.3392187104069309e-08,
+      "winners": 12
+    },
+    "heldout": {
+      "passed": 8,
+      "cases": 8,
+      "max_l1": 7.136653383589913e-10,
+      "max_embedding_error": 1.8192614081868896e-11,
+      "winners": 8
+    }
+  },
+  "float64_configurations_tested": 1728,
+  "float64_configurations_passing_cases_and_level_budget": 220,
+  "tail_range": {
+    "calibration": {
+      "cases": 12,
+      "smallest_winning_gap": 1.097178061575544e-05,
+      "largest_tail_span": 0.002290847058334151
+    },
+    "heldout": {
+      "cases": 8,
+      "smallest_winning_gap": 2.1367579691782858e-05,
+      "largest_tail_span": 0.002835068340769362
+    }
+  },
+  "cpu_ciphertext": {
+    "ring_degree": 2048,
+    "input_level": 1,
+    "independent_key_sets": 3,
+    "embedding_values_per_check": 1024,
+    "join_compared_slots_per_lane": 1024,
+    "join_input_prefix_factor_level": 5,
+    "join_output_level": 1,
+    "join_projection_output_level": 0,
+    "checks": [
+      {
+        "split": "heldout",
+        "input_score_stress": 6e-06,
+        "embedding_max_error": 1.3744121256080802e-07,
+        "mask_l1_error": 4.2223803542072467e-07,
+        "mask_level": 3,
+        "merge_max_error": 4.592200629133967e-08,
+        "merged_projection_max_error": 2.2862872200968006e-08,
+        "passed": true,
+        "physical_mask_max_error": 6.091296212714271e-08,
+        "refresh_input_levels": [
+          0,
+          0
+        ],
+        "refreshes": 2
+      },
+      {
+        "split": "calibration",
+        "input_score_stress": 0.0,
+        "embedding_max_error": 1.518219566313902e-07,
+        "mask_l1_error": 4.354294643170967e-07,
+        "mask_level": 3,
+        "merge_max_error": 4.267456362102086e-08,
+        "merged_projection_max_error": 1.9455365786231048e-08,
+        "passed": true,
+        "physical_mask_max_error": 9.369418108594948e-08,
+        "refresh_input_levels": [
+          0,
+          0
+        ],
+        "refreshes": 2
+      },
+      {
+        "split": "heldout",
+        "input_score_stress": 0.0,
+        "embedding_max_error": 1.5868357839401225e-07,
+        "mask_l1_error": 2.664147878550586e-07,
+        "mask_level": 3,
+        "merge_max_error": 5.0485568126958533e-08,
+        "merged_projection_max_error": 2.1539468816575478e-08,
+        "passed": true,
+        "physical_mask_max_error": 7.825861920964793e-08,
+        "refresh_input_levels": [
+          0,
+          0
+        ],
+        "refreshes": 2
+      }
+    ]
+  },
+  "device_measurement_available": false
+}

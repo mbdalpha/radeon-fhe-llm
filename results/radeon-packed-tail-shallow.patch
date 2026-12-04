@@ -1,0 +1,391 @@
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -194,9 +194,11 @@
+ 	switch os.Getenv("RADEON_SELECTOR_TAIL") {
+ 	case "", "serial":
+ 	case "packed":
+-		tournament.packedTail = true
++		tournament.tail = packedVocabularyTail
++	case "packed-shallow":
++		tournament.tail = shallowVocabularyTail
+ 	default:
+-		return out, fmt.Errorf("RADEON_SELECTOR_TAIL must be serial, packed, or unset")
++		return out, fmt.Errorf("RADEON_SELECTOR_TAIL must be serial, packed, packed-shallow, or unset")
+ 	}
+ 	started = time.Now()
+ 	masks, err := tournament.selectMasks(scores, headVocabulary)
+--- a/ckks/vocabulary_packed_tail.go
++++ b/ckks/vocabulary_packed_tail.go
+@@ -4,14 +4,16 @@
+ 	"fmt"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/utils/bignum"
+ )
+ 
+ const (
+-	packedTailCandidates  = 32
+-	packedTailSlots       = packedTailCandidates * packedTailCandidates
+-	packedTailLogSlots    = 10
+-	packedTailBaby        = 8
+-	packedTailFactorLevel = 5
++	packedTailCandidates   = 32
++	packedTailSlots        = packedTailCandidates * packedTailCandidates
++	packedTailLogSlots     = 10
++	packedTailBaby         = 8
++	packedTailFactorLevel  = 5
++	shallowTailFactorLevel = 3
+ )
+ 
+ // The operand repeats every 1,024 slots, so each shift can use two existing
+@@ -111,33 +113,17 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if err := t.eval.Mul(difference, 64, difference); err != nil {
+-		return nil, err
++	factorLevel := packedTailFactorLevel
++	var product *rlwe.Ciphertext
++	if t.tail == shallowVocabularyTail {
++		factorLevel = shallowTailFactorLevel
++		product, err = t.shallowPackedFactors(difference)
++	} else {
++		product, err = t.packedFactors(difference)
+ 	}
+-	loss, err := t.compare(difference, 3, 2)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("compare packed scores: %w", err)
+ 	}
+-	offDiagonal := make([]float64, packedTailSlots)
+-	for slot := range offDiagonal {
+-		if slot/packedTailCandidates != slot%packedTailCandidates {
+-			offDiagonal[slot] = 1
+-		}
+-	}
+-	loss, err = t.project(loss, offDiagonal)
+-	if err != nil {
+-		return nil, err
+-	}
+-	product, err := multiplyRescale(t.eval, loss, loss)
+-	if err != nil {
+-		return nil, err
+-	}
+-	if err := t.eval.Mul(product, -1, product); err != nil {
+-		return nil, err
+-	}
+-	if err := t.eval.Add(product, 1, product); err != nil {
+-		return nil, err
+-	}
+ 	for offset := packedTailCandidates; offset < packedTailSlots; offset *= 2 {
+ 		// Reserve a prime for restoring the scale at the next refresh.
+ 		if product.Level() < 2 {
+@@ -157,12 +143,12 @@
+ 	}
+ 	product.LogDimensions = scores.LogDimensions
+ 	const polishDepth = 2
+-	if product.Level() < packedTailFactorLevel+polishDepth {
++	if product.Level() < factorLevel+polishDepth {
+ 		product, err = t.refresh(product)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		if product.Level() < packedTailFactorLevel+polishDepth {
++		if product.Level() < factorLevel+polishDepth {
+ 			return nil, fmt.Errorf("packed selector is missing levels for the final mask polynomial")
+ 		}
+ 	}
+@@ -180,3 +166,61 @@
+ 	}
+ 	return multiplyRescale(t.eval, squared, linear)
+ }
++
++func (t vocabularyTournament) packedFactors(difference *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	if err := t.eval.Mul(difference, 64, difference); err != nil {
++		return nil, err
++	}
++	loss, err := t.compare(difference, 3, 2)
++	if err != nil {
++		return nil, err
++	}
++	offDiagonal := make([]float64, packedTailSlots)
++	for slot := range offDiagonal {
++		if slot/packedTailCandidates != slot%packedTailCandidates {
++			offDiagonal[slot] = 1
++		}
++	}
++	loss, err = t.project(loss, offDiagonal)
++	if err != nil {
++		return nil, err
++	}
++	product, err := multiplyRescale(t.eval, loss, loss)
++	if err != nil {
++		return nil, err
++	}
++	if err := t.eval.Mul(product, -1, product); err != nil {
++		return nil, err
++	}
++	return product, t.eval.Add(product, 1, product)
++}
++
++func (t vocabularyTournament) shallowPackedFactors(difference *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	if err := t.eval.Mul(difference, 256, difference); err != nil {
++		return nil, err
++	}
++	// The self-comparison receives a fixed loss near zero. The public
++	// addition consumes no level and removes the later diagonal projection.
++	diagonal := make([]float64, packedTailSlots)
++	for candidate := range packedTailCandidates {
++		diagonal[candidate*(packedTailCandidates+1)] = -0.75
++	}
++	if err := t.eval.Add(difference, diagonal, difference); err != nil {
++		return nil, err
++	}
++	// The degree-7 polynomial evaluates (1 + sign(x))/2. Reserve
++	// five row products and two levels for the terminal smoothstep.
++	polish := bignum.NewPolynomial(bignum.Chebyshev, []float64{
++		0.5, 1225.0 / 2048, 0, -245.0 / 2048, 0, 49.0 / 2048, 0, -5.0 / 2048,
++	}, [2]float64{-1, 1})
++	loss, err := t.compareComposition(difference, 7, []bignum.Polynomial{
++		comparisonBoost(63), comparisonBoost(127), polish,
++	})
++	if err != nil {
++		return nil, err
++	}
++	if err := t.eval.Mul(loss, -1, loss); err != nil {
++		return nil, err
++	}
++	return loss, t.eval.Add(loss, 1, loss)
++}
+--- a/ckks/vocabulary_packed_tail_test.go
++++ b/ckks/vocabulary_packed_tail_test.go
+@@ -153,6 +153,11 @@
+ 		return out, nil
+ 	})
+ 	encoder, encryptor, decryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	control := "serial"
++	shallow := os.Getenv("RADEON_PACKED_TAIL_SHALLOW") == "1"
++	if shallow {
++		control = "packed"
++	}
+ 	results := make([]packedTailCheck, 0, len(fixture.Cases)*2)
+ 	for round := range len(fixture.Cases) + 1 {
+ 		i := max(0, round-1)
+@@ -174,25 +179,33 @@
+ 		// The measured serial prefix reaches 32 candidates at level one.
+ 		eval.DropLevel(input, input.Level()-1)
+ 		for offset := range 2 {
+-			packed := (i+offset)%2 == 1
++			arm := control
++			if (i+offset)%2 == 1 {
++				arm = "packed"
++				if shallow {
++					arm = "packed-shallow"
++				}
++			}
+ 			started := time.Now()
+ 			before := refreshes
+ 			var mask *rlwe.Ciphertext
+-			arm := "serial"
+-			if packed {
+-				arm = "packed"
+-				mask, err = selector.selectPackedTail(input)
+-			} else {
++			minimumLevel := 1
++			candidate := selector
++			switch arm {
++			case "serial":
+ 				mask, err = serialTailControl(selector, input)
++			case "packed":
++				minimumLevel = packedTailFactorLevel
++				mask, err = selector.selectPackedTail(input)
++			case "packed-shallow":
++				minimumLevel = shallowTailFactorLevel
++				candidate.tail = shallowVocabularyTail
++				mask, err = candidate.selectPackedTail(input)
+ 			}
+ 			stat := packedTailCheck{Arm: arm, Case: i, Refreshes: refreshes - before, SelectorSeconds: time.Since(started).Seconds()}
+ 			if err != nil {
+ 				t.Fatalf("case %d %s: %v", i, arm, err)
+ 			}
+-			minimumLevel := 1
+-			if packed {
+-				minimumLevel = packedTailFactorLevel
+-			}
+ 			if mask.Level() < minimumLevel || mask.Slots() != packedTailCandidates {
+ 				t.Fatalf("case %d %s returned %d slots at level %d", i, arm, mask.Slots(), mask.Level())
+ 			}
+@@ -234,7 +247,10 @@
+ 				t.Errorf("case %d %s failed the token mask or encrypted feedback tolerance", i, arm)
+ 			}
+ 		}
+-		if pairRefreshes["packed"] >= pairRefreshes["serial"] {
++		if shallow && (pairRefreshes["packed-shallow"] != 2 || pairRefreshes["packed"] != 3) {
++			t.Errorf("case %d shallow selector required %d refreshes, packed required %d", i, pairRefreshes["packed-shallow"], pairRefreshes["packed"])
++		}
++		if !shallow && pairRefreshes["packed"] >= pairRefreshes["serial"] {
+ 			t.Errorf("case %d packed selector required %d refreshes, serial required %d", i, pairRefreshes["packed"], pairRefreshes["serial"])
+ 		}
+ 	}
+@@ -244,7 +260,7 @@
+ 	if path := os.Getenv("RADEON_PACKED_TAIL_REPORT"); path != "" {
+ 		report := map[string]any{"passed": !t.Failed(), "archive_sha256": fixture.ArchiveSHA256,
+ 			"ring_degree": params.N(), "device": device, "warmup_pairs_excluded": 1,
+-			"packed_mask_polynomial": "cubic smoothstep", "serial_final_refresh_added": false, "checks": results}
++			"packed_mask_polynomial": "cubic smoothstep", "serial_final_refresh_added": false, "checks": results, "control": control}
+ 		if moddown != nil {
+ 			report["gpu_modulus_down_calls"] = moddown.calls
+ 			report["gpu_modulus_down_fallbacks"] = moddown.fallbacks
+--- a/ckks/vocabulary_sign.go
++++ b/ckks/vocabulary_sign.go
+@@ -16,19 +16,22 @@
+ 		0, 7425.0 / unit, 0, -429.0 / unit,
+ 	}, [2]float64{-1, 1})
+ 
+-	const boostDegree = 63
+-	coefficients := make([]float64, boostDegree+1)
+-	for k := 1; k <= boostDegree; k += 2 {
+-		signedIndex := float64(k)
+-		if k%4 == 3 {
+-			signedIndex = -signedIndex
+-		}
+-		coefficients[k] = (4 / math.Pi) * (1 - float64(k)/(boostDegree+1)) / signedIndex
+-	}
+-	boost := bignum.NewPolynomial(bignum.Chebyshev, coefficients, [2]float64{-1, 1})
++	boost := comparisonBoost(63)
+ 	return map[string][]bignum.Polynomial{
+ 		"baseline": {sign, sign, sign, sign, sign, sign, sign, sign},
+ 		"medium":   {boost, boost, sign, sign},
+ 		"tight":    {boost, boost, boost, boost, sign, sign},
+ 	}
+ }
++
++func comparisonBoost(degree int) bignum.Polynomial {
++	coefficients := make([]float64, degree+1)
++	for k := 1; k <= degree; k += 2 {
++		signedIndex := float64(k)
++		if k%4 == 3 {
++			signedIndex = -signedIndex
++		}
++		coefficients[k] = (4 / math.Pi) * (1 - float64(k)/(float64(degree)+1)) / signedIndex
++	}
++	return bignum.NewPolynomial(bignum.Chebyshev, coefficients, [2]float64{-1, 1})
++}
+--- a/ckks/vocabulary_tournament.go
++++ b/ckks/vocabulary_tournament.go
+@@ -24,6 +24,14 @@
+ 	}
+ }
+ 
++type vocabularyTail uint8
++
++const (
++	serialVocabularyTail vocabularyTail = iota
++	packedVocabularyTail
++	shallowVocabularyTail
++)
++
+ type vocabularyTournament struct {
+ 	params      ckks.Parameters
+ 	eval        *ckks.Evaluator
+@@ -31,7 +39,7 @@
+ 	polynomial  *polynomial.Evaluator
+ 	composition []bignum.Polynomial
+ 	stages      []vocabularyComparison
+-	packedTail  bool
++	tail        vocabularyTail
+ 	refresh     func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)
+ }
+ 
+@@ -64,13 +72,18 @@
+ 		return masks, fmt.Errorf("compare vocabulary score lanes: %w", err)
+ 	}
+ 	var factors []*rlwe.Ciphertext
++	var shallowFactor *rlwe.Ciphertext
+ 	for best.Slots() > 1 {
+-		if t.packedTail && best.Slots() == packedTailCandidates {
++		if t.tail != serialVocabularyTail && best.Slots() == packedTailCandidates {
+ 			factor, err := t.selectPackedTail(best)
+ 			if err != nil {
+ 				return masks, fmt.Errorf("select packed vocabulary tail: %w", err)
+ 			}
+-			factors = append(factors, factor)
++			if t.tail == shallowVocabularyTail {
++				shallowFactor = factor
++			} else {
++				factors = append(factors, factor)
++			}
+ 			break
+ 		}
+ 		bestNext, factor, err := t.fold(best, t.comparisonAt(len(factors)+1))
+@@ -80,6 +93,11 @@
+ 		factors = append(factors, factor)
+ 		best = bestNext
+ 	}
++	return t.mergeVocabularyMasks(scores.LogDimensions.Cols, lane, factors, shallowFactor)
++}
++
++func (t vocabularyTournament) mergeVocabularyMasks(logSlots int, lane *rlwe.Ciphertext, factors []*rlwe.Ciphertext, shallowFactor *rlwe.Ciphertext) ([2]*rlwe.Ciphertext, error) {
++	var masks [2]*rlwe.Ciphertext
+ 	other, err := t.eval.MulNew(lane, -1)
+ 	if err != nil {
+ 		return masks, err
+@@ -88,19 +106,31 @@
+ 		return masks, err
+ 	}
+ 	for i, factor := range factors {
+-		factors[i], err = t.liftFactor(factor, scores.LogDimensions.Cols)
++		factors[i], err = t.liftFactor(factor, logSlots)
+ 		if err != nil {
+ 			return masks, err
+ 		}
+ 	}
+ 	// Share the left subtree between both vocabulary lanes.
+ 	mid := (len(factors) + 1) / 2
++	if shallowFactor != nil {
++		if len(factors) != 10 {
++			return masks, fmt.Errorf("shallow packed tail needs the ten full-width prefix factors")
++		}
++		// Seven prefix factors use three levels. The other three and the
++		// lane gate use two levels before joining the level-3 tail mask.
++		mid = 7
++		shallowFactor, err = t.liftFactor(shallowFactor, logSlots)
++		if err != nil {
++			return masks, err
++		}
++	}
+ 	shared, err := t.product(factors[:mid])
+ 	if err != nil {
+ 		return masks, err
+ 	}
+ 	for index, lane := range []*rlwe.Ciphertext{lane, other} {
+-		factor, err := t.liftFactor(lane, scores.LogDimensions.Cols)
++		factor, err := t.liftFactor(lane, logSlots)
+ 		if err != nil {
+ 			return masks, err
+ 		}
+@@ -109,6 +139,12 @@
+ 		if err != nil {
+ 			return masks, err
+ 		}
++		if shallowFactor != nil {
++			tail, err = multiplyRescale(t.eval, tail, shallowFactor)
++			if err != nil {
++				return masks, err
++			}
++		}
+ 		masks[index], err = multiplyRescale(t.eval, shared, tail)
+ 		if err != nil {
+ 			return masks, err
+@@ -249,8 +285,11 @@
+ }
+ 
+ func (t vocabularyTournament) compare(input *rlwe.Ciphertext, reserve, boosts int) (*rlwe.Ciphertext, error) {
++	return t.compareComposition(input, reserve, t.composition[2-boosts:])
++}
++
++func (t vocabularyTournament) compareComposition(input *rlwe.Ciphertext, reserve int, composition []bignum.Polynomial) (*rlwe.Ciphertext, error) {
+ 	target := t.params.DefaultScale().Div(rlwe.NewScale(2))
+-	composition := t.composition[2-boosts:]
+ 	for index, coefficients := range composition {
+ 		needed := coefficients.Depth()
+ 		if index == len(composition)-1 {
