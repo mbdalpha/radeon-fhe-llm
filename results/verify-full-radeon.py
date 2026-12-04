@@ -69,7 +69,8 @@ def seconds(value):
 
 
 def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False,
-           parallel_plan=None, factored_bootstrap=False, scan_window=SCAN_WINDOW, scan_staggered=False):
+           parallel_plan=None, factored_bootstrap=False, scan_window=SCAN_WINDOW, scan_staggered=False,
+           plan_input_checkpoint_pairing=False):
     require(type(scan_window) is int and scan_window in (SCAN_WINDOW, BALANCED_SCAN_WINDOW),
             "scan window must be 4 or 32")
     balanced_scan = scan_window == BALANCED_SCAN_WINDOW
@@ -77,6 +78,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     require(not scan_staggered or balanced_scan, "staggered renewal requires the 32-position scan")
     require(not factored_bootstrap or (exact_time and packed_channel and parallel_plan is not None),
             "the factored bootstrap profile requires the exact-time and packed channel profiles and the generation oracle")
+    require(not plan_input_checkpoint_pairing or factored_bootstrap,
+            "input and checkpoint pairing requires the factored bootstrap profile")
     parallel = []
     expected_ids = TOKEN_IDS
     prompt_length = 1
@@ -188,6 +191,7 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     require([(int(block), int(sample)) for block, sample, *_ in phase_records] ==
             [(entry.block, entry.sample) for entry in evaluations], "block and sample timing order or count differs")
     frames = []
+    pairing_plan = []
     start = 0
     extended = prompt_length > 1 or len(ids) != len(TOKEN_IDS)
     for i, (token, margin, batch) in enumerate(zip(ids, margins, batches, strict=True)):
@@ -209,6 +213,15 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         if extended:
             frame["encrypted_positions"] = batch[0].width
         frames.append(frame)
+        if plan_input_checkpoint_pairing:
+            eligible = [entry for entry, renew in zip(batch, renewal[start:stop], strict=True)
+                        if renew and entry.block != 0]
+            pairing_plan.append({
+                "reply": i + 1,
+                "recorded_separate_refreshes": refreshes,
+                "modeled_pairs": [{"block": entry.block, "position": entry.position} for entry in eligible],
+                "minimum_refreshes_if_all_planned_pairs_pass": refreshes - len(eligible),
+            })
         start = stop
 
     startup = list(records(evaluator_log, "Seeded request: ", r"Seeded request: (\d+) bytes"))
@@ -235,6 +248,11 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         by_position = Counter(entry.position for entry, renewed in zip(evaluations, renewal, strict=True) if renewed)
         result["scan_staggered"] = True
         result["peak_recurrent_renewals_per_position"] = max(by_position.values(), default=0)
+    if plan_input_checkpoint_pairing:
+        result["input_checkpoint_pairing_plan"] = {
+            "scope": "Work-count model for pairing same-block input and checkpoint refreshes. The renewal arithmetic and latency require a separate device test.",
+            "frames": pairing_plan,
+        }
     return result
 
 
@@ -285,6 +303,8 @@ def main():
     parser.add_argument("--scan-window", type=int, choices=(SCAN_WINDOW, BALANCED_SCAN_WINDOW), default=SCAN_WINDOW,
                         help="verify the selected recurrent checkpoint schedule")
     parser.add_argument("--scan-staggered", action="store_true", help="verify the block-specific 32-position offsets")
+    parser.add_argument("--plan-input-checkpoint-pairing", action="store_true",
+                        help="count potential pairs in a verified separate-refresh trace")
     args = parser.parse_args()
     if args.gpu_moddown and not args.factored_bootstrap:
         parser.error("--gpu-moddown requires --factored-bootstrap")
@@ -294,7 +314,7 @@ def main():
                         args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel,
                         parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None,
                         factored_bootstrap=args.factored_bootstrap, scan_window=args.scan_window,
-                        scan_staggered=args.scan_staggered)
+                        scan_staggered=args.scan_staggered, plan_input_checkpoint_pairing=args.plan_input_checkpoint_pairing)
         refreshes = sum(frame["refreshes"] for frame in result["frames"])
         if args.gpu_moddown:
             result.update(verify_modulus_down(evaluator_log, args.gpu_moddown, refreshes))

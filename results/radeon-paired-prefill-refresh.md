@@ -87,6 +87,14 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=17GiB \
 	-run '^TestRadeonAdjacentCheckpointRenewal$' .
 ```
 
+### Budget same-block input and checkpoint pairing
+
+The compact time branch has both ciphertexts before it normalizes the incoming activation. A paired refresh can raise the input for normalization and renew the saved checkpoint for the scan. The residual still uses the original input ciphertext.
+
+Run the [full-generation verifier](verify-full-radeon.py) with `--plan-input-checkpoint-pairing` on a factored separate-refresh trace. The verifier checks the tokens and the original refresh counts before listing the eligible block and position for each pair. The first block already receives a fresh input in this workload, so it remains outside the pairing plan.
+
+The [verified four-reply trace](tuned-radeon-fused-moddown.json) renewed all 24 checkpoints at position five. The planner found 23 possible pairs. If all preserve the trained outputs, the renewal frame would use 36 model refreshes instead of the recorded 59. This is a work count from the reference trace. The paired input still needs to pass the encrypted normalization and recurrence checks.
+
 ### Reproduce the original-layout measurement
 
 Use the [pinned evaluator recipe](https://github.com/mbdalpha/radeon-fhe-llm/blob/cb31059081e9fe65f4950d2d422f9bb165632730/results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation) to prepare evaluator revision `8318ba6` and Lattigo v6.2.0 with the listed patches. Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) and set `reference` to its reference directory. Check the block-15 fixture digest against `fixture_sha256` in the [timed result](radeon-complex-paired-refresh-device.json). Use the same OpenCL environment and Radeon heartbeat as the evaluator recipe. Set `modfile` to the prepared module file and use an empty key directory on a local filesystem.
