@@ -175,5 +175,36 @@
       }
     },
     "trained_radeon_measurement_available": false
+  },
+  "smaller_channel_file_backed_shared_projection_replay": {
+    "scope": "Actual isolated worker invocation using archived block records and synthetic enrollment, device counters, and replies.",
+    "runner_sha256": "8c76131e04828bcb110751a21ecd3b4fd06db066d475d8a460b8be91ab117acf",
+    "replayed_replies": 2,
+    "archived_block_evaluations": 72,
+    "matched_encrypted_feedback_handoffs": 1,
+    "synthetic_enrollment_record_bytes": 7026112323,
+    "synthetic_channel_key_mapping_bytes": 742391808,
+    "channel_ring_degree": 32768,
+    "file_backed_refresh_cache": true,
+    "projection_modulus_down": {
+      "mode": "shared",
+      "mode_recorded": true,
+      "verified_block_applications": 48,
+      "evaluated_block_positions": 72,
+      "host_giant_step_conversions_per_position": 8,
+      "host_giant_step_conversions": 576
+    },
+    "capture_and_cli_progress_verified": true,
+    "rejected_controls": [
+      "standard enrollment in the smaller-ring mode",
+      "absent smaller-ring mapping",
+      "wrong channel ring degree",
+      "absent file-backed rotation mapping",
+      "stock conversion work in the shared path",
+      "omitted --small-channel-ring",
+      "omitted --file-backed-refresh-cache",
+      "omitted --projection-moddown"
+    ],
+    "trained_radeon_measurement_available": false
   }
 }
