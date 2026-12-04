@@ -1,0 +1,398 @@
+diff --git a/ckks/opencl.c b/ckks/opencl.c
+index 71bb0f7..58b3a97 100644
+--- a/ckks/opencl.c
++++ b/ckks/opencl.c
+@@ -5,12 +5,17 @@
+ #include <string.h>
+ #include "opencl.h"
+ 
++struct ProjectionBuffer {
++    cl_mem handle;
++    size_t words;
++};
++
+ struct ProjectionGPU {
+     cl_context context;
+     cl_command_queue queue;
+     cl_program program;
+     cl_kernel kernel;
+-    cl_mem rotations, diagonals, moduli, inverses, output;
++    struct ProjectionBuffer rotations, diagonals, moduli, inverses, output;
+     cl_uint degree, limbs, babies;
+     size_t poly_words, diagonal_words;
+     char name[256];
+@@ -18,11 +23,11 @@ struct ProjectionGPU {
+ 
+ void projection_close(ProjectionGPU *gpu) {
+     if (!gpu) return;
+-    if (gpu->rotations) clReleaseMemObject(gpu->rotations);
+-    if (gpu->diagonals) clReleaseMemObject(gpu->diagonals);
+-    if (gpu->moduli) clReleaseMemObject(gpu->moduli);
+-    if (gpu->inverses) clReleaseMemObject(gpu->inverses);
+-    if (gpu->output) clReleaseMemObject(gpu->output);
++    const cl_mem buffers[] = {gpu->rotations.handle, gpu->diagonals.handle, gpu->moduli.handle,
++        gpu->inverses.handle, gpu->output.handle};
++    for (size_t i = 0; i < sizeof(buffers) / sizeof(*buffers); ++i) {
++        if (buffers[i]) clReleaseMemObject(buffers[i]);
++    }
+     if (gpu->kernel) clReleaseKernel(gpu->kernel);
+     if (gpu->program) clReleaseProgram(gpu->program);
+     if (gpu->queue) clReleaseCommandQueue(gpu->queue);
+@@ -30,6 +35,46 @@ void projection_close(ProjectionGPU *gpu) {
+     free(gpu);
+ }
+ 
++int projection_reconfigure(ProjectionGPU *gpu, unsigned limbs, unsigned babies, unsigned diagonal_degree) {
++    if (!limbs || !babies || !diagonal_degree || gpu->degree % diagonal_degree) return CL_INVALID_VALUE;
++    size_t poly_words = (size_t)gpu->degree * limbs;
++    size_t diagonal_words = (size_t)diagonal_degree * limbs;
++    struct ProjectionBuffer *buffers[] = {&gpu->rotations, &gpu->diagonals, &gpu->moduli,
++        &gpu->inverses, &gpu->output};
++    const size_t words[] = {2 * babies * poly_words, babies * diagonal_words, limbs, limbs, 2 * poly_words};
++    const cl_mem_flags access[] = {CL_MEM_READ_ONLY, CL_MEM_READ_ONLY, CL_MEM_READ_ONLY,
++        CL_MEM_READ_ONLY, CL_MEM_WRITE_ONLY};
++    for (cl_uint i = 0; i < sizeof(buffers) / sizeof(*buffers); ++i) {
++        struct ProjectionBuffer *buffer = buffers[i];
++        if (buffer->words >= words[i]) continue;
++        cl_int rc;
++        cl_mem replacement = clCreateBuffer(gpu->context, access[i], words[i] * sizeof(uint64_t), NULL, &rc);
++        if (rc != CL_SUCCESS) return rc;
++        rc = clSetKernelArg(gpu->kernel, i, sizeof(replacement), &replacement);
++        if (rc != CL_SUCCESS) {
++            clReleaseMemObject(replacement);
++            return rc;
++        }
++        if (buffer->handle) clReleaseMemObject(buffer->handle);
++        buffer->handle = replacement;
++        buffer->words = words[i];
++    }
++    const cl_uint sizes[] = {gpu->degree, limbs, babies, diagonal_degree};
++    for (cl_uint i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
++        cl_int rc = clSetKernelArg(gpu->kernel, 5 + i, sizeof(cl_uint), &sizes[i]);
++        if (rc != CL_SUCCESS) return rc;
++    }
++    gpu->limbs = limbs;
++    gpu->babies = babies;
++    gpu->poly_words = poly_words;
++    gpu->diagonal_words = diagonal_words;
++    return CL_SUCCESS;
++}
++
++size_t projection_coefficient_capacity_bytes(const ProjectionGPU *gpu) {
++    return sizeof(uint64_t) * (gpu->rotations.words + gpu->diagonals.words + gpu->output.words);
++}
++
+ static cl_device_id find_gpu(const char *selection) {
+     cl_uint count;
+     if (clGetPlatformIDs(0, NULL, &count) != CL_SUCCESS) return NULL;
+@@ -73,10 +118,6 @@ ProjectionGPU *projection_open(const char *selection, const char *source, unsign
+         return NULL;
+     }
+     gpu->degree = degree;
+-    gpu->limbs = limbs;
+-    gpu->babies = babies;
+-    gpu->poly_words = (size_t)degree * limbs;
+-    gpu->diagonal_words = (size_t)diagonal_degree * limbs;
+     clGetDeviceInfo(device, CL_DEVICE_NAME, sizeof(gpu->name), gpu->name, NULL);
+     cl_int rc;
+     gpu->context = clCreateContext(NULL, 1, &device, NULL, NULL, &rc);
+@@ -94,27 +135,8 @@ ProjectionGPU *projection_open(const char *selection, const char *source, unsign
+     }
+     gpu->kernel = clCreateKernel(gpu->program, "project", &rc);
+     if (rc != CL_SUCCESS) goto fail;
+-    size_t poly = gpu->poly_words * sizeof(uint64_t);
+-    gpu->rotations = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, 2 * babies * poly, NULL, &rc);
+-    if (rc != CL_SUCCESS) goto fail;
+-    gpu->diagonals = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, babies * gpu->diagonal_words * sizeof(uint64_t), NULL, &rc);
+-    if (rc != CL_SUCCESS) goto fail;
+-    gpu->output = clCreateBuffer(gpu->context, CL_MEM_WRITE_ONLY, 2 * poly, NULL, &rc);
+-    if (rc != CL_SUCCESS) goto fail;
+-    gpu->moduli = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, limbs * sizeof(uint64_t), NULL, &rc);
++    rc = projection_reconfigure(gpu, limbs, babies, diagonal_degree);
+     if (rc != CL_SUCCESS) goto fail;
+-    gpu->inverses = clCreateBuffer(gpu->context, CL_MEM_READ_ONLY, limbs * sizeof(uint64_t), NULL, &rc);
+-    if (rc != CL_SUCCESS) goto fail;
+-    const cl_mem buffers[] = {gpu->rotations, gpu->diagonals, gpu->moduli, gpu->inverses, gpu->output};
+-    for (cl_uint i = 0; i < sizeof(buffers) / sizeof(*buffers); ++i) {
+-        rc = clSetKernelArg(gpu->kernel, i, sizeof(cl_mem), &buffers[i]);
+-        if (rc != CL_SUCCESS) goto fail;
+-    }
+-    const cl_uint sizes[] = {degree, limbs, babies, diagonal_degree};
+-    for (cl_uint i = 0; i < sizeof(sizes) / sizeof(*sizes); ++i) {
+-        rc = clSetKernelArg(gpu->kernel, 5 + i, sizeof(cl_uint), &sizes[i]);
+-        if (rc != CL_SUCCESS) goto fail;
+-    }
+     return gpu;
+ fail:
+     snprintf(error, error_size, "OpenCL initialization failed (%d)", rc);
+@@ -128,19 +150,19 @@ static cl_int upload(ProjectionGPU *gpu, cl_mem destination, size_t words, const
+ 
+ int projection_inputs(ProjectionGPU *gpu, const uint64_t *rotations,
+         const uint64_t *moduli, const uint64_t *inverses) {
+-    cl_int rc = upload(gpu, gpu->moduli, gpu->limbs, moduli);
+-    if (rc == CL_SUCCESS) rc = upload(gpu, gpu->inverses, gpu->limbs, inverses);
+-    if (rc == CL_SUCCESS) rc = upload(gpu, gpu->rotations, 2 * gpu->babies * gpu->poly_words, rotations);
++    cl_int rc = upload(gpu, gpu->moduli.handle, gpu->limbs, moduli);
++    if (rc == CL_SUCCESS) rc = upload(gpu, gpu->inverses.handle, gpu->limbs, inverses);
++    if (rc == CL_SUCCESS) rc = upload(gpu, gpu->rotations.handle, 2 * gpu->babies * gpu->poly_words, rotations);
+     return rc;
+ }
+ 
+ int projection_group(ProjectionGPU *gpu, const uint64_t *diagonals, uint64_t *output) {
+-    cl_int rc = upload(gpu, gpu->diagonals, gpu->babies * gpu->diagonal_words, diagonals);
++    cl_int rc = upload(gpu, gpu->diagonals.handle, gpu->babies * gpu->diagonal_words, diagonals);
+     if (rc != CL_SUCCESS) return rc;
+     size_t global = 2 * gpu->poly_words;
+     rc = clEnqueueNDRangeKernel(gpu->queue, gpu->kernel, 1, NULL, &global, NULL, 0, NULL, NULL);
+     if (rc != CL_SUCCESS) return rc;
+-    return clEnqueueReadBuffer(gpu->queue, gpu->output, CL_TRUE, 0, global * sizeof(*output), output, 0, NULL, NULL);
++    return clEnqueueReadBuffer(gpu->queue, gpu->output.handle, CL_TRUE, 0, global * sizeof(*output), output, 0, NULL, NULL);
+ }
+ 
+ const char *projection_name(const ProjectionGPU *gpu) { return gpu->name; }
+diff --git a/ckks/opencl.go b/ckks/opencl.go
+index bc5fbd1..eb4b2f4 100644
+--- a/ckks/opencl.go
++++ b/ckks/opencl.go
+@@ -43,6 +43,24 @@ func openGPU(name string, degree, limbs, babies, diagonalDegree int) (*gpuProjec
+ 
+ func (g *gpuProjection) close() { C.projection_close(g.device) }
+ 
++func (g *gpuProjection) reconfigure(limbs, babies, diagonalDegree int) error {
++	if g.limbs == limbs && g.babies == babies && g.diagonalPoly == diagonalDegree*limbs {
++		return nil
++	}
++	degree := g.poly / g.limbs
++	status := C.projection_reconfigure(g.device, C.uint(limbs), C.uint(babies), C.uint(diagonalDegree))
++	if status != 0 {
++		return fmt.Errorf("reconfigure CKKS projection: OpenCL %d", status)
++	}
++	g.poly, g.diagonalPoly = degree*limbs, diagonalDegree*limbs
++	g.babies, g.limbs = babies, limbs
++	return nil
++}
++
++func (g *gpuProjection) coefficientCapacityBytes() uint64 {
++	return uint64(C.projection_coefficient_capacity_bytes(g.device))
++}
++
+ func (g *gpuProjection) upload(rotations, moduli, inverses []uint64) error {
+ 	if len(rotations) != 2*g.babies*g.poly || len(moduli) != g.limbs || len(inverses) != g.limbs {
+ 		return fmt.Errorf("inconsistent CKKS rotation buffer dimensions")
+diff --git a/ckks/opencl.h b/ckks/opencl.h
+index 8468448..508b7ee 100644
+--- a/ckks/opencl.h
++++ b/ckks/opencl.h
+@@ -6,6 +6,9 @@
+ typedef struct ProjectionGPU ProjectionGPU;
+ ProjectionGPU *projection_open(const char *device, const char *source, unsigned degree,
+         unsigned limbs, unsigned babies, unsigned diagonal_degree, char *error, size_t error_size);
++/* Close the projection after a failed reconfiguration. */
++int projection_reconfigure(ProjectionGPU *gpu, unsigned limbs, unsigned babies, unsigned diagonal_degree);
++size_t projection_coefficient_capacity_bytes(const ProjectionGPU *gpu);
+ int projection_inputs(ProjectionGPU *gpu, const uint64_t *rotations,
+         const uint64_t *moduli, const uint64_t *inverses);
+ int projection_group(ProjectionGPU *gpu, const uint64_t *diagonals, uint64_t *output);
+diff --git a/ckks/opencl_gadget.go b/ckks/opencl_gadget.go
+index 8eabd16..74ac087 100644
+--- a/ckks/opencl_gadget.go
++++ b/ckks/opencl_gadget.go
+@@ -12,7 +12,6 @@ import (
+ )
+ 
+ type gadgetGPUState struct {
+-	gpu              *gpuProjection
+ 	ringQP           ringqp.Ring
+ 	inverseNTT       ring.Poly
+ 	moduli, inverses []uint64
+@@ -20,9 +19,10 @@ type gadgetGPUState struct {
+ }
+ 
+ type gadgetGPUWorkspace struct {
+-	device  string
+-	shapes  map[[2]int]*gadgetGPUState
+-	staging []uint64
++	device     string
++	projection *gpuProjection
++	shapes     map[[2]int]*gadgetGPUState
++	staging    []uint64
+ }
+ 
+ type gadgetGPUEvaluator struct {
+@@ -51,28 +51,25 @@ func (e *gadgetGPUEvaluator) shareWorkspace(eval *ckks.Evaluator) (*gadgetGPUEva
+ }
+ 
+ func (w *gadgetGPUWorkspace) close() {
+-	for _, shape := range w.shapes {
+-		shape.gpu.close()
++	if w.projection != nil {
++		w.projection.close()
++		w.projection = nil
+ 	}
+ 	clear(w.shapes)
+ 	w.staging = nil
+ }
+ 
+-func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error) {
++func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) *gadgetGPUState {
+ 	shape := [2]int{levelQ, levelP}
+ 	if state, ok := e.workspace.shapes[shape]; ok {
+-		return state, nil
++		return state
+ 	}
+ 	p := e.GetRLWEParameters()
+ 	moduli := slices.Concat(p.Q()[:levelQ+1], p.P()[:levelP+1])
+-	degree, count := p.N(), p.BaseRNSDecompositionVectorSize(levelQ, levelP)
+-	gpu, err := openGPU(e.workspace.device, degree, len(moduli), count, degree)
+-	if err != nil {
+-		return nil, err
+-	}
++	count := p.BaseRNSDecompositionVectorSize(levelQ, levelP)
+ 	ringQP := p.RingQP().AtLevel(levelQ, levelP)
+ 	state := &gadgetGPUState{
+-		gpu: gpu, moduli: moduli, inverses: make([]uint64, len(moduli)),
++		moduli: moduli, inverses: make([]uint64, len(moduli)),
+ 		ringQP: ringQP, inverseNTT: ring.Poly{Coeffs: make([][]uint64, levelQ+1)},
+ 		digits: make([]ringqp.Poly, count),
+ 	}
+@@ -86,7 +83,21 @@ func (e *gadgetGPUEvaluator) shape(levelQ, levelP int) (*gadgetGPUState, error)
+ 		state.inverses[i] = ring.GenMRedConstant(q)
+ 	}
+ 	e.workspace.shapes[shape] = state
+-	return state, nil
++	return state
++}
++
++func (w *gadgetGPUWorkspace) projectionFor(degree, limbs, digits int) (*gpuProjection, error) {
++	if w.projection == nil {
++		var err error
++		w.projection, err = openGPU(w.device, degree, limbs, digits, degree)
++		return w.projection, err
++	}
++	if err := w.projection.reconfigure(limbs, digits, degree); err != nil {
++		w.projection.close()
++		w.projection = nil
++		return nil, err
++	}
++	return w.projection, nil
+ }
+ 
+ func (w *gadgetGPUWorkspace) transferBuffers(words, digits int) (keys, input, output []uint64) {
+@@ -138,11 +149,12 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 		output.LevelP() < levelP || key.LevelQ() < levelQ {
+ 		return e.Evaluator.GadgetProductLazy(levelQ, input, key, output)
+ 	}
+-	state, err := e.shape(levelQ, levelP)
++	state := e.shape(levelQ, levelP)
++	degree := e.GetRLWEParameters().N()
++	gpu, err := e.workspace.projectionFor(degree, len(state.moduli), len(state.digits))
+ 	if err != nil {
+ 		return err
+ 	}
+-	degree := e.GetRLWEParameters().N()
+ 	words := degree * len(state.moduli)
+ 	// The blocking OpenCL transfers finish before another shape can use these buffers.
+ 	keys, packedDigits, product := e.workspace.transferBuffers(words, len(state.digits))
+@@ -166,12 +178,12 @@ func (e *gadgetGPUEvaluator) GadgetProductLazy(levelQ int, input ring.Poly, key
+ 	}
+ 	e.pack += time.Since(start)
+ 	start = time.Now()
+-	if err := state.gpu.upload(keys, state.moduli, state.inverses); err != nil {
++	if err := gpu.upload(keys, state.moduli, state.inverses); err != nil {
+ 		return fmt.Errorf("upload gadget key: %w", err)
+ 	}
+ 	e.keyUpload += time.Since(start)
+ 	start = time.Now()
+-	if err := state.gpu.group(packedDigits, product); err != nil {
++	if err := gpu.group(packedDigits, product); err != nil {
+ 		return fmt.Errorf("multiply gadget digits: %w", err)
+ 	}
+ 	e.groupTime += time.Since(start)
+diff --git a/ckks/opencl_gadget_staging_test.go b/ckks/opencl_gadget_staging_test.go
+index 535f7bb..aadc36f 100644
+--- a/ckks/opencl_gadget_staging_test.go
++++ b/ckks/opencl_gadget_staging_test.go
+@@ -26,8 +26,8 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	type gadgetLevels struct{ q, p int }
+-	levels := []gadgetLevels{{15, 4}, {26, 4}, {10, 2}, {14, 4}, {24, 4}, {25, 4},
+-		{15, 4}, {26, 4}, {14, 4}, {10, 2}, {24, 4}, {25, 4}}
++	levels := []gadgetLevels{{15, 4}, {26, 4}, {24, 2}, {14, 4}, {24, 4}, {25, 4},
++		{15, 4}, {26, 4}, {14, 4}, {24, 2}, {24, 4}, {25, 4}}
+ 	generator := rlwe.NewKeyGenerator(params)
+ 	var clients [2]*rlwe.Encryptor
+ 	var keys [2]map[gadgetLevels]*rlwe.GaloisKey
+@@ -63,6 +63,8 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 			}
+ 			backends := [2]*gadgetGPUEvaluator{owner, borrower}
+ 			compared, maxWords, separateWords := 0, 0, 0
++			maxDigitWords, maxProductWords := 0, 0
++			var projection *gpuProjection
+ 			visited := make(map[gadgetLevels]*gadgetGPUState)
+ 			for call := 0; call < len(backends)*len(levels); call++ {
+ 				index := call % len(backends)
+@@ -73,7 +75,8 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 				key := &keys[index][level].GadgetCiphertext
+ 				qx, px := levelQ+1, levelP+1
+ 				words := params.N() * (qx + px)
+-				staging := words * (3*((qx+px-1)/px) + 2)
++				digitWords := words * ((qx + px - 1) / px)
++				staging := 3*digitWords + 2*words
+ 				var existing *uint64
+ 				if len(workspace.staging) != 0 {
+ 					existing = &workspace.staging[0]
+@@ -93,6 +96,16 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 				if !want.Equal(got) {
+ 					t.Fatalf("gadget result changed at Q level %d and P level %d", levelQ, levelP)
+ 				}
++				if projection == nil {
++					projection = workspace.projection
++				} else if projection != workspace.projection {
++					t.Fatal("switching shapes replaced the OpenCL projection")
++				}
++				maxDigitWords, maxProductWords = max(maxDigitWords, digitWords), max(maxProductWords, 2*words)
++				expectedDeviceBytes := uint64(8 * (3*maxDigitWords + maxProductWords))
++				if bytes := projection.coefficientCapacityBytes(); bytes != expectedDeviceBytes {
++					t.Fatalf("device coefficient capacity is %d bytes, want %d", bytes, expectedDeviceBytes)
++				}
+ 				shape := workspace.shapes[[2]int{levelQ, levelP}]
+ 				checkReleasedGadgetRows(t, shape.inverseNTT.Coeffs)
+ 				for _, digit := range shape.digits {
+@@ -122,8 +135,9 @@ func TestRadeonGadgetStaging(t *testing.T) {
+ 					t.Fatal("gadget counters did not remain separate for both evaluators")
+ 				}
+ 			}
+-			t.Logf("device=%s products_per_evaluator=%d shared_shapes=%d compared_words=%d per_shape_words=%d staging_words=%d",
+-				strings.TrimSpace(device), len(levels), len(workspace.shapes), compared, separateWords, cap(workspace.staging))
++			t.Logf("device=%s products_per_evaluator=%d shared_shapes=%d compared_words=%d per_shape_words=%d staging_words=%d coefficient_capacity_bytes=%d",
++				strings.TrimSpace(device), len(levels), len(workspace.shapes), compared, separateWords,
++				cap(workspace.staging), projection.coefficientCapacityBytes())
+ 		})
+ 	}
+ }
+diff --git a/ckks/selector_refresh_workspace_test.go b/ckks/selector_refresh_workspace_test.go
+index 741be06..358eb70 100644
+--- a/ckks/selector_refresh_workspace_test.go
++++ b/ckks/selector_refresh_workspace_test.go
+@@ -23,8 +23,9 @@ func TestSelectorRefreshWorkspaceProfile(t *testing.T) {
+ 
+ func TestSelectorRefreshWorkspaceRelease(t *testing.T) {
+ 	shared := &gadgetGPUWorkspace{
+-		staging: make([]uint64, 4096),
+-		shapes:  map[[2]int]*gadgetGPUState{{1, 1}: {gpu: new(gpuProjection)}},
++		staging:    make([]uint64, 4096),
++		projection: new(gpuProjection),
++		shapes:     map[[2]int]*gadgetGPUState{{1, 1}: {}},
+ 	}
+ 	defer shared.close()
+ 	wide := &modulusDownEvaluator{
+@@ -35,7 +36,7 @@ func TestSelectorRefreshWorkspaceRelease(t *testing.T) {
+ 	if wide.gadgetGPUEvaluator != nil || wide.moddown != nil {
+ 		t.Fatal("the wide selector retained resources after releasing its borrow")
+ 	}
+-	if len(shared.shapes) != 1 || len(shared.staging) != 4096 {
++	if shared.projection == nil || len(shared.shapes) != 1 || len(shared.staging) != 4096 {
+ 		t.Fatal("the wide selector closed the shared session workspace")
+ 	}
+ }

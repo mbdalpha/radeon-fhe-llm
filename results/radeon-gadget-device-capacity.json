@@ -1,0 +1,79 @@
+{
+  "scope": "Reduced-ring CKKS check against Lattigo and a separate C OpenCL binding check with a mock driver. The production capacity calculation covers requested OpenCL coefficient buffers.",
+  "cpu_transfer_check": {
+    "ring_degree": 256,
+    "fresh_key_pairs": 3,
+    "evaluators_per_pair": 2,
+    "decomposition_modes": [
+      "serial",
+      "two-worker"
+    ],
+    "shared_shapes": 6,
+    "products_per_evaluator_per_mode": 12,
+    "matched_residue_words": 1990656,
+    "per_shape_coefficient_bytes": 6340608,
+    "host_staging_bytes": 1662976,
+    "modeled_device_coefficient_bytes": 1679360
+  },
+  "c_binding_check": {
+    "ring_degree": 16,
+    "successful_transfer_rounds": 7,
+    "rejected_bind_cases": 2,
+    "buffer_allocations_including_replacements": 15,
+    "live_buffers_after_close": 0
+  },
+  "production_capacity_model": {
+    "ring_degree": 65536,
+    "shapes": [
+      {
+        "level_q": 14,
+        "p_limbs": 5,
+        "decomposition_digits": 3,
+        "digits_bytes": 31457280,
+        "key_bytes": 62914560,
+        "product_bytes": 20971520
+      },
+      {
+        "level_q": 15,
+        "p_limbs": 5,
+        "decomposition_digits": 4,
+        "digits_bytes": 44040192,
+        "key_bytes": 88080384,
+        "product_bytes": 22020096
+      },
+      {
+        "level_q": 24,
+        "p_limbs": 5,
+        "decomposition_digits": 5,
+        "digits_bytes": 78643200,
+        "key_bytes": 157286400,
+        "product_bytes": 31457280
+      },
+      {
+        "level_q": 25,
+        "p_limbs": 5,
+        "decomposition_digits": 6,
+        "digits_bytes": 97517568,
+        "key_bytes": 195035136,
+        "product_bytes": 32505856
+      },
+      {
+        "level_q": 26,
+        "p_limbs": 5,
+        "decomposition_digits": 6,
+        "digits_bytes": 100663296,
+        "key_bytes": 201326592,
+        "product_bytes": 33554432
+      }
+    ],
+    "per_shape_device_coefficient_bytes": 1197473792,
+    "shared_device_coefficient_bytes": 335544320,
+    "saved_device_coefficient_bytes": 861929472,
+    "scope": "Retained byte capacity of key, digit and product arrays after visiting all five factored DFT shapes. Excludes small parameter arrays, transient replacement buffers, and driver allocations."
+  },
+  "radeon_device_check_passed": false,
+  "production_rss_vram_or_latency_measured": false,
+  "patch_sha256": "17a9d92b295ab8124814cad6270339775dbf18e58caa25a5ad62df17b1447d1d",
+  "cpu_model_sha256": "3d691bda6623da93567a081e2fba6517979f427d1e2a671ba9344ba65800bf39",
+  "c_check_sha256": "aa244cabf5f6fcdbfef8964cc9546ac75588a9683acb2600bc77ed8d81941c78"
+}

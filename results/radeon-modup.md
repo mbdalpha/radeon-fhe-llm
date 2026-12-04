@@ -166,6 +166,23 @@ The reduced-ring check alternated two independently keyed evaluators across six 
 
 Apply the [session workspace patch](radeon-gadget-session-workspace.patch) after the direct-decomposition patch. Use `TestSelectorRefreshWorkspaceProfile` for the parameter check and `TestRadeonGadgetStaging` for the transfer check.
 
+## Reuse the OpenCL allocation across modulus shapes
+
+The shared workspace uses one OpenCL context and kernel. Each coefficient buffer grows when a modulus shape needs more space. The upload and readback use the active dimensions. If a buffer or kernel argument update fails, the evaluator discards the context before it can dispatch another product.
+
+For the five degree-65,536 shapes, the calculated retained coefficient capacity falls from 1,142 MiB with one allocation per shape to 320 MiB with one resizable allocation. The calculation excludes temporary overlap during growth and driver memory. Radeon residency and token latency remain unmeasured. [Buffer calculations and check results](radeon-gadget-device-capacity.json)
+
+The reduced-ring check matched 1,990,656 residues against Lattigo across three independent key pairs and two decomposition modes. A separate C check used a mock OpenCL driver to verify the transfer lengths after shape changes and confirm buffer cleanup after failed binds. The hardware check is pending.
+
+Apply the [device-capacity patch](radeon-gadget-device-capacity.patch) after the session workspace patch. Repeat `TestRadeonGadgetStaging` on the Radeon or use the updated [CPU transfer model](radeon-gadget-device-capacity-cpu-model.go) with the reduced-ring procedure above. To run the C check, compile the patched `opencl.c` through the mock driver test. [C mock driver check](check-radeon-gadget-device-capacity.c)
+
+```bash
+cc -std=c99 -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+	-I "$evaluator/ckks/include" -I "$evaluator/ckks" \
+	"$patches/check-radeon-gadget-device-capacity.c" -o "$scratch/check-opencl-capacity"
+"$scratch/check-opencl-capacity"
+```
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)
