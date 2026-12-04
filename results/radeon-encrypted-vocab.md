@@ -555,11 +555,15 @@ The CPU preflight checked the shorter selector's final five folds on two held-ou
 
 A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed.
 
-In one RX 5700 XT run, the evaluator accepted one encrypted request, completed 72 block evaluations, and ran both full-vocabulary selections. The trace confirmed that the refreshed ciphertext from the first selection entered block zero of the follow-up pass. Each selection used 11 wide and 17 sparse refreshes. The model context recorded 4,760 GPU modulus-down conversions with zero fallbacks. The client rejected the first compact reply because one token digit fell outside its rounding interval. The client emitted no tokens, so correctness of both selections remains open. [Measured trace summary](radeon-autonomous-full-rejection.json)
+In an earlier RX 5700 XT run, the evaluator accepted one encrypted request, completed 72 block evaluations, and ran both full-vocabulary selections. The trace confirmed that the refreshed ciphertext from the first selection entered block zero of the follow-up pass. The client rejected the first compact reply because one token digit fell outside its rounding interval. The batch was withheld. [Earlier trace summary](radeon-autonomous-full-rejection.json)
+
+The instrumented RX 5700 XT run returned both reference tokens, 273 and 611, through separate client and evaluator processes. One encrypted client request supplied both prompt positions and evaluation keys. The evaluator completed 72 block evaluations and carried the first encrypted selection into the follow-up blocks. Each vocabulary selection used 11 wide and 17 sparse refreshes. The model context recorded 4,760 GPU modulus-down conversions with zero fallbacks. The client decoded both tokens with the original reply and both alternate formats after the evaluator exited. [Full-run measurements](radeon-autonomous-full-instrumented.json)
+
+The instrumented run took 4,451.33 seconds including setup and client verification. The two selectors took 561.50 and 598.88 seconds. The client measured a top-two projected score gap of 1.12 × 10⁻⁴ for the first reply. Its selection mask placed less than 2 × 10⁻⁸ weight on the runner-up. The largest displacement after reply ring switching was 0.00282 digit units. These measurements cover one public prompt. The earlier rejection remains unattributed.
 
 A diagnostic run encrypted a stored plaintext first-reply activation under a fresh key and ran the full 50,277-token Radeon projection and selector. The score winner, mask winner, and production compact format all selected token 273. The largest post-switch displacement was 7.54 × 10⁻⁵ digit units. Both alternate layouts also decoded token 273 at the same reply size. The diagnostic did not consume the encrypted prefill output or the rejected ciphertext. [Archived activation replay](radeon-autonomous-rounding-replay.json)
 
-In the stored scores, token 369 trailed 273 by 1.30 × 10⁻⁴. The two tokens share the second digit and differ by 96 in the first. In a normalized mask containing only these tokens, moving more than 0.26% of the weight to token 369 takes the first digit outside token 273's rounding interval. This is a calculation on the stored scores and encoding. The failed session's actual mask weights remain unknown.
+In the stored scores, token 369 trailed 273 by 1.30 × 10⁻⁴. The two tokens share the second digit and differ by 96 in the first. In a normalized mask containing only these tokens, moving more than 0.26% of the weight to token 369 takes the first digit outside token 273's rounding interval. This calculation uses the stored scores and encoding. The failed session's actual mask weights remain unknown.
 
 Reconstruct the shorter-selector evaluator from the public patches. The reconstructed runtime files match the source queued for the device run. The split-session tests also retain the existing optional memory diagnostic.
 
@@ -578,6 +582,12 @@ for patch in scale-aligned-14-prime seeded-session radeon-refresh trimmed-seeded
 done
 ```
 
+For the instrumented run, apply the [live stage diagnostic patch](radeon-autonomous-live-stages.patch) to the shorter-selector evaluator before building.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-autonomous-live-stages.patch"
+```
+
 Set `lattigo` to a writable copy of Lattigo v6.2.0. Generate its `modup_control.go` from the stock evaluator using the Python step in the [modulus-raise benchmark setup](radeon-modup.md#reproduce-the-modulus-raise-benchmark). Then apply the three Lattigo patches below in order. Use the same OpenCL environment as the full-generation check.
 
 ```bash
@@ -593,6 +603,19 @@ go -C "$evaluator/ckks" build -p 2 -modfile "$run/evaluator.mod" -o "$run/radeon
 ```
 
 Set `adapted` to the absolute path of the [wider normalization export](../README.md#export-the-wider-normalization-ranges). Start the [Radeon heartbeat](radeon-5700xt.md#reproduce-full-tuned-generation-with-radeon-key-switching). Run the two public replies through one encrypted request.
+
+For the instrumented run, initialize the encrypted diagnostic files before launching the client.
+
+```bash
+export RADEON_TEST_AUTONOMOUS_STAGE_FILE="$run/encrypted-stages.bin"
+export RADEON_TEST_AUTONOMOUS_SHADOW_FILE="$run/shadow-replies.bin"
+(
+	umask 077
+	: > "$RADEON_TEST_AUTONOMOUS_STAGE_FILE"
+	: > "$RADEON_TEST_AUTONOMOUS_SHADOW_FILE.37"
+	: > "$RADEON_TEST_AUTONOMOUS_SHADOW_FILE.48"
+)
+```
 
 ```bash
 set -o pipefail
@@ -617,7 +640,7 @@ For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifie
 
 A CPU check sent encrypted synthetic masks and evaluation keys to a separate process. The evaluator packed each reply and switched it to the client reply key. Both reply layouts sent 131,390 bytes per ciphertext. The client accepted the lightly contaminated token 273 with the two-slot format. The original format rejected that input. The two-slot format also rejected a 50/50 mixture of tokens 0 and 2, which the original format decoded as token 1. Both readers rejected a wrong layout, a truncated batch, and trailing data. The test also rejected a complete batch when the evaluator exit check failed. [Process test results](radeon-compact-reply-wire.json)
 
-The two-slot format encodes three radix-37 digits and a weighted squared norm. The client checks the squared distance to the rounded token. This control uses synthetic masks and preconfigured reply formats. A separate signed-mask control passed that check with zero weight on the decoded token. The check provides a concentration bound only for normalized, nonnegative masks. The autonomous selector still needs end-to-end validation on its own encrypted masks.
+The two-slot format encodes three radix-37 digits and a weighted squared norm. The client checks the squared distance to the rounded token. This control uses synthetic masks and preconfigured reply formats. A separate signed-mask control passed that check with zero weight on the decoded token. The check provides a concentration bound only for normalized, nonnegative masks.
 
 #### Sum both reply slots with one rotation tree
 

@@ -28,6 +28,7 @@ This research project adapts the 405M-parameter FHE-SSM checkpoint to run on enc
 - [x] Select from all 50,277 encrypted scores on Radeon and produce both an encrypted embedding and a compact reply for one trained score fixture. [Full-vocabulary device result](results/radeon-encrypted-vocab.md#produce-feedback-and-a-compact-reply-from-all-encrypted-scores)
 - [x] Project a trained hidden activation, select from the full encrypted vocabulary, and feed the encrypted embedding into the trained first block. [Combined Radeon device result](results/radeon-encrypted-vocab.md#connect-the-encrypted-vocabulary-to-the-recurrent-block)
 - [x] Run two encrypted candidate-score requests through a separate evaluator and decode compact replies with a client-held key. [Split selection test](results/radeon-encrypted-vocab.md#send-two-encrypted-score-requests-to-a-separate-evaluator)
+- [x] Match two full-model tokens from one encrypted request on the RX 5700 XT, with token selection and feedback inside the evaluator. [Full-model autonomous run](results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation)
 - [x] Reproduce the pinned modulus checks from the evaluator's parameter report. [Parameter check](results/radeon-5700xt.md#reproduce-the-modulus-check)
 - [ ] Complete the security estimates and independently review the private-prompt protocol.
 

@@ -1,0 +1,137 @@
+{
+  "scope": "One instrumented public prompt, two autonomous replies, and client-side diagnostics on the RX 5700 XT.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "prompt_token_ids": [
+    510,
+    7773
+  ],
+  "expected_token_ids": [
+    273,
+    611
+  ],
+  "observed_token_ids": [
+    273,
+    611
+  ],
+  "model_blocks": 24,
+  "expected_wide_and_sparse_refreshes_per_reply": [
+    11,
+    17
+  ],
+  "checked_trace_events": 83,
+  "trace_errors": [],
+  "encrypted_client_requests": 1,
+  "encrypted_client_request_bytes": [
+    6640234179
+  ],
+  "completed_block_evaluations": 72,
+  "expected_block_evaluations": 72,
+  "matched_encrypted_feedback_handoffs": 1,
+  "wide_and_sparse_selection_refreshes_by_reply": [
+    [
+      11,
+      17
+    ],
+    [
+      11,
+      17
+    ]
+  ],
+  "vocabulary_projection_groups_by_reply": [
+    32,
+    32
+  ],
+  "model_context_gpu_modulus_down": [
+    {
+      "conversions": 4760,
+      "fallbacks": 0
+    }
+  ],
+  "client_evaluator_process_succeeded": true,
+  "elapsed_seconds_including_key_setup": 4451.332827332997,
+  "recorded_phases_by_reply": [
+    {
+      "encrypted_model_positions": 2,
+      "block_preparation_seconds": 81.622,
+      "block_refresh_seconds": 945.653,
+      "block_evaluation_seconds_including_refresh": 1717.918,
+      "vocabulary_projection_seconds": 13.914,
+      "selector_seconds": 561.504
+    },
+    {
+      "encrypted_model_positions": 1,
+      "block_preparation_seconds": 196.327,
+      "block_refresh_seconds": 546.108,
+      "block_evaluation_seconds_including_refresh": 1093.576,
+      "vocabulary_projection_seconds": 14.104,
+      "selector_seconds": 598.88
+    }
+  ],
+  "wall_seconds_outside_recorded_phases": 173.488,
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "client_head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "fits_sha256": "10e5d0d2fed6870338e2e534146abd0fc0f8b091e702653ed26b4a0f9390b3ce",
+  "binary_sha256": "a86e74485c4de8d39068cec7967b034796c9a4b3d40df08325846c272faa042e",
+  "proof_checker_sha256": "6263e6fc27a17c0bac8be331e1990c1a43fd57b26bc3abab2449c14a8423d1c4",
+  "passed": true,
+  "client_diagnostics": {
+    "decryption_after_evaluator_exit": true,
+    "reply_codecs_accepted_complete_batch": {
+      "legacy": true,
+      "radix_37": true,
+      "radix_48": true
+    },
+    "reply_stages": [
+      {
+        "reply": 1,
+        "expected_token": 273,
+        "decoded_tokens_by_stage": {
+          "vocabulary_projection": 273,
+          "selection_mask": 273,
+          "mask_weighted_digits": 273,
+          "encrypted_digit_reduction": 273,
+          "reply_ring_switch": 273
+        },
+        "projected_runner_up": 369,
+        "projected_top_two_gap": 0.00011198705833301119,
+        "projected_winner_mask_weight": 0.9999997587540663,
+        "projected_runner_up_mask_weight": 1.851610153452926e-08,
+        "mask_winner_weight": 0.9999997587540663,
+        "mask_l1_to_winner": 1.5165581279222438e-06,
+        "mask_mass": 0.9999996273944625,
+        "legacy_reply_matches_reference": true,
+        "first_stage_different_from_reference": null,
+        "post_switch_digit_displacements_from_reference": [
+          -0.002819076180458069,
+          0.002210751175880432
+        ]
+      },
+      {
+        "reply": 2,
+        "expected_token": 611,
+        "decoded_tokens_by_stage": {
+          "vocabulary_projection": 611,
+          "selection_mask": 611,
+          "mask_weighted_digits": 611,
+          "encrypted_digit_reduction": 611,
+          "reply_ring_switch": 611
+        },
+        "projected_runner_up": 367,
+        "projected_top_two_gap": 0.0004939628297832752,
+        "projected_winner_mask_weight": 1.0000003375646949,
+        "projected_runner_up_mask_weight": -1.1700946160962989e-08,
+        "mask_winner_weight": 1.0000003375646949,
+        "mask_l1_to_winner": 1.309483560371807e-06,
+        "mask_mass": 1.0000004765180115,
+        "legacy_reply_matches_reference": true,
+        "first_stage_different_from_reference": null,
+        "post_switch_digit_displacements_from_reference": [
+          -0.00010904669761657715,
+          -0.002775348722934723
+        ]
+      }
+    ]
+  }
+}
