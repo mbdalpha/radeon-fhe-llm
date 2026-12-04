@@ -220,7 +220,7 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-fixed-point-selector.py "$s
 
 The OpenFHE probe encrypts eight scores from the start of the final eight waves. Each input keeps the four strongest and four weakest scores from one archived tail. The three cases come from two source rows and include the closest stressed comparison. Two fresh-key sessions matched all six winners. The smallest top-two gap was 1.10 × 10⁻⁵. The returned encrypted mask selected eight values from the trained tied embedding, with a maximum error of 2.84 × 10⁻⁷ across all 48 checked values. [Ciphertext probe results](radeon-openfhe-tail.json)
 
-The single-worker CPU timer covers the OpenFHE argmax, including the CKKS-to-FHEW and FHEW-to-CKKS conversions. The six cases took 0.911–1.158 s each. Key setup, fresh encryption, the embedding slice, and client checks have separate costs. The probe uses the library's TOY FHEW profile, CKKS ring degree 2,048, and a configured comparison modulus of 2,048. The FHEW context's nominal plaintext capacity is 4,096. The trained 256-score tier, the full embedding, and any Radeon speed gain require separate checks. [OpenFHE switching example](https://github.com/openfheorg/openfhe-python/blob/main/examples/pke/scheme-switching.py)
+The single-worker CPU timer covers the OpenFHE argmax, including the CKKS-to-FHEW and FHEW-to-CKKS conversions. The six cases took 0.911–1.158 s each. Key setup, fresh encryption, the embedding slice, and client checks have separate costs. The probe uses the library's TOY FHEW profile, CKKS ring degree 2,048, and a configured comparison modulus of 2,048. The FHEW context's nominal plaintext capacity is 4,096. The trained 256-score tier and any Radeon speed gain require separate checks. [OpenFHE switching example](https://github.com/openfheorg/openfhe-python/blob/main/examples/pke/scheme-switching.py)
 
 Use Python 3.12 with OpenFHE 1.6.1.0.24.4 available on the module path. Set `head` to the archived client-head export. Write the tail fixture to private scratch because it contains scores and token indices from the archived rows. [OpenFHE wheel](https://pypi.org/project/openfhe/1.6.1.0.24.4/)
 
@@ -229,4 +229,20 @@ OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-fixed-point-selector.py "$s
 	--tail-fixture "$run/tail-fixture.json"
 OMP_NUM_THREADS=1 python3 results/bench-radeon-openfhe-tail.py "$run/tail-fixture.json" \
 	--head "$head" --toy --ring-degree 2048 --cases 3
+```
+
+### Pack the complete embedding in one ciphertext
+
+The mask returned from FHEW repeats across the CKKS slots. A baby-step giant-step projection uses those repetitions to put all 1,024 tied-embedding values into one ciphertext. For eight candidates, it takes four rotations, eight ciphertext-plaintext products, and one rescale. Argmax and feedback both finish before diagnostic decryption.
+
+Two fresh-key CPU sessions matched all six winners across the same three scenarios. The largest error across 6,144 embedding values was 1.86 × 10⁻⁶ against the trained winning embedding and 1.35 × 10⁻¹⁰ against the embedding weighted by the decoded mask. The projection preserves the mask's accuracy closely on these inputs. The full 256-score tail, the parameter profile intended for deployment, and stable recurrent feedback on the Radeon still need validation. [Packed embedding results](radeon-openfhe-packed-embedding.json)
+
+Run the probe twice to repeat the fresh-key checks.
+
+```bash
+for session in 0 1; do
+	OMP_NUM_THREADS=1 python3 results/bench-radeon-openfhe-tail.py "$run/tail-fixture.json" \
+		--head "$head" --toy --ring-degree 2048 --cases 3 --packed-embedding \
+		> "$run/packed-embedding-$session.json"
+done
 ```
