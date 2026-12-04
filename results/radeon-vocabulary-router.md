@@ -246,3 +246,16 @@ for session in 0 1; do
 		> "$run/packed-embedding-$session.json"
 done
 ```
+
+### Check a single native blind rotation per sign
+
+Lattigo can extract a coefficient and apply a sign lookup with one blind rotation. It first switches the coefficient modulus to twice the rotation ring degree. Its implementation rounds each mask coefficient and moves nonzero even residues to the next odd residue. With the Radeon profile's weight-192 secret, the conservative bound is 288.5 rotation cells per comparison. Choosing the nearest odd residue would lower that bound to 192.5 cells. [Lattigo v6.2.0 blind rotation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rgsw/blindrot/evaluator.go)
+
+The closest normalized comparison in the stressed archive gives a positive phase of 5.75 cells at degree 1,024. Of 256 synthetic samples at that phase, the stock rounding rule yielded 39 negative phases and eight zero phases. Nearest-odd rounding also produced sign flips. The synthetic replay isolates coefficient rounding before lookup and does not estimate an encrypted token error rate.
+
+The interval check allows 6 × 10⁻⁶ error per input score and assumes exact selection after each sign. With ranges fitted per wave, degree 65,536 was the smallest tested degree that certified all six calibration rows. One held-out row exceeded the calibrated lookup range. Restricting blind rotation to the final comparison had the same calibration degree and held-out range failure. Keep the higher-precision OpenFHE path for the full tail test. The native one-rotation path would need a new range or precision profile before Radeon integration. [Coefficient replay and interval results](radeon-native-sign.json)
+
+```bash
+python3 results/screen-radeon-native-sign.py "$run/tail-fixture.json" \
+	> "$run/native-sign.json"
+```

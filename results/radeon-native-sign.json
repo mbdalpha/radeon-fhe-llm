@@ -1,0 +1,677 @@
+{
+  "scope": "Integer modulus switching of synthetic RLWE coefficients and plaintext interval bounds for a single blind rotation per sign. The input fixture has an ideal eight-wave prefix; suffix checks fold additional waves exactly. No CKKS transforms, key switching, FHE evaluation, or device time were measured.",
+  "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+  "source_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "model_q0": 8796090007553,
+  "ternary_secret_weight": 192,
+  "absolute_input_error_per_score": 6e-06,
+  "absolute_phase_error_bound_cells": {
+    "force_odd": 288.5,
+    "nearest_odd": 192.5
+  },
+  "calibration_rows": 6,
+  "heldout_rows": 4,
+  "uniform_half_range": 0.015625,
+  "per_wave_half_ranges": [
+    0.0078125,
+    0.00390625,
+    0.00390625,
+    0.00390625,
+    0.00390625,
+    0.001953125,
+    0.00390625,
+    0.0009765625
+  ],
+  "interval_results": [
+    {
+      "degree": 1024,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 6
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 6
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      }
+    },
+    {
+      "degree": 2048,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 6
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 6
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      }
+    },
+    {
+      "degree": 4096,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 6
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 1,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 6
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      }
+    },
+    {
+      "degree": 8192,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 1,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 5
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 4
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 1,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 1,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 2
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 2
+          }
+        }
+      }
+    },
+    {
+      "degree": 16384,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 0,
+            "winner_ambiguous": 6,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 1,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 4,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 0,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 2
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 2,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 2,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 5,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 2,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 1
+          }
+        }
+      }
+    },
+    {
+      "degree": 32768,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 2,
+            "winner_ambiguous": 4,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 2,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 5,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 2,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 1
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 3,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 2,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 5,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 1
+          }
+        }
+      }
+    },
+    {
+      "degree": 65536,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 3,
+            "winner_ambiguous": 3,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 2,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 6,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 1
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 4,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 6,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 1
+          }
+        }
+      }
+    },
+    {
+      "degree": 131072,
+      "force_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 4,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 6,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 1
+          }
+        }
+      },
+      "nearest_odd": {
+        "uniform": {
+          "calibration": {
+            "winner_certified": 4,
+            "winner_ambiguous": 2,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 1,
+            "outside_lut_range": 0
+          }
+        },
+        "per_wave": {
+          "calibration": {
+            "winner_certified": 6,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 0
+          },
+          "heldout": {
+            "winner_certified": 3,
+            "winner_ambiguous": 0,
+            "outside_lut_range": 1
+          }
+        }
+      }
+    }
+  ],
+  "smallest_degree_certified_on_calibration_per_wave_ranges": [
+    {
+      "switched_comparisons": 1,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 3,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 7,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 15,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 31,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 63,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 127,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    },
+    {
+      "switched_comparisons": 255,
+      "force_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      },
+      "nearest_odd": {
+        "degree": 65536,
+        "heldout_certified": 3
+      }
+    }
+  ],
+  "coefficient_rounding_replay": {
+    "samples_per_degree": 256,
+    "seed": 23,
+    "smallest_normalized_gap": 0.011235103350534459,
+    "half_range": 0.0009765625,
+    "degrees": [
+      {
+        "degree": 1024,
+        "ideal_positive_phase_cells": 5.752372915504995,
+        "force_odd": {
+          "negative_phases": 39,
+          "zero_phases": 8,
+          "maximum_absolute_error_cells": 23.752372915504996
+        },
+        "nearest_odd": {
+          "negative_phases": 57,
+          "zero_phases": 9,
+          "maximum_absolute_error_cells": 26.752372915504996
+        }
+      },
+      {
+        "degree": 2048,
+        "ideal_positive_phase_cells": 11.50474583100999,
+        "force_odd": {
+          "negative_phases": 13,
+          "zero_phases": 2,
+          "maximum_absolute_error_cells": 22.49525416899001
+        },
+        "nearest_odd": {
+          "negative_phases": 19,
+          "zero_phases": 6,
+          "maximum_absolute_error_cells": 21.50474583100999
+        }
+      },
+      {
+        "degree": 4096,
+        "ideal_positive_phase_cells": 23.00949166201998,
+        "force_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 19.00949166201998
+        },
+        "nearest_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 22.00949166201998
+        }
+      },
+      {
+        "degree": 8192,
+        "ideal_positive_phase_cells": 46.01898332403996,
+        "force_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 25.018983324039958
+        },
+        "nearest_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 25.018983324039958
+        }
+      },
+      {
+        "degree": 16384,
+        "ideal_positive_phase_cells": 92.03796664807992,
+        "force_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 31.962033351920084
+        },
+        "nearest_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 21.962033351920084
+        }
+      },
+      {
+        "degree": 32768,
+        "ideal_positive_phase_cells": 184.07593329615983,
+        "force_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 20.924066703840168
+        },
+        "nearest_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 27.075933296159832
+        }
+      },
+      {
+        "degree": 65536,
+        "ideal_positive_phase_cells": 368.15186659231966,
+        "force_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 27.848133407680336
+        },
+        "nearest_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 23.151866592319664
+        }
+      },
+      {
+        "degree": 131072,
+        "ideal_positive_phase_cells": 736.3037331846393,
+        "force_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 21.303733184639327
+        },
+        "nearest_odd": {
+          "negative_phases": 0,
+          "zero_phases": 0,
+          "maximum_absolute_error_cells": 32.30373318463933
+        }
+      }
+    ]
+  }
+}
