@@ -1,5 +1,5 @@
 {
-  "scope": "Float64 replay through the trained vocabulary and tied embedding, a CKKS check of the degree-31 loss polynomial, and reduced-ring CPU checks with real bootstrap. Full-ring Radeon timings remain pending.",
+  "scope": "Float64 replay through the trained vocabulary and tied embedding, reduced-ring CPU checks, and a production-ring Radeon comparison of the selector tail.",
   "score_archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
   "additional_fixture_sha256": "57fd64be976f5c5d137153fae1713dd8969e46a09d99ae265e4c452c1b5ccdcd",
   "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
@@ -380,5 +380,128 @@
         }
       }
     ]
+  },
+  "radeon_device_precision": {
+    "archive_sha256": "5d64cf9a314261249c3aeb34544eca8fa0327c86e1bd9a1850e192c0ddf54a4b",
+    "candidate_polynomial": "degree 31 before row products",
+    "checks": [
+      {
+        "arm": "packed",
+        "case": 0,
+        "refreshes": 3,
+        "mask_l1_error": 8.675144893060818e-07,
+        "embedding_max_error": 1.0532252998862421e-07,
+        "selector_seconds": 46.353848274,
+        "max_repeated_mask_error": 4.275402185037276e-07,
+        "passed_precision": true
+      },
+      {
+        "arm": "packed-shallow",
+        "case": 0,
+        "refreshes": 2,
+        "mask_l1_error": 2.0183742114141202e-07,
+        "embedding_max_error": 8.11393957468562e-08,
+        "selector_seconds": 36.414230485,
+        "max_repeated_mask_error": 8.517135190115126e-08,
+        "passed_precision": true
+      },
+      {
+        "arm": "packed-shallow",
+        "case": 1,
+        "refreshes": 2,
+        "mask_l1_error": 2.785298321978959e-07,
+        "embedding_max_error": 9.638241639157093e-08,
+        "selector_seconds": 38.053321445,
+        "max_repeated_mask_error": 1.6073140798561464e-07,
+        "passed_precision": true
+      },
+      {
+        "arm": "packed",
+        "case": 1,
+        "refreshes": 3,
+        "mask_l1_error": 4.7155396733957683e-07,
+        "embedding_max_error": 7.514876734164864e-08,
+        "selector_seconds": 52.936055553,
+        "max_repeated_mask_error": 5.447948633831953e-08,
+        "passed_precision": true
+      },
+      {
+        "arm": "packed",
+        "case": 2,
+        "refreshes": 3,
+        "mask_l1_error": 0.03327829197917036,
+        "embedding_max_error": 0.002138564904638164,
+        "selector_seconds": 51.70609252,
+        "max_repeated_mask_error": 0.033244293090319794,
+        "passed_precision": false
+      },
+      {
+        "arm": "packed-shallow",
+        "case": 2,
+        "refreshes": 2,
+        "mask_l1_error": 2.506865126127309e-07,
+        "embedding_max_error": 1.0651623441468895e-07,
+        "selector_seconds": 36.578502583,
+        "max_repeated_mask_error": 8.824547143142797e-08,
+        "passed_precision": true
+      },
+      {
+        "arm": "packed-shallow",
+        "case": 3,
+        "refreshes": 2,
+        "mask_l1_error": 2.1657186383820347e-07,
+        "embedding_max_error": 8.176274237696257e-08,
+        "selector_seconds": 34.049254624,
+        "max_repeated_mask_error": 8.910418136468966e-08,
+        "passed_precision": true
+      },
+      {
+        "arm": "packed",
+        "case": 3,
+        "refreshes": 3,
+        "mask_l1_error": 4.852418100253304e-07,
+        "embedding_max_error": 8.449347314935712e-08,
+        "selector_seconds": 49.207366145,
+        "max_repeated_mask_error": 5.0922640182750994e-08,
+        "passed_precision": true
+      }
+    ],
+    "control": "packed",
+    "control_precision_required": false,
+    "device": "RX 5700 XT",
+    "gpu_gadget_products": 550,
+    "gpu_modulus_down_calls": 850,
+    "gpu_modulus_down_fallbacks": 0,
+    "packed_mask_polynomial": "cubic smoothstep",
+    "passed": true,
+    "ring_degree": 65536,
+    "serial_final_refresh_added": false,
+    "warmup_pairs_excluded": 1,
+    "scope": "Matched selector tails on 32 trained score candidates at production ring degree. The prefix is computed in floating point. The timer covers mask computation and excludes key setup, encryption, embedding projection, and decryption.",
+    "fixture_sha256": "3d956cb0212b9aac866c5def38af524c860fcb67883d8df2cfa95da76347e411",
+    "case_metadata": [
+      {
+        "split": "calibration",
+        "row": 5,
+        "stress": 6e-06
+      },
+      {
+        "split": "calibration",
+        "row": 5,
+        "stress": 0.0
+      },
+      {
+        "split": "heldout",
+        "row": 2,
+        "stress": 6e-06
+      },
+      {
+        "split": "heldout",
+        "row": 2,
+        "stress": 0.0
+      }
+    ],
+    "checked_embedding_channels_per_arm": 1024,
+    "full_generation_measured": false
   }
 }

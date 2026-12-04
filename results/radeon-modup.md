@@ -241,7 +241,13 @@ The [prototype](radeon-compact-projection-coefficients-test.patch) stores signed
 
 The CPU test sampled three groups from each of the four projections in trained block 15. All samples fit four bytes per coefficient. The combined payload fell from 75 MiB to 7.5 MiB, and restoration reproduced all 9,830,400 reference residues across the sampled groups. In-memory restoration finished sooner in all 72 timed pairs. Median paired reductions ranged from 43.3% to 60.2% by projection. [Trained projection measurements](radeon-compact-projection-coefficients.json)
 
-Apply the test patch to the [autonomous evaluator](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Run `TestCompactProjectionCoefficientRoundTrip` for the synthetic check. Set `RADEON_COMPACT_PROJECTION_MODEL` to a public trained block file and run `TestCompactProjectionCoefficients` for the sampled projection comparison. The timer compares in-memory reconstruction with encoding from resident floating-point weights. Disk I/O and full-evaluator integration remain open.
+Apply the test patch to the [autonomous evaluator](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Run `TestCompactProjectionCoefficientRoundTrip` for the synthetic check. Set `RADEON_COMPACT_PROJECTION_MODEL` to a public trained block file and run `TestCompactProjectionCoefficients` for the sampled projection comparison. The timer compares in-memory reconstruction with encoding from resident floating-point weights.
+
+### Enable compact archives in the evaluator
+
+Apply the [compact archive evaluator patch](radeon-compact-projection-cache.patch) to the [signed-bit evaluator build](radeon-signed-bit-live-stages.md). Set `RADEON_COMPACT_PROJECTION_CACHE_DIR` on the evaluator to enable archives for compact time mixing and packed channels. The cache key identifies the public model block, projection, and CKKS parameters. The evaluator checks the archive checksum before use. It rebuilds a damaged archive from the public model and publishes the replacement atomically.
+
+The evaluator restores one diagonal group into the existing buffer at a time. Run `TestCompactProjectionArchiveRoundTrip` to check both coefficient widths, warm reuse, and recovery after truncation. For an encrypted two-block comparison, run `TestSplitSessionCarriesState` twice on trained blocks 15 and 16 from the packed lookahead pilot. Use the same input fixtures and evaluator build for both runs. Enable the compact archive for the second session with an empty archive directory. Its first frame should write four archives per block, and its second frame should reuse all four. The archive round-trip passed in the reduced CPU harness. Full-package and RX 5700 XT comparisons are queued.
 
 ## Defer Montgomery reduction in the projection kernel
 

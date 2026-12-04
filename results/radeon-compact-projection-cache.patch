@@ -1,0 +1,667 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index ce613f1..e8d4a3d 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -224,6 +224,10 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ }
+ 
+ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
++	return prepareBlockWithCompactCache(params, f, gpus, compactFit, packed, nil)
++}
++
++func prepareBlockWithCompactCache(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices, cache *compactProjectionCache) (blockEvaluator, error) {
+ 	var b blockEvaluator
+ 	if f.parallelBranches {
+ 		if compactFit == nil || packed == nil {
+@@ -237,7 +241,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 		b.parallelBranches = true
+ 	}
+ 	if compactFit != nil {
+-		compact, err := newCompactTimeMix(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel])
++		compact, err := newCompactTimeMixWithCache(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel], cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+@@ -260,7 +264,7 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 	}
+ 	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
+ 	if packed != nil {
+-		channel, err := preparePackedChannel(params, f, blockBaby)
++		channel, err := preparePackedChannelWithCache(params, f, blockBaby, cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+diff --git a/ckks/block_fixture.go b/ckks/block_fixture.go
+index 744dcbe..caa980e 100644
+--- a/ckks/block_fixture.go
++++ b/ckks/block_fixture.go
+@@ -28,6 +28,7 @@ const (
+ 
+ type blockWeights struct {
+ 	parallelBranches      bool
++	weightDigest          [32]byte
+ 	width, hidden         int
+ 	time                  timeMixWeights
+ 	timeGain, channelGain []float64
+@@ -136,6 +137,7 @@ func readBlock(path, tag string) (blockFixture, error) {
+ 	if _, err := reader.ReadByte(); err != io.EOF {
+ 		return f, fmt.Errorf("unexpected trailing block data or read failure: %v", err)
+ 	}
+-	f.digest = fmt.Sprintf("%x", digest.Sum(nil))
++	copy(f.weightDigest[:], digest.Sum(nil))
++	f.digest = fmt.Sprintf("%x", f.weightDigest)
+ 	return f, nil
+ }
+diff --git a/ckks/compact_projection_cache.go b/ckks/compact_projection_cache.go
+new file mode 100644
+index 0000000..a97c7bc
+--- /dev/null
++++ b/ckks/compact_projection_cache.go
+@@ -0,0 +1,259 @@
++package main
++
++import (
++	"bytes"
++	"crypto/sha256"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"io"
++	"math"
++	"math/bits"
++	"os"
++	"path/filepath"
++	"slices"
++
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const compactProjectionCacheEnv = "RADEON_COMPACT_PROJECTION_CACHE_DIR"
++const compactProjectionHeaderSize = 2 * sha256.Size
++
++var errInvalidCompactProjection = errors.New("invalid compact projection archive")
++var errCompactProjectionRange = errors.New("compact projection coefficient exceeds supported range")
++
++type compactDiagonalGroup struct {
++	payload []byte
++	width   int
++}
++
++type compactProjectionCache struct {
++	dir           string
++	modelDigest   [32]byte
++	created, hits int
++}
++
++func (c *compactProjectionCache) packer(name string) projectionPacker {
++	if c == nil {
++		return packProjectionDiagonals
++	}
++	return func(p *projection, weight func(int, int) complex128) (*projection, error) {
++		key, err := c.key(p, name)
++		if err != nil {
++			return nil, err
++		}
++		path := filepath.Join(c.dir, fmt.Sprintf("%x.rcpc", key))
++		groups := p.inputs / p.baby
++		words := p.baby * 2 * p.slots
++		p.archivedDiagonals, err = readCompactProjection(path, key, groups, words)
++		if err == nil {
++			c.hits++
++			return p, nil
++		}
++		if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errInvalidCompactProjection) {
++			return nil, fmt.Errorf("read %s projection archive: %w", name, err)
++		}
++		payload, err := encodeCompactProjection(p, weight)
++		if errors.Is(err, errCompactProjectionRange) {
++			return packProjectionDiagonals(p, weight)
++		}
++		if err != nil {
++			return nil, fmt.Errorf("encode %s projection archive: %w", name, err)
++		}
++		p.archivedDiagonals, err = compactDiagonalGroups(payload, groups, words)
++		if err != nil {
++			return nil, err
++		}
++		if err := writeCompactProjection(path, key, payload); err != nil {
++			return nil, fmt.Errorf("write %s projection archive: %w", name, err)
++		}
++		c.created++
++		return p, nil
++	}
++}
++
++func (c *compactProjectionCache) key(p *projection, name string) ([32]byte, error) {
++	parameters, err := p.params.MarshalBinary()
++	if err != nil {
++		return [32]byte{}, err
++	}
++	scale, err := p.diagonalScale().MarshalBinary()
++	if err != nil {
++		return [32]byte{}, err
++	}
++	hash := sha256.New()
++	fmt.Fprintf(hash, "rcpc1 %s %d %d %d %d %d\n", name, p.slots, p.inputs, p.stride, p.baby, p.level)
++	hash.Write(c.modelDigest[:])
++	parameterDigest := sha256.Sum256(parameters)
++	hash.Write(parameterDigest[:])
++	hash.Write(scale)
++	return [32]byte(hash.Sum(nil)), nil
++}
++
++func readCompactProjection(path string, key [32]byte, groups, words int) ([]compactDiagonalGroup, error) {
++	file, err := os.Open(path)
++	if err != nil {
++		return nil, err
++	}
++	defer file.Close()
++	info, err := file.Stat()
++	if err != nil {
++		return nil, err
++	}
++	minSize := int64(compactProjectionHeaderSize + groups*(1+4*words))
++	maxSize := int64(compactProjectionHeaderSize + groups*(1+8*words))
++	if !info.Mode().IsRegular() || info.Size() < minSize || info.Size() > maxSize {
++		return nil, errInvalidCompactProjection
++	}
++	data, err := io.ReadAll(io.LimitReader(file, maxSize+1))
++	if err != nil {
++		return nil, err
++	}
++	if int64(len(data)) != info.Size() || !bytes.Equal(data[:sha256.Size], key[:]) {
++		return nil, errInvalidCompactProjection
++	}
++	payload := data[compactProjectionHeaderSize:]
++	checksum := sha256.Sum256(payload)
++	if !bytes.Equal(data[sha256.Size:compactProjectionHeaderSize], checksum[:]) {
++		return nil, errInvalidCompactProjection
++	}
++	return compactDiagonalGroups(payload, groups, words)
++}
++
++func writeCompactProjection(path string, key [32]byte, payload []byte) error {
++	file, err := os.CreateTemp(filepath.Dir(path), ".rcpc-")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	defer file.Close()
++	checksum := sha256.Sum256(payload)
++	for _, part := range [][]byte{key[:], checksum[:], payload} {
++		if _, err := file.Write(part); err != nil {
++			return err
++		}
++	}
++	if err := file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), path)
++}
++
++func compactDiagonalGroups(payload []byte, count, words int) ([]compactDiagonalGroup, error) {
++	groups := make([]compactDiagonalGroup, count)
++	for i := range groups {
++		if len(payload) == 0 || (payload[0] != 4 && payload[0] != 8) {
++			return nil, errInvalidCompactProjection
++		}
++		width := int(payload[0])
++		end := 1 + width*words
++		if len(payload) < end {
++			return nil, errInvalidCompactProjection
++		}
++		groups[i] = compactDiagonalGroup{payload: payload[1:end:end], width: width}
++		payload = payload[end:]
++	}
++	if len(payload) != 0 {
++		return nil, errInvalidCompactProjection
++	}
++	return groups, nil
++}
++
++func encodeCompactProjection(p *projection, weight func(int, int) complex128) ([]byte, error) {
++	encoding, err := p.diagonalParameters()
++	if err != nil {
++		return nil, err
++	}
++	if encoding.N() != 2*p.slots || encoding.LogDefaultScale() > 53 {
++		return nil, errCompactProjectionRange
++	}
++	encoder := ckks.NewEncoder(encoding)
++	n, groups := encoding.N(), p.inputs/p.baby
++	logSlots := bits.Len(uint(p.slots)) - 1
++	limit := float64(slices.Min(encoding.Q()[:p.level+1]))
++	scale := p.diagonalScale().Float64()
++	words := make([]int64, p.baby*n)
++	values := make([]complex128, p.slots)
++	payload := make([]byte, 0, groups*(1+4*len(words)))
++	for group := range groups {
++		width := 4
++		giant := group * p.baby * p.stride
++		for i := range p.baby {
++			shift := giant + i*p.stride
++			for row := range values {
++				values[row] = weight((row-giant)&(p.slots-1), shift)
++			}
++			if err := encoder.IFFT(values, logSlots); err != nil {
++				return nil, err
++			}
++			for index := range n {
++				value := real(values[index%p.slots])
++				if index >= p.slots {
++					value = imag(values[index%p.slots])
++				}
++				magnitude := math.Floor(math.Abs(value)*scale + 0.5)
++				if !(magnitude < limit) {
++					return nil, errCompactProjectionRange
++				}
++				coefficient := int64(math.Copysign(magnitude, value))
++				if int64(int32(coefficient)) != coefficient {
++					width = 8
++				}
++				words[i*n+index] = coefficient
++			}
++		}
++		payload = append(payload, byte(width))
++		for _, word := range words {
++			if width == 4 {
++				payload = binary.LittleEndian.AppendUint32(payload, uint32(word))
++			} else {
++				payload = binary.LittleEndian.AppendUint64(payload, uint64(word))
++			}
++		}
++	}
++	return payload, nil
++}
++
++func (p *projection) archivedDiagonalEncoder() (func(int, []uint64) error, error) {
++	encoding, err := p.diagonalParameters()
++	if err != nil {
++		return nil, err
++	}
++	ringQ := encoding.RingQ().AtLevel(p.level)
++	moduli := encoding.Q()[:p.level+1]
++	limit := int64(slices.Min(moduli))
++	poly := ringQ.NewPoly()
++	n := encoding.N()
++	words := make([]int64, p.baby*n)
++	return func(index int, output []uint64) error {
++		group := p.archivedDiagonals[index]
++		for i := range words {
++			if group.width == 4 {
++				words[i] = int64(int32(binary.LittleEndian.Uint32(group.payload[4*i:])))
++			} else {
++				words[i] = int64(binary.LittleEndian.Uint64(group.payload[8*i:]))
++			}
++			if words[i] <= -limit || words[i] >= limit {
++				return errInvalidCompactProjection
++			}
++		}
++		for i := range p.baby {
++			coefficients := words[i*n : (i+1)*n]
++			for limb, q := range moduli {
++				for j, value := range coefficients {
++					if value < 0 {
++						value += int64(q)
++					}
++					poly.Coeffs[limb][j] = uint64(value)
++				}
++			}
++			ringQ.NTT(poly, poly)
++			ringQ.MForm(poly, poly)
++			for limb, residues := range poly.Coeffs {
++				at := (i*len(moduli) + limb) * n
++				copy(output[at:at+n], residues)
++			}
++		}
++		return nil
++	}, nil
++}
+diff --git a/ckks/compact_projection_cache_test.go b/ckks/compact_projection_cache_test.go
+new file mode 100644
+index 0000000..213c74f
+--- /dev/null
++++ b/ckks/compact_projection_cache_test.go
+@@ -0,0 +1,88 @@
++package main
++
++import (
++	"crypto/sha256"
++	"fmt"
++	"os"
++	"path/filepath"
++	"slices"
++	"testing"
++)
++
++func TestCompactProjectionArchiveRoundTrip(t *testing.T) {
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	dir := t.TempDir()
++	for _, sample := range []struct {
++		name   string
++		weight float64
++		width  int
++	}{
++		{"signed-32", 0.02, 4},
++		{"signed-64", -0.8, 8},
++	} {
++		t.Run(sample.name, func(t *testing.T) {
++			weight := func(row, shift int) complex128 {
++				// Exercise group-dependent weights and signed imaginary inputs.
++				return complex(sample.weight-float64(row+shift)/65536, sample.weight/4)
++			}
++			shape := projection{params: params, slots: 64, inputs: 64, stride: 1, baby: 8, level: 6}
++			want := shape
++			if _, err := packProjectionDiagonals(&want, weight); err != nil {
++				t.Fatal(err)
++			}
++			check := func(fresh *compactProjectionCache, getWeight func(int, int) complex128) {
++				layout := shape
++				restored, err := fresh.packer(sample.name)(&layout, getWeight)
++				if err != nil {
++					t.Fatal(err)
++				}
++				read, err := restored.deferredDiagonalEncoder()
++				if err != nil || read == nil {
++					t.Fatalf("cached projection did not supply a reader: %v", err)
++				}
++				got := make([]uint64, restored.diagonalGroupWords())
++				for i, baseline := range want.diagonals {
++					if restored.archivedDiagonals[i].width != sample.width {
++						t.Fatalf("group %d used width %d, want %d", i, restored.archivedDiagonals[i].width, sample.width)
++					}
++					if err := read(i, got); err != nil {
++						t.Fatal(err)
++					}
++					if !slices.Equal(got, baseline) {
++						t.Fatalf("archive changed projection coefficients for group %d", i)
++					}
++				}
++			}
++			model := sha256.Sum256([]byte("public projection fixture"))
++			created := &compactProjectionCache{dir: dir, modelDigest: model}
++			check(created, weight)
++			if created.created != 1 || created.hits != 0 {
++				t.Fatalf("first prepare wrote %d and reused %d", created.created, created.hits)
++			}
++			hit := &compactProjectionCache{dir: dir, modelDigest: model}
++			check(hit, func(int, int) complex128 {
++				t.Fatal("warm archive unexpectedly re-encoded model weights")
++				return 0
++			})
++			if hit.created != 0 || hit.hits != 1 {
++				t.Fatalf("second prepare wrote %d and reused %d", hit.created, hit.hits)
++			}
++			key, err := hit.key(&shape, sample.name)
++			if err != nil {
++				t.Fatal(err)
++			}
++			path := filepath.Join(dir, fmt.Sprintf("%x.rcpc", key))
++			if err := os.Truncate(path, 16); err != nil {
++				t.Fatal(err)
++			}
++			rebuilt := &compactProjectionCache{dir: dir, modelDigest: model}
++			check(rebuilt, weight)
++			if rebuilt.created != 1 || rebuilt.hits != 0 {
++				t.Fatalf("truncated archive wrote %d and reused %d", rebuilt.created, rebuilt.hits)
++			}
++		})
++	}
++}
+diff --git a/ckks/compact_time_mix.go b/ckks/compact_time_mix.go
+index 20c7ce9..7fcf9bd 100644
+--- a/ckks/compact_time_mix.go
++++ b/ckks/compact_time_mix.go
+@@ -19,17 +19,21 @@ type compactTimeMix struct {
+ }
+ 
+ func newCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection) (compactTimeMix, error) {
++	return newCompactTimeMixWithCache(params, weights, width, baby, winGPU, woutGPU, nil)
++}
++
++func newCompactTimeMixWithCache(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection, cache *compactProjectionCache) (compactTimeMix, error) {
+ 	var out compactTimeMix
+ 	real, imaginary := make([]float64, len(weights.win)), make([]float64, len(weights.win))
+ 	for i, value := range weights.win {
+ 		current := weights.mix[i%width]
+ 		real[i], imaginary[i] = value*current, -value*(1-current)
+ 	}
+-	win, err := preparePairedProjection(params, real, imaginary, width, baby, compactTimeInputLevel)
++	win, err := preparePairedProjectionWith(params, real, imaginary, width, baby, compactTimeInputLevel, cache.packer("time-input"))
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	wout, err := prepareProjection(params, weights.wout, width, baby, timeOutputLevel)
++	wout, err := preparePairedProjectionWith(params, weights.wout, nil, width, baby, timeOutputLevel, cache.packer("time-output"))
+ 	if err != nil {
+ 		return out, err
+ 	}
+diff --git a/ckks/packed_channel.go b/ckks/packed_channel.go
+index d52bbd2..781392c 100644
+--- a/ckks/packed_channel.go
++++ b/ckks/packed_channel.go
+@@ -17,6 +17,10 @@ type packedChannel struct {
+ }
+ 
+ func preparePackedChannel(params ckks.Parameters, weights blockWeights, baby int) (packedChannel, error) {
++	return preparePackedChannelWithCache(params, weights, baby, nil)
++}
++
++func preparePackedChannelWithCache(params ckks.Parameters, weights blockWeights, baby int, cache *compactProjectionCache) (packedChannel, error) {
+ 	const inputLevel, outputLevel = 6, 2
+ 	var out packedChannel
+ 	width, hidden := weights.width, weights.hidden
+@@ -24,12 +28,11 @@ func preparePackedChannel(params ckks.Parameters, weights blockWeights, baby int
+ 		baby < 1 || width%baby != 0 || params.MaxLevel() < inputLevel {
+ 		return out, fmt.Errorf("invalid four-tile channel projection dimensions")
+ 	}
+-	makeProjection := func(level int, weight func(row, shift int) complex128) (*projection, error) {
+-		layout := &projection{params: params, slots: hidden, inputs: width, stride: 1, baby: baby,
+-			level: level, diagonals: make([][]uint64, width/baby)}
+-		return packProjectionDiagonals(layout, weight)
++	makeProjection := func(name string, level int, weight func(row, shift int) complex128) (*projection, error) {
++		layout := &projection{params: params, slots: hidden, inputs: width, stride: 1, baby: baby, level: level}
++		return cache.packer(name)(layout, weight)
+ 	}
+-	pair, err := makeProjection(inputLevel, func(row, shift int) complex128 {
++	pair, err := makeProjection("channel-pair", inputLevel, func(row, shift int) complex128 {
+ 		// Every contiguous input tile represents the same hidden channels.
+ 		col := (row + shift) & (width - 1)
+ 		index := row*width + col
+@@ -38,7 +41,7 @@ func preparePackedChannel(params ckks.Parameters, weights blockWeights, baby int
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	readout, err := makeProjection(outputLevel, func(row, shift int) complex128 {
++	readout, err := makeProjection("channel-readout", outputLevel, func(row, shift int) complex128 {
+ 		// The tile sum collects each wraparound contribution at its
+ 		// logical output row, even when it came through an adjacent tile.
+ 		column := (row + shift) & (hidden - 1)
+diff --git a/ckks/projection.go b/ckks/projection.go
+index 5ff33d3..ea60e53 100644
+--- a/ckks/projection.go
++++ b/ckks/projection.go
+@@ -17,9 +17,12 @@ type projection struct {
+ 	slots, inputs, stride, baby, level int
+ 	weightScale                        rlwe.Scale
+ 	streamedWeights                    func(row, sourceSlot int) complex128
++	archivedDiagonals                  []compactDiagonalGroup
+ 	diagonals                          [][]uint64
+ }
+ 
++type projectionPacker func(*projection, func(row, shift int) complex128) (*projection, error)
++
+ func prepareProjection(params ckks.Parameters, weights []float64, slots, baby, level int) (*projection, error) {
+ 	return preparePairedProjection(params, weights, nil, slots, baby, level)
+ }
+@@ -27,6 +30,10 @@ func prepareProjection(params ckks.Parameters, weights []float64, slots, baby, l
+ // An optional imaginary matrix shares all diagonal products and rotations with
+ // the real matrix. For real inputs the two outputs can be recovered by conjugation.
+ func preparePairedProjection(params ckks.Parameters, weights, imaginary []float64, slots, baby, level int) (*projection, error) {
++	return preparePairedProjectionWith(params, weights, imaginary, slots, baby, level, packProjectionDiagonals)
++}
++
++func preparePairedProjectionWith(params ckks.Parameters, weights, imaginary []float64, slots, baby, level int, pack projectionPacker) (*projection, error) {
+ 	if slots < 2 || slots&(slots-1) != 0 || slots > params.MaxSlots() || level < 1 ||
+ 		level > params.MaxLevel() || params.RingType() != ring.Standard {
+ 		return nil, fmt.Errorf("invalid projection: weights=%d slots=%d baby=%d level=%d", len(weights), slots, baby, level)
+@@ -37,9 +44,8 @@ func preparePairedProjection(params ckks.Parameters, weights, imaginary []float6
+ 		return nil, fmt.Errorf("invalid projection matrix or stride: weights=%d slots=%d baby=%d", len(weights), slots, baby)
+ 	}
+ 	stride := slots / inputs
+-	p := &projection{params: params, slots: slots, inputs: inputs, stride: stride, baby: baby, level: level,
+-		diagonals: make([][]uint64, inputs/baby)}
+-	return packProjectionDiagonals(p, func(row, shift int) complex128 {
++	p := &projection{params: params, slots: slots, inputs: inputs, stride: stride, baby: baby, level: level}
++	return pack(p, func(row, shift int) complex128 {
+ 		col := (row/stride + shift/stride) & (inputs - 1)
+ 		index := p.outputIndex(row)*inputs + col
+ 		var im float64
+@@ -66,6 +72,7 @@ func packProjectionDiagonals(p *projection, weight func(row, shift int) complex1
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	p.diagonals = make([][]uint64, p.inputs/p.baby)
+ 	for group := range p.diagonals {
+ 		p.diagonals[group] = make([]uint64, p.diagonalGroupWords())
+ 		if err := encode(group, p.diagonals[group]); err != nil {
+@@ -75,19 +82,22 @@ func packProjectionDiagonals(p *projection, weight func(row, shift int) complex1
+ 	return p, nil
+ }
+ 
++func (p *projection) diagonalParameters() (ckks.Parameters, error) {
++	logDegree := max(rlwe.MinLogN, bits.Len(uint(p.slots)))
++	if logDegree == p.params.LogN() {
++		return p.params, nil
++	}
++	return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logDegree, Q: p.params.Q()[:p.level+1], LogDefaultScale: p.params.LogDefaultScale(),
++	})
++}
++
+ func projectionDiagonalEncoder(p *projection, weight func(row, shift int) complex128) (func(int, []uint64) error, error) {
+-	params, slots, level, baby := p.params, p.slots, p.level, p.baby
++	slots, level, baby := p.slots, p.level, p.baby
+ 	diagonalDegree := 2 * slots
+-	encoding := params
+-	logDegree := max(rlwe.MinLogN, bits.Len(uint(diagonalDegree))-1)
+-	if logDegree < params.LogN() {
+-		var err error
+-		encoding, err = ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+-			LogN: logDegree, Q: params.Q()[:level+1], LogDefaultScale: params.LogDefaultScale(),
+-		})
+-		if err != nil {
+-			return nil, fmt.Errorf("create CKKS diagonal encoder: %w", err)
+-		}
++	encoding, err := p.diagonalParameters()
++	if err != nil {
++		return nil, fmt.Errorf("create CKKS diagonal encoder: %w", err)
+ 	}
+ 	encoder := ckks.NewEncoder(encoding)
+ 	pt := ckks.NewPlaintext(encoding, level)
+@@ -273,24 +283,22 @@ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionS
+ 	group := ckks.NewCiphertext(p.params, 1, p.level)
+ 	*group.MetaData = *uploaded.ciphertext.MetaData
+ 	group.Scale = uploaded.ciphertext.Scale.Mul(p.diagonalScale())
+-	cached := len(p.diagonals)
+-	var encode func(int, []uint64) error
++	groups := len(p.diagonals)
++	encode, err := p.deferredDiagonalEncoder()
++	if err != nil {
++		return err
++	}
+ 	var streamed []uint64
+-	if p.streamedWeights != nil {
+-		var err error
+-		encode, err = p.streamedDiagonalEncoder()
+-		if err != nil {
+-			return err
+-		}
+-		cached = p.inputs / p.baby
++	if encode != nil {
++		groups = p.inputs / p.baby
+ 		streamed = make([]uint64, p.diagonalGroupWords())
+ 	}
+-	for i := range cached {
++	for i := range groups {
+ 		diagonal := streamed
+ 		if encode == nil {
+ 			diagonal = p.diagonals[i]
+ 		} else if err := encode(i, diagonal); err != nil {
+-			return fmt.Errorf("encode projection group %d: %w", i, err)
++			return fmt.Errorf("prepare projection group %d: %w", i, err)
+ 		}
+ 		started := time.Now()
+ 		if err := uploaded.gpu.group(diagonal, buf); err != nil {
+@@ -315,6 +323,16 @@ func (p *projection) forEachGroup(uploaded uploadedRotations, stats *projectionS
+ 	return nil
+ }
+ 
++func (p *projection) deferredDiagonalEncoder() (func(int, []uint64) error, error) {
++	if p.archivedDiagonals != nil {
++		return p.archivedDiagonalEncoder()
++	}
++	if p.streamedWeights != nil {
++		return p.streamedDiagonalEncoder()
++	}
++	return nil, nil
++}
++
+ func (p *projection) addGroup(eval *ckks.Evaluator, sum, group *rlwe.Ciphertext, index int, stats *projectionStats) (*rlwe.Ciphertext, error) {
+ 	if sum == nil {
+ 		return group.CopyNew(), nil
+diff --git a/ckks/split.go b/ckks/split.go
+index d29b33e..a31a012 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -169,6 +169,12 @@ func readBlockCiphertext(r *bufio.Reader, params ckks.Parameters) (*rlwe.Ciphert
+ }
+ 
+ func evaluateSplit(models []string, profile blockProfile, device, headPath string, stream io.Reader, reply io.Writer) error {
++	projectionCacheDir := os.Getenv(compactProjectionCacheEnv)
++	if projectionCacheDir != "" {
++		if err := os.MkdirAll(projectionCacheDir, 0700); err != nil {
++			return fmt.Errorf("create compact projection archive directory: %w", err)
++		}
++	}
+ 	modUpMode := os.Getenv("RADEON_MODUP_MODE")
+ 	switch modUpMode {
+ 	case "", "stock", "combined":
+@@ -413,6 +419,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 		prefetchProjections: os.Getenv("RADEON_PREFETCH_PROJECTIONS") == "1",
++		projectionCacheDir:  projectionCacheDir,
+ 		pairCheckpoints:     pairCheckpoints,
+ 	}
+ 	w := bufio.NewWriterSize(reply, 1<<20)
+@@ -454,6 +461,7 @@ type splitModel struct {
+ 	windowedScan        bool
+ 	moddown             *gpuModDown
+ 	prefetchProjections bool
++	projectionCacheDir  string
+ 	pairCheckpoints     string
+ 	checkpointBoot      *bootstrapping.Evaluator
+ }
+@@ -546,10 +554,17 @@ func (m *splitModel) prepareSplitBlock(i int, firstWeights *blockWeights) (prepa
+ 	if m.timeBiases != nil {
+ 		compactFit = &m.timeBiases[i]
+ 	}
+-	block, err := prepareBlock(m.params, weights, m.gpus, compactFit, m.packed)
++	var cache *compactProjectionCache
++	if m.projectionCacheDir != "" {
++		cache = &compactProjectionCache{dir: m.projectionCacheDir, modelDigest: weights.weightDigest}
++	}
++	block, err := prepareBlockWithCompactCache(m.params, weights, m.gpus, compactFit, m.packed, cache)
+ 	if err != nil {
+ 		return preparedSplitBlock{}, fmt.Errorf("prepare model block %d: %w", i, err)
+ 	}
++	if cache != nil {
++		fmt.Fprintf(os.Stderr, "Block %d compact projection archives: %d reused, %d written\n", i, cache.hits, cache.created)
++	}
+ 	// Keep the original polynomial when it already leaves enough levels
+ 	// for the channel projection after refresh.
+ 	originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
