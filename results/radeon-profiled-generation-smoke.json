@@ -1,0 +1,18 @@
+{
+  "scope": "Streamed subprocess replay using a real Radeon evaluator log prefix and synthetic replies, selector profiles, terminal GPU counters, and board VRAM values.",
+  "archived_model_block_records": 72,
+  "replayed_replies": 2,
+  "matched_archived_encrypted_feedback_handoffs": 1,
+  "incremental_arrival_and_memory_records_checked": true,
+  "linux_process_memory_sampled": true,
+  "rejected_controls": [
+    "batch delivery",
+    "nonzero client exit",
+    "selector GPU fallback",
+    "altered feedback fingerprint",
+    "truncated reply",
+    "missing memory samples"
+  ],
+  "integrated_radeon_measurement_available": false,
+  "runner_sha256": "790e74df68c0f26d9bbfa88adc9e3f95c24975c1c0a194e6f3ff19763d9c555a"
+}

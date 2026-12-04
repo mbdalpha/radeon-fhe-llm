@@ -45,6 +45,25 @@ go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
 	-run '^Test(AutonomousStreamsBeforeEvaluatorFinishes|AutonomousStreamControls|AutonomousStreamFlag)$' .
 ```
 
+## Verify and profile two streamed replies on the Radeon
+
+Build the signed-bit streaming evaluator with the [shared gadget workspace](radeon-modup.md#share-the-gadget-workspace-between-the-model-and-selector). Use the same public prompt, trained export, and packed selector as the four-reply run. This check covers 72 model-block evaluations, both locally decrypted tokens, and the ciphertext handoff into the second model pass. The four-reply run exercises paired checkpoint renewal separately.
+
+The runner records first-reply latency from client launch, time between replies, and client exit time. It checks that each token arrived while its selection was the latest completed selection. It also checks GPU work counts and samples client and evaluator memory. The optional VRAM counter measures board-wide allocation. The clocks include key enrollment and exclude the preliminary model-file checksum reads.
+
+Use the existing OpenCL setup. Set `adapted` to the wider export directory, `binary` to the built evaluator client, and `board` to the Radeon device's sysfs directory. Choose an output path that does not yet exist.
+
+```bash
+timeout --signal=TERM --kill-after=20s 3h \
+	python3 "$patches/run-radeon-profiled-generation.py" \
+	--binary "$binary" --export "$adapted" \
+	--oracle "$patches/tuned-radeon-factored-wider-prefill.json" \
+	--out "$run/profiled" --gpu-memory-counter "$board/mem_info_vram_used" \
+	--release-verified-weights
+```
+
+The runner saves streamed replies, arrival timestamps, memory samples, and the evaluator log as it runs. It writes `result.json` after the client exits and all checks pass. The harness has passed with archived model-block records and synthetic selector counters. The integrated Radeon measurement remains queued. [Runner checks](radeon-profiled-generation-smoke.json)
+
 ## Reuse evaluation keys across prompts
 
 Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.
