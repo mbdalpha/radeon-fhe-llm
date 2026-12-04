@@ -1,0 +1,22 @@
+{
+  "scope": "Reduced-ring CPU transport test with client-held model and reply keys. The evaluator reads the combined enrollment, switches into the channel ring, rotates one encrypted vector, returns to the model ring, and switches the signed-bit reply to the client reply key.",
+  "wire_protocol": "RCX1",
+  "synthetic_model_ring_degree": 512,
+  "synthetic_channel_ring_degree": 256,
+  "synthetic_reply_ring_degree": 256,
+  "fresh_key_trials": 3,
+  "isolated_worker_trials": 3,
+  "client_fixture_tokens_checked_per_trial": 1,
+  "expected_fixture_token": 273,
+  "test_binary_sha256": "f159e646949b995ad02aa7c7ee6d481314488366262ec7e54479726166f78dd5",
+  "patch_sha256": "152495eecaa0f77cd8f94a51c564c0bb9266e72a10e81760f202e19bc7036e11",
+  "namespace_launcher_sha256": "62d6a5142c9ed75d033f8f48621144a7f4dd9a2aa7ffb0a9a191f82557550231",
+  "regression_tests_passed_per_trial": [
+    "TestSmallChannelEnrollmentAcrossProcesses",
+    "TestSmallChannelEnrollmentBounds",
+    "TestSmallChannelGenerationMode",
+    "TestSignedBitReplyAcrossProcesses"
+  ],
+  "live_channel_gpu_comparison_measured": false,
+  "full_generation_measured": false
+}

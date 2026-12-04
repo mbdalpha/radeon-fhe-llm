@@ -2,13 +2,14 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-    printf '%s\n' 'Usage: check-radeon-evaluator-isolation.sh WIRE_TEST_BINARY WORK_DIR [legacy|signed-bit]' >&2
+    printf '%s\n' 'Usage: check-radeon-evaluator-isolation.sh WIRE_TEST_BINARY WORK_DIR [legacy|signed-bit|signed-bit-small-channel]' >&2
     exit 2
 fi
 protocol=${3:-legacy}
 case "$protocol" in
     legacy) wire_test=TestEncryptedGenerationAcrossProcesses launches=12 ;;
     signed-bit) wire_test=TestSignedBitReplyAcrossProcesses launches=3 ;;
+    signed-bit-small-channel) wire_test=TestSignedBitSmallChannelEnrollmentAcrossProcesses launches=3 ;;
     *) printf 'Unknown wire protocol: %s\n' "$protocol" >&2; exit 2 ;;
 esac
 binary=$(realpath -e -- "$1")
@@ -78,6 +79,11 @@ case "$protocol" in
     signed-bit)
         worker=RADEON_TEST_SIGNED_BIT_WIRE_WORKER
         mode=${RADEON_TEST_SIGNED_BIT_WIRE_WORKER:?}
+        test "$mode" = 1
+        ;;
+    signed-bit-small-channel)
+        worker=RADEON_TEST_SIGNED_BIT_SMALL_CHANNEL_WORKER
+        mode=${RADEON_TEST_SIGNED_BIT_SMALL_CHANNEL_WORKER:?}
         test "$mode" = 1
         ;;
 esac

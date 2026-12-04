@@ -1,0 +1,959 @@
+diff --git a/ckks/autonomous_reply_format.go b/ckks/autonomous_reply_format.go
+index ced8482..2d3b2dd 100644
+--- a/ckks/autonomous_reply_format.go
++++ b/ckks/autonomous_reply_format.go
+@@ -10,6 +10,8 @@ import (
+ )
+ 
+ var signedBitGenerationTag = [4]byte{'R', 'C', 'B', '1'}
++var smallChannelGenerationTag = [4]byte{'R', 'C', 'N', '1'}
++var signedBitSmallChannelTag = [4]byte{'R', 'C', 'X', '1'}
+ 
+ type autonomousReplyFormat struct {
+ 	tag      [4]byte
+@@ -22,17 +24,41 @@ var (
+ 	signedBitAutonomousReply = autonomousReplyFormat{tag: signedBitGenerationTag, logSlots: signedBitLogSlots, logScale: 40}
+ )
+ 
+-func autonomousReplyFormatForTag(tag [4]byte) (autonomousReplyFormat, bool) {
++type autonomousGenerationMode struct {
++	reply        autonomousReplyFormat
++	smallChannel bool
++}
++
++func (m autonomousGenerationMode) tag() [4]byte {
++	if !m.smallChannel {
++		return m.reply.tag
++	}
++	if m.reply == signedBitAutonomousReply {
++		return signedBitSmallChannelTag
++	}
++	return smallChannelGenerationTag
++}
++
++func autonomousGenerationModeForTag(tag [4]byte) (autonomousGenerationMode, bool) {
+ 	switch tag {
+ 	case encryptedGenerationTag:
+-		return legacyAutonomousReply, true
++		return autonomousGenerationMode{reply: legacyAutonomousReply}, true
+ 	case signedBitGenerationTag:
+-		return signedBitAutonomousReply, true
++		return autonomousGenerationMode{reply: signedBitAutonomousReply}, true
++	case smallChannelGenerationTag:
++		return autonomousGenerationMode{reply: legacyAutonomousReply, smallChannel: true}, true
++	case signedBitSmallChannelTag:
++		return autonomousGenerationMode{reply: signedBitAutonomousReply, smallChannel: true}, true
+ 	default:
+-		return autonomousReplyFormat{}, false
++		return autonomousGenerationMode{}, false
+ 	}
+ }
+ 
++func autonomousReplyFormatForTag(tag [4]byte) (autonomousReplyFormat, bool) {
++	mode, ok := autonomousGenerationModeForTag(tag)
++	return mode.reply, ok
++}
++
+ func (f autonomousReplyFormat) parameters(model ckks.Parameters) (ckks.Parameters, error) {
+ 	if f.logScale == 0 {
+ 		return autonomousReplyParameters(model)
+diff --git a/ckks/block.go b/ckks/block.go
+index ce613f1..f24cd13 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -37,6 +37,7 @@ type blockEvaluator struct {
+ 	norms            [2]normPolynomial
+ 	channelBias      *varianceBiasFit
+ 	packedChannel    *packedChannel
++	channelRing      *packedChannelDevices
+ 	parallelBranches bool
+ 	channelTiles     []channelTile
+ 	pairGPU          *gpuProjection
+@@ -65,6 +66,9 @@ func (b *blockEvaluator) refreshTo(ct *rlwe.Ciphertext, required int) (*rlwe.Cip
+ 
+ func (b *blockEvaluator) channelMix(x *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 	if b.packedChannel != nil {
++		if b.channelRing != nil {
++			return b.channelRing.bridge.apply(b.eval, b.channelRing.eval, b.packedChannel, b.channelRing, x)
++		}
+ 		return b.packedChannel.apply(b.eval, x, b.pairGPU, b.outputGPU, false)
+ 	}
+ 	input := x.CopyNew()
+@@ -260,11 +264,14 @@ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProje
+ 	}
+ 	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
+ 	if packed != nil {
+-		channel, err := preparePackedChannel(params, f, blockBaby)
++		channel, err := preparePackedChannel(packed.params, f, blockBaby)
+ 		if err != nil {
+ 			return b, err
+ 		}
+ 		b.packedChannel, b.pairGPU, b.outputGPU = &channel, packed.pair, packed.readout
++		if packed.bridge != nil {
++			b.channelRing = packed
++		}
+ 		return b, nil
+ 	}
+ 	tiles := make([]channelTile, f.hidden/f.width)
+diff --git a/ckks/generate_autonomous.go b/ckks/generate_autonomous.go
+index 2706a61..88f6b8e 100644
+--- a/ckks/generate_autonomous.go
++++ b/ckks/generate_autonomous.go
+@@ -12,7 +12,8 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, format autonomousReplyFormat, prompt io.Reader, replies io.Writer) error {
++func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, mode autonomousGenerationMode, prompt io.Reader, replies io.Writer) error {
++	format := mode.reply
+ 	if format != legacyAutonomousReply && os.Getenv(shadowReplyPathEnv) != "" {
+ 		return fmt.Errorf("legacy shadow replies require the radix-256 reply format")
+ 	}
+@@ -51,7 +52,7 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 	defer process.close()
+ 	writer := bufio.NewWriterSize(process.input, 1<<20)
+ 	reader := bufio.NewReaderSize(process.output, 1<<20)
+-	request := splitRequest{format.tag, uint32(len(inputs)), uint32(count)}
++	request := splitRequest{mode.tag(), uint32(len(inputs)), uint32(count)}
+ 	if err := writeSplitSession(writer, params, secret, replySecret, request, inputs); err != nil {
+ 		return err
+ 	}
+diff --git a/ckks/main.go b/ckks/main.go
+index 7c9bbc1..de80679 100644
+--- a/ckks/main.go
++++ b/ckks/main.go
+@@ -214,6 +214,7 @@ func run() error {
+ 	head := flag.String("head", "", "RCH1 public vocabulary weights")
+ 	autonomous := flag.Bool("autonomous", false, "select and feed back encrypted tokens in one request")
+ 	signedBitReply := flag.Bool("signed-bit-reply", false, "request signed-bit compact replies with -autonomous -generate")
++	smallChannelRing := flag.Bool("small-channel-ring", false, "use degree 32,768 for packed channels with -autonomous -generate")
+ 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+ 	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
+ 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
+@@ -230,6 +231,9 @@ func run() error {
+ 	if *signedBitReply && (!*autonomous || *evaluate || *generate <= 0) {
+ 		return fmt.Errorf("-signed-bit-reply requires -autonomous -generate")
+ 	}
++	if *smallChannelRing && (!*autonomous || *evaluate || *generate <= 0) {
++		return fmt.Errorf("-small-channel-ring requires -autonomous -generate")
++	}
+ 	if *parameters {
+ 		return writeBlockParameters(os.Stdout)
+ 	}
+@@ -263,7 +267,8 @@ func run() error {
+ 			if *signedBitReply {
+ 				format = signedBitAutonomousReply
+ 			}
+-			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, format, os.Stdin, os.Stdout)
++			mode := autonomousGenerationMode{reply: format, smallChannel: *smallChannelRing}
++			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, mode, os.Stdin, os.Stdout)
+ 		}
+ 		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+ 	}
+diff --git a/ckks/packed_channel_ring.go b/ckks/packed_channel_ring.go
+new file mode 100644
+index 0000000..650f993
+--- /dev/null
++++ b/ckks/packed_channel_ring.go
+@@ -0,0 +1,64 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func channelRingParameters(large ckks.Parameters, logN int) (ckks.Parameters, error) {
++	return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logN, Q: large.Q()[:channelProjectionLevel+1], P: large.P(),
++		LogDefaultScale: large.LogDefaultScale(), Xs: large.Xs(), Xe: large.Xe(),
++	})
++}
++
++type channelRingSwitch struct {
++	large, small ckks.Parameters
++	down, up     *rlwe.EvaluationKey
++}
++
++func newChannelRingSwitch(large, small ckks.Parameters, largeSecret, smallSecret *rlwe.SecretKey, compressed bool) channelRingSwitch {
++	keygen := rlwe.NewKeyGenerator(large)
++	return channelRingSwitch{
++		large: large, small: small,
++		down: keygen.GenEvaluationKeyNew(largeSecret, smallSecret, rlwe.EvaluationKeyParameters{
++			LevelQ: utils.Pointy(channelProjectionLevel), Compressed: compressed,
++		}),
++		up: keygen.GenEvaluationKeyNew(smallSecret, largeSecret, rlwe.EvaluationKeyParameters{
++			LevelQ: utils.Pointy(channelOutputLevel - 1), Compressed: compressed,
++		}),
++	}
++}
++
++func (bridge channelRingSwitch) enter(eval *ckks.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	output := ckks.NewCiphertext(bridge.small, 1, channelProjectionLevel)
++	return output, eval.ApplyEvaluationKey(input, bridge.down, output)
++}
++
++func (bridge channelRingSwitch) leave(eval *ckks.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	output := ckks.NewCiphertext(bridge.large, 1, channelOutputLevel-1)
++	return output, eval.ApplyEvaluationKey(input, bridge.up, output)
++}
++
++func (bridge channelRingSwitch) apply(largeEval, smallEval *ckks.Evaluator, channel *packedChannel, devices *packedChannelDevices, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	if input.Level() < channelProjectionLevel || input.Slots() != channel.width {
++		return nil, fmt.Errorf("smaller-ring channel input has %d slots at level %d", input.Slots(), input.Level())
++	}
++	trimmed := largeEval.DropLevelNew(input, input.Level()-channelProjectionLevel)
++	entered, err := bridge.enter(largeEval, trimmed)
++	if err != nil {
++		return nil, fmt.Errorf("switch into smaller channel ring: %w", err)
++	}
++	output, err := channel.apply(smallEval, entered, devices.pair, devices.readout, false)
++	if err != nil {
++		return nil, err
++	}
++	result, err := bridge.leave(largeEval, output)
++	if err != nil {
++		return nil, fmt.Errorf("return from smaller channel ring: %w", err)
++	}
++	return result, nil
++}
+diff --git a/ckks/packed_channel_ring_keys.go b/ckks/packed_channel_ring_keys.go
+new file mode 100644
+index 0000000..c759608
+--- /dev/null
++++ b/ckks/packed_channel_ring_keys.go
+@@ -0,0 +1,177 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"io"
++	"maps"
++	"slices"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++	"github.com/tuneinsight/lattigo/v6/utils/buffer"
++)
++
++const smallChannelLogN = 15
++
++type smallChannelEnrollment struct {
++	params ckks.Parameters
++	plan   seededKeyPlan
++}
++
++func newSmallChannelEnrollment(large ckks.Parameters, logN, width, baby int) (*smallChannelEnrollment, error) {
++	params, err := channelRingParameters(large, logN)
++	if err != nil {
++		return nil, err
++	}
++	return &smallChannelEnrollment{params: params, plan: smallChannelKeyPlan(params, width, baby)}, nil
++}
++
++type autonomousEnrollmentKeys struct {
++	reply   *rlwe.EvaluationKey
++	bridge  *channelRingSwitch
++	channel *rlwe.MemEvaluationKeySet
++}
++
++func writeAutonomousEnrollmentKeys(w *bufio.Writer, model ckks.Parameters, modelSecret, replySecret *rlwe.SecretKey, small *smallChannelEnrollment) (int64, error) {
++	reply := newAutonomousReplySwitch(model, modelSecret, replySecret)
++	n, err := reply.WriteTo(w)
++	if err != nil {
++		return n, fmt.Errorf("send compact reply evaluation key: %w", err)
++	}
++	if small != nil {
++		channelBytes, err := writeSmallChannelKeys(w, model, small.params, modelSecret, small.plan)
++		if err != nil {
++			return n + channelBytes, fmt.Errorf("send smaller-ring channel evaluation keys: %w", err)
++		}
++		n += channelBytes
++	}
++	return n, nil
++}
++
++func readAutonomousEnrollmentKeys(r *bufio.Reader, model ckks.Parameters, small *smallChannelEnrollment) (autonomousEnrollmentKeys, error) {
++	reply, err := readAutonomousReplySwitch(r, model)
++	if err != nil {
++		return autonomousEnrollmentKeys{}, fmt.Errorf("read compact reply evaluation key: %w", err)
++	}
++	keys := autonomousEnrollmentKeys{reply: reply}
++	if small != nil {
++		bridge, channel, err := readSmallChannelKeys(r, model, small.params, small.plan)
++		if err != nil {
++			return autonomousEnrollmentKeys{}, fmt.Errorf("read smaller-ring channel evaluation keys: %w", err)
++		}
++		keys.bridge, keys.channel = &bridge, channel
++	}
++	return keys, nil
++}
++
++func smallChannelKeyPlan(params ckks.Parameters, width, baby int) seededKeyPlan {
++	plan := fullSeededKeyPlan(params, projectionElements(params, width, baby, 1))
++	plan.relinearization = channelProjectionLevel - 1
++	plan.rotations[params.GaloisElementForComplexConjugation()] = channelProjectionLevel - 1
++	return packedChannelSessionKeys(params, plan, width)
++}
++
++// Enrollment sends one seed and the first gadget component for each key.
++// Both endpoints know the shape and order from the negotiated ring and plan.
++func writeSmallChannelKeys(w *bufio.Writer, large, small ckks.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (written int64, err error) {
++	smallKeygen := rlwe.NewKeyGenerator(small)
++	smallSecret := smallKeygen.GenSecretKeyNew()
++	bridge := newChannelRingSwitch(large, small, secret, smallSecret, true)
++	write := func(key *rlwe.EvaluationKey) error {
++		n, err := writeChannelKey(w, key)
++		written += n
++		return err
++	}
++	for _, key := range []*rlwe.EvaluationKey{bridge.down, bridge.up} {
++		if err := write(key); err != nil {
++			return written, err
++		}
++	}
++	key := smallKeygen.GenRelinearizationKeyNew(smallSecret, rlwe.EvaluationKeyParameters{
++		Compressed: true, LevelQ: &plan.relinearization,
++	})
++	if err := write(&key.EvaluationKey); err != nil {
++		return written, err
++	}
++	for _, element := range slices.Sorted(maps.Keys(plan.rotations)) {
++		level := plan.rotations[element]
++		key := smallKeygen.GenGaloisKeyNew(element, smallSecret, rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &level})
++		if err := write(&key.EvaluationKey); err != nil {
++			return written, err
++		}
++	}
++	return written, nil
++}
++
++func readSmallChannelKeys(r *bufio.Reader, large, small ckks.Parameters, plan seededKeyPlan) (channelRingSwitch, *rlwe.MemEvaluationKeySet, error) {
++	parameters := func(level int) rlwe.EvaluationKeyParameters {
++		return rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: utils.Pointy(level)}
++	}
++	bridge := channelRingSwitch{large: large, small: small}
++	bridge.down = rlwe.NewEvaluationKey(large, parameters(channelProjectionLevel))
++	bridge.up = rlwe.NewEvaluationKey(large, parameters(channelOutputLevel-1))
++	for _, key := range []*rlwe.EvaluationKey{bridge.down, bridge.up} {
++		if err := readChannelKey(r, key, large); err != nil {
++			return bridge, nil, err
++		}
++		if err := expandSeededKey(key, large, key.LevelQ(), nil); err != nil {
++			return bridge, nil, err
++		}
++	}
++	relin := rlwe.NewRelinearizationKey(small, parameters(plan.relinearization))
++	if err := readChannelKey(r, &relin.EvaluationKey, small); err != nil {
++		return bridge, nil, err
++	}
++	rotations := make([]*rlwe.GaloisKey, 0, len(plan.rotations))
++	for _, element := range slices.Sorted(maps.Keys(plan.rotations)) {
++		key := rlwe.NewGaloisKey(small, parameters(plan.rotations[element]))
++		key.GaloisElement = element
++		if err := readChannelKey(r, &key.EvaluationKey, small); err != nil {
++			return bridge, nil, err
++		}
++		rotations = append(rotations, key)
++	}
++	return bridge, rlwe.NewMemEvaluationKeySet(relin, rotations...), nil
++}
++
++func writeChannelKey(w *bufio.Writer, key *rlwe.EvaluationKey) (int64, error) {
++	n, err := buffer.Write(w, key.Seed[:])
++	if err != nil {
++		return n, err
++	}
++	for _, row := range key.Value {
++		component := row[0][0]
++		for _, coefficients := range slices.Concat(component.Q.Coeffs, component.P.Coeffs) {
++			written, err := buffer.WriteUint64Slice(w, coefficients)
++			n += written
++			if err != nil {
++				return n, err
++			}
++		}
++	}
++	return n, nil
++}
++
++func readChannelKey(r *bufio.Reader, key *rlwe.EvaluationKey, params ckks.Parameters) error {
++	key.Seed = new([32]byte)
++	if _, err := io.ReadFull(r, key.Seed[:]); err != nil {
++		return err
++	}
++	moduli := slices.Concat(params.Q()[:key.LevelQ()+1], params.P()[:key.LevelP()+1])
++	for _, row := range key.Value {
++		component := row[0][0]
++		for limb, coefficients := range slices.Concat(component.Q.Coeffs, component.P.Coeffs) {
++			if _, err := buffer.ReadUint64Slice(r, coefficients); err != nil {
++				return err
++			}
++			for _, coefficient := range coefficients {
++				if coefficient >= moduli[limb] {
++					return fmt.Errorf("smaller-ring enrollment coefficient outside modulus %d", limb)
++				}
++			}
++		}
++	}
++	return nil
++}
+diff --git a/ckks/packed_channel_ring_keys_test.go b/ckks/packed_channel_ring_keys_test.go
+new file mode 100644
+index 0000000..643f82a
+--- /dev/null
++++ b/ckks/packed_channel_ring_keys_test.go
+@@ -0,0 +1,225 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"encoding/binary"
++	"io"
++	"os"
++	"os/exec"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const smallChannelTestWidth = 16
++
++func smallChannelTestParameters(t *testing.T) (ckks.Parameters, ckks.Parameters, seededKeyPlan) {
++	t.Helper()
++	production, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	base, err := channelRingParameters(production, 9)
++	if err != nil {
++		t.Fatal(err)
++	}
++	small, err := channelRingParameters(base, 8)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return base, small, smallChannelKeyPlan(small, smallChannelTestWidth, 4)
++}
++
++func TestSmallChannelEnrollmentAcrossProcesses(t *testing.T) {
++	base, small, plan := smallChannelTestParameters(t)
++	secret := rlwe.NewKeyGenerator(base).GenSecretKeyNew()
++	encoder := ckks.NewEncoder(base)
++	values := make([]float64, smallChannelTestWidth)
++	for i := range values {
++		values[i] = float64(i-6) / 17
++	}
++	input, err := encryptBlockInput(base, encoder, rlwe.NewEncryptor(base, secret), values)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var request bytes.Buffer
++	writer := bufio.NewWriterSize(&request, 1<<16)
++	written, err := writeSmallChannelKeys(writer, base, small, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := writer.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	if written != int64(request.Len()) {
++		t.Fatalf("reported key bytes %d, wrote %d", written, request.Len())
++	}
++	if _, err := input.WriteTo(writer); err != nil {
++		t.Fatal(err)
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSmallChannelEvaluationWorker$")
++	cmd.Env = append(os.Environ(), "RADEON_TEST_CHANNEL_WORKER=1")
++	cmd.Stdin = &request
++	var stderr bytes.Buffer
++	cmd.Stderr = &stderr
++	data, err := cmd.Output()
++	if err != nil {
++		t.Fatalf("channel evaluator worker: %v\n%s\n%s", err, stderr.String(), data)
++	}
++	reader := bufio.NewReader(bytes.NewReader(data))
++	var response rlwe.Ciphertext
++	if _, err := response.ReadFrom(reader); err != nil {
++		t.Fatal(err)
++	}
++	if remainder, err := io.ReadAll(reader); err != nil || string(remainder) != "PASS\n" {
++		t.Fatal("worker did not return one complete ciphertext")
++	}
++	if response.Level() != channelOutputLevel-1 || response.Slots() != len(values) || !response.Scale.Equal(base.DefaultScale()) {
++		t.Fatal("channel return changed slots, level, or scale")
++	}
++	want := make([]float64, len(values))
++	for i := range want {
++		v := values[(i+1)%len(values)]
++		want[i] = v * v
++	}
++	if _, err := checkBlockValues(encoder, rlwe.NewDecryptor(base, secret), &response, want, 2e-6, 0.0002); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestSmallChannelEvaluationWorker(t *testing.T) {
++	if os.Getenv("RADEON_TEST_CHANNEL_WORKER") != "1" {
++		t.Skip("run by the enrollment test")
++	}
++	base, small, plan := smallChannelTestParameters(t)
++	reader := bufio.NewReaderSize(os.Stdin, 1<<16)
++	bridge, keys, err := readSmallChannelKeys(reader, base, small, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(keys, small, plan); err != nil {
++		t.Fatal(err)
++	}
++	var input rlwe.Ciphertext
++	if _, err := input.ReadFrom(reader); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		t.Fatalf("expected end of request: %v", err)
++	}
++	baseEval := ckks.NewEvaluator(base, nil)
++	entered, err := bridge.enter(baseEval, &input)
++	if err != nil {
++		t.Fatal(err)
++	}
++	eval := ckks.NewEvaluator(small, keys)
++	eval.DropLevel(entered, entered.Level()-(channelProjectionLevel-1))
++	rotated, err := eval.RotateNew(entered, 1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	conjugate, err := eval.ConjugateNew(rotated)
++	if err != nil {
++		t.Fatal(err)
++	}
++	product, err := eval.MulRelinNew(rotated, conjugate)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := eval.RescaleTo(product, small.DefaultScale(), product); err != nil {
++		t.Fatal(err)
++	}
++	if err := eval.SetScale(product, small.DefaultScale()); err != nil {
++		t.Fatal(err)
++	}
++	if product.Level() < channelOutputLevel-1 {
++		t.Fatal("insufficient level for return switch")
++	}
++	eval.DropLevel(product, product.Level()-(channelOutputLevel-1))
++	returned, err := bridge.leave(baseEval, product)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := returned.WriteTo(os.Stdout); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestSmallChannelEnrollmentBounds(t *testing.T) {
++	base, small, plan := smallChannelTestParameters(t)
++	secret := rlwe.NewKeyGenerator(base).GenSecretKeyNew()
++	var stream bytes.Buffer
++	writer := bufio.NewWriter(&stream)
++	if _, err := writeSmallChannelKeys(writer, base, small, secret, plan); err != nil {
++		t.Fatal(err)
++	}
++	if err := writer.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	original := stream.Bytes()
++	for _, tc := range []struct {
++		name string
++		data []byte
++		want string
++	}{
++		{"truncated seed", original[:31], "EOF"},
++		{"truncated last key", original[:len(original)-1], "EOF"},
++		{"invalid coefficient", func() []byte {
++			corrupt := bytes.Clone(original)
++			binary.LittleEndian.PutUint64(corrupt[32:40], base.Q()[0])
++			return corrupt
++		}(), "outside modulus"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			_, _, err := readSmallChannelKeys(bufio.NewReader(bytes.NewReader(tc.data)), base, small, plan)
++			if err == nil || !strings.Contains(err.Error(), tc.want) {
++				t.Fatalf("expected %s error, got %v", tc.want, err)
++			}
++		})
++	}
++}
++
++func TestSmallChannelGenerationMode(t *testing.T) {
++	for _, tc := range []struct {
++		name string
++		args []string
++		want string
++	}{
++		{"wrong ring degree", []string{"-autonomous", "-generate", "1"}, "-block-log-n 16"},
++		{"interactive mode", []string{"-block-log-n", "16", "-generate", "1"}, "-small-channel-ring requires -autonomous -generate"},
++		{"evaluator flag", []string{"-block-log-n", "16", "-autonomous", "-evaluate"}, "-small-channel-ring requires -autonomous -generate"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			cmd := exec.Command(os.Args[0], append([]string{"-small-channel-ring"}, tc.args...)...)
++			cmd.Env = []string{"RADEON_CKKS_MAIN=1"}
++			output, err := cmd.CombinedOutput()
++			if err == nil || !strings.Contains(string(output), tc.want) {
++				t.Fatalf("expected early rejection of incompatible channel mode, got %v: %s", err, output)
++			}
++		})
++	}
++	for _, mode := range []autonomousGenerationMode{
++		{reply: legacyAutonomousReply},
++		{reply: signedBitAutonomousReply},
++		{reply: legacyAutonomousReply, smallChannel: true},
++		{reply: signedBitAutonomousReply, smallChannel: true},
++	} {
++		request := encryptedGenerationRequest{Tag: mode.tag(), PrefixTokens: 1, ReplyTokens: 2}
++		var wire bytes.Buffer
++		if err := writeEncryptedGenerationRequest(&wire, request); err != nil {
++			t.Fatal(err)
++		}
++		received, err := readEncryptedGenerationRequest(&wire)
++		receivedMode, ok := autonomousGenerationModeForTag(received.Tag)
++		if err != nil || received != request || !ok || receivedMode != mode {
++			t.Fatalf("read generation header: %+v, mode %+v, %v", received, receivedMode, err)
++		}
++	}
++}
+diff --git a/ckks/packed_channel_session.go b/ckks/packed_channel_session.go
+index 6af4da3..d6073d5 100644
+--- a/ckks/packed_channel_session.go
++++ b/ckks/packed_channel_session.go
+@@ -13,7 +13,10 @@ func packedChannelSessionKeys(params ckks.Parameters, plan seededKeyPlan, width
+ }
+ 
+ type packedChannelDevices struct {
++	params        ckks.Parameters
+ 	pair, readout *gpuProjection
++	eval          *ckks.Evaluator
++	bridge        *channelRingSwitch
+ }
+ 
+ func openPackedChannelDevices(params ckks.Parameters, device string) (*packedChannelDevices, error) {
+@@ -26,7 +29,7 @@ func openPackedChannelDevices(params ckks.Parameters, device string) (*packedCha
+ 		pair.close()
+ 		return nil, err
+ 	}
+-	return &packedChannelDevices{pair: pair, readout: readout}, nil
++	return &packedChannelDevices{params: params, pair: pair, readout: readout}, nil
+ }
+ 
+ func (d *packedChannelDevices) close() {
+diff --git a/ckks/signed_bit_small_channel_test.go b/ckks/signed_bit_small_channel_test.go
+new file mode 100644
+index 0000000..98f0f15
+--- /dev/null
++++ b/ckks/signed_bit_small_channel_test.go
+@@ -0,0 +1,142 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"io"
++	"os"
++	"os/exec"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func signedBitSmallChannelFixture(t *testing.T) (ckks.Parameters, ckks.Parameters, *smallChannelEnrollment) {
++	t.Helper()
++	model, small, plan := smallChannelTestParameters(t)
++	reply, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: small.LogN(), Q: model.Q()[:1], LogDefaultScale: signedBitAutonomousReply.logScale,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	return model, reply, &smallChannelEnrollment{params: small, plan: plan}
++}
++
++func TestSignedBitSmallChannelEnrollmentAcrossProcesses(t *testing.T) {
++	model, reply, small := signedBitSmallChannelFixture(t)
++	modelSecret := rlwe.NewKeyGenerator(model).GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(reply).GenSecretKeyNew()
++	const token = 273
++	// The worker will rotate once inside the smaller ring.
++	var bits [signedBitSlots]complex128
++	for pair := range bits {
++		bits[(pair+1)%len(bits)] = signedBitPair(token, pair)
++	}
++	pt := ckks.NewPlaintext(model, channelProjectionLevel)
++	pt.LogDimensions.Cols = signedBitLogSlots
++	pt.Scale = reply.DefaultScale()
++	if err := ckks.NewEncoder(model).Encode(bits[:], pt); err != nil {
++		t.Fatal(err)
++	}
++	encrypted, err := rlwe.NewEncryptor(model, modelSecret).EncryptNew(pt)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var request bytes.Buffer
++	writer := bufio.NewWriterSize(&request, 1<<16)
++	mode := autonomousGenerationMode{reply: signedBitAutonomousReply, smallChannel: true}
++	if err := writeEncryptedGenerationRequest(writer, encryptedGenerationRequest{Tag: mode.tag(), PrefixTokens: 1, ReplyTokens: 1}); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := writeAutonomousEnrollmentKeys(writer, model, modelSecret, replySecret, small); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := encrypted.WriteTo(writer); err != nil {
++		t.Fatal(err)
++	}
++	if err := writer.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSignedBitSmallChannelWireWorker$")
++	cmd.Env = []string{"RADEON_TEST_SIGNED_BIT_SMALL_CHANNEL_WORKER=1", "GOMAXPROCS=1"}
++	cmd.Stdin = &request
++	cmd.Stderr = os.Stderr
++	data, err := cmd.Output()
++	if err != nil {
++		t.Fatalf("combined evaluator worker: %v", err)
++	}
++	// Output has already waited for the worker to exit successfully.
++	frames, err := readEncryptedReplyBatchWithLayout(bufio.NewReader(bytes.NewReader(data)), reply, 1, signedBitLogSlots, func() error { return nil })
++	if err != nil {
++		t.Fatal(err)
++	}
++	var decoded bytes.Buffer
++	if err := writeAutonomousFormattedReplies(&decoded, reply, replySecret, frames, signedBitAutonomousReply); err != nil {
++		t.Fatal(err)
++	}
++	if got := decoded.String(); got != "{\"token_id\":273}\n" {
++		t.Fatalf("unexpected decoded reply %q", got)
++	}
++}
++
++func TestSignedBitSmallChannelWireWorker(t *testing.T) {
++	if os.Getenv("RADEON_TEST_SIGNED_BIT_SMALL_CHANNEL_WORKER") != "1" {
++		t.Skip("subprocess entry point")
++	}
++	model, reply, small := signedBitSmallChannelFixture(t)
++	reader := bufio.NewReaderSize(os.Stdin, 1<<16)
++	header, err := readEncryptedGenerationRequest(reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if header.Tag != signedBitSmallChannelTag {
++		t.Fatal("expected combined ring and reply format")
++	}
++	keys, err := readAutonomousEnrollmentKeys(reader, model, small)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(keys.channel, small.params, small.plan); err != nil {
++		t.Fatal(err)
++	}
++	input, err := readBoundedCiphertext(reader, model, signedBitLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		t.Fatalf("unexpected trailing wire data: %v", err)
++	}
++	baseEval := ckks.NewEvaluator(model, nil)
++	entered, err := keys.bridge.enter(baseEval, input)
++	if err != nil {
++		t.Fatal(err)
++	}
++	smallEval := ckks.NewEvaluator(small.params, keys.channel)
++	rotated, err := smallEval.RotateNew(entered, 1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	smallEval.DropLevel(rotated, rotated.Level()-(channelOutputLevel-1))
++	returned, err := keys.bridge.leave(baseEval, rotated)
++	if err != nil {
++		t.Fatal(err)
++	}
++	baseEval.DropLevel(returned, returned.Level())
++	selector := autonomousSelector{
++		params: model, replyParams: reply, replyFormat: signedBitAutonomousReply, eval: baseEval, switchReply: keys.reply,
++	}
++	response, err := selector.switchCompactReply(returned, signedBitLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := response.WriteTo(os.Stdout); err != nil {
++		t.Fatal(err)
++	}
++	os.Exit(0)
++}
+diff --git a/ckks/split.go b/ckks/split.go
+index d29b33e..53281fa 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -65,7 +65,7 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
+ }
+ 
+ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySecret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+-	format, autonomous := autonomousReplyFormatForTag(request.Tag)
++	mode, autonomous := autonomousGenerationModeForTag(request.Tag)
+ 	if autonomous != (replySecret != nil) {
+ 		return fmt.Errorf("reply secret belongs only to autonomous generation")
+ 	}
+@@ -73,6 +73,7 @@ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySec
+ 		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
+ 	}
+ 	var selectionPlan autonomousKeyPlan
++	var small *smallChannelEnrollment
+ 	settings, err := bootstrapParameters(params, blockLogSlots)
+ 	if err != nil {
+ 		return err
+@@ -82,10 +83,16 @@ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySec
+ 		if err := header.validate(); err != nil || len(inputs) != int(request.Count) {
+ 			return fmt.Errorf("invalid autonomous request dimensions")
+ 		}
+-		selectionPlan, err = planAutonomousKeys(params, settings, format)
++		selectionPlan, err = planAutonomousKeys(params, settings, mode.reply)
+ 		if err != nil {
+ 			return err
+ 		}
++		if mode.smallChannel {
++			small, err = newSmallChannelEnrollment(params, smallChannelLogN, blockWidth, blockBaby)
++			if err != nil {
++				return err
++			}
++		}
+ 	}
+ 	started := time.Now()
+ 	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
+@@ -133,10 +140,9 @@ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySec
+ 	encoder, encryptor := ckks.NewEncoder(params), rlwe.NewEncryptor(params, secret)
+ 	totalBytes := int64(binary.Size(request)) + residualBytes + refreshBytes
+ 	if autonomous {
+-		key := newAutonomousReplySwitch(params, secret, replySecret)
+-		n, err := key.WriteTo(w)
++		n, err := writeAutonomousEnrollmentKeys(w, params, secret, replySecret, small)
+ 		if err != nil {
+-			return fmt.Errorf("send compact reply evaluation key: %w", err)
++			return err
+ 		}
+ 		totalBytes += n
+ 	}
+@@ -250,33 +256,33 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	if err := binary.Read(r, binary.LittleEndian, &request); err != nil {
+ 		return err
+ 	}
+-	format, autonomous := autonomousReplyFormatForTag(request.Tag)
++	mode, autonomous := autonomousGenerationModeForTag(request.Tag)
+ 	if autonomous != (headPath != "") {
+ 		return fmt.Errorf("request mode differs from the evaluator mode")
+ 	}
+ 	header := encryptedGenerationRequest{request.Tag, request.Count, request.Steps}
+ 	var selectionPlan autonomousKeyPlan
+-	switch request.Tag {
+-	case encryptedGenerationTag, signedBitGenerationTag:
++	switch {
++	case autonomous:
+ 		if err := header.validate(); err != nil {
+ 			return err
+ 		}
+-		selectionPlan, err = planAutonomousKeys(params, settings, format)
++		selectionPlan, err = planAutonomousKeys(params, settings, mode.reply)
+ 		if err != nil {
+ 			return err
+ 		}
+-	case splitTag:
++	case request.Tag == splitTag:
+ 		if request.Steps < 1 || request.Steps > 3 || request.Count < 1 || request.Count > 8*request.Steps {
+ 			return fmt.Errorf("invalid fixed-prefix request dimensions")
+ 		}
+-	case sessionTag, seededSessionTag, trimmedSessionTag, packedChannelSessionTag:
++	case request.Tag == sessionTag || request.Tag == seededSessionTag || request.Tag == trimmedSessionTag || request.Tag == packedChannelSessionTag:
+ 		if request.Steps != request.Count || request.Count < 1 || request.Count > maxPromptTokens {
+ 			return fmt.Errorf("invalid generation prompt length")
+ 		}
+ 	default:
+ 		return fmt.Errorf("invalid encrypted evaluation request header")
+ 	}
+-	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
++	if (request.Tag == packedChannelSessionTag || autonomous) && params.LogN() != 16 {
+ 		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
+ 	}
+ 	trim := trimmedKeyRequest(request.Tag)
+@@ -297,11 +303,20 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	if _, err := bootstrapKeys.ReadFrom(r); err != nil {
+ 		return fmt.Errorf("read refresh evaluation keys: %w", err)
+ 	}
+-	var compactSwitch *rlwe.EvaluationKey
++	packedParams := params
++	var small *smallChannelEnrollment
++	if mode.smallChannel {
++		small, err = newSmallChannelEnrollment(params, smallChannelLogN, blockWidth, blockBaby)
++		if err != nil {
++			return err
++		}
++		packedParams = small.params
++	}
++	var enrollment autonomousEnrollmentKeys
+ 	if autonomous {
+-		compactSwitch, err = readAutonomousReplySwitch(r, params)
++		enrollment, err = readAutonomousEnrollmentKeys(r, params, small)
+ 		if err != nil {
+-			return fmt.Errorf("read compact reply evaluation key: %w", err)
++			return err
+ 		}
+ 	}
+ 	inputs := make([]*rlwe.Ciphertext, request.Count)
+@@ -394,7 +409,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	defer closeGPUs()
+ 	var packed *packedChannelDevices
+ 	if request.Tag == packedChannelSessionTag || autonomous {
+-		packed, err = openPackedChannelDevices(params, device)
++		packed, err = openPackedChannelDevices(packedParams, device)
+ 		if err != nil {
+ 			return err
+ 		}
+@@ -403,6 +418,15 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 			packed.close()
+ 		}()
+ 	}
++	if small != nil {
++		mapping, err := expandSessionKeySet("channel", residualDirectory, enrollment.channel, small.params, small.plan, mapReceived)
++		if err != nil {
++			return err
++		}
++		defer mapping.releaseSessionKeys("channel")
++		packed.bridge, packed.eval = enrollment.bridge, ckks.NewEvaluator(small.params, enrollment.channel)
++		fmt.Fprintf(os.Stderr, "Packed channel ring degree: %d\n", small.params.N())
++	}
+ 	if residualDirectory != "" {
+ 		debug.FreeOSMemory()
+ 		var memory runtime.MemStats
+@@ -421,7 +445,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		if err != nil {
+ 			return fmt.Errorf("read evaluator vocabulary: %w", err)
+ 		}
+-		selector, err := prepareAutonomousSelector(device, params, head, eval, boot, moddown, selectionPlan, &bootstrapKeys, compactSwitch)
++		selector, err := prepareAutonomousSelector(device, params, head, eval, boot, moddown, selectionPlan, &bootstrapKeys, enrollment.reply)
+ 		if err != nil {
+ 			return err
+ 		}

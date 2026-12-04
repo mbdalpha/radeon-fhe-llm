@@ -36,3 +36,13 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=6GiB \
 	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 15m \
 	-modfile "$run/evaluator.mod" -run '^Test(ChannelRingBridgeCPU|RadeonPackedChannelSmallerRing)$' .
 ```
+
+## Enroll smaller-ring channels with signed-bit replies
+
+The [combined evaluator patch](radeon-signed-bit-small-channel.patch) lets the client request the smaller packed channel circuit and signed-bit token replies in one session. The client generates the model, channel, and reply secrets locally. The evaluator receives the public evaluation keys for the channel and both directions of the channel bridge, plus the key for switching replies. The channel branch runs at degree 32,768. The residual stream, recurrent state, and selector use degree 65,536.
+
+The combined request passed three fresh-key CPU fixture trials in a separate evaluator process and three more inside the evaluator namespaces. Each worker switched into the smaller ring, rotated one encrypted vector, switched back, and returned a signed-bit reply that the client decoded after exit. The ordinary signed-bit request and smaller-ring key validation passed in the same build. The CPU fixture uses reduced ring degrees. The combined full-model Radeon path and the bridge keys' joint security remain unverified. [Transport checks](radeon-signed-bit-small-channel.json)
+
+Apply the patch to the [signed-bit evaluator build](radeon-signed-bit-live-stages.md). Compile the evaluator and use `-block-log-n 16 -autonomous -small-channel-ring -signed-bit-reply` on the generation client. The evaluator reads the request format from the pipe. Use the existing public prompt fixtures for this experiment.
+
+To repeat the isolated CPU check, build the test binary from the same source and run the [namespace test launcher](radeon-local-evaluator-isolation.md#reproduce-the-cpu-transport-check) with `signed-bit-small-channel` as its third argument.
