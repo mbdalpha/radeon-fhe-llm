@@ -4,7 +4,7 @@ The NixOS launcher runs the evaluator in its own user, mount, PID, and network n
 
 The CPU transport check ran the real CKKS wire test with the client outside the namespaces and the evaluator inside. The client generated fresh keys and decrypted the expected three replies. The other cases rejected a failed evaluator exit, extra reply data, and a short stream. Each case ran three times. The evaluator also checked that the client PID and private file and environment markers were absent. [Measurements](radeon-local-evaluator-isolation.json)
 
-The render-node check exposed just the requested DRM device node and read-only sysfs paths. Encrypted generation on the GPU inside this sandbox still needs a device run. The local process boundary leaves cryptographic review and traffic metadata as separate questions.
+The render-node check exposed just the requested DRM device node and read-only sysfs paths. One sandbox launch on the RX 5700 XT ran 784 heartbeat kernels and checked each readback. The original host wrapper stayed in its cleanup wait until the heartbeat received `SIGTERM` directly. The bounded wrapper now starts and reaps the heartbeat inside the namespace. Valid and invalid readback controls exercised both exit paths with a substitute worker. The full isolated encrypted-generation run remains pending. [OpenCL probe and lifecycle controls](radeon-local-evaluator-isolation.json)
 
 ## Reproduce the CPU transport check
 
@@ -16,6 +16,15 @@ bash results/check-radeon-evaluator-isolation.sh "$run/wire.test" "$run"
 ```
 
 The wrapper prints the directory that holds the boundary and transport logs.
+
+## Check OpenCL inside the evaluator namespace
+
+Build the [heartbeat probe](radeon-5700xt.md#reproduce-full-tuned-generation-with-radeon-key-switching) as `heartbeat` in the public bundle. Set `vendor_dir` to the directory that contains `rusticl.icd`. The wrapper checks the first GPU readback, then stops the heartbeat before returning.
+
+```bash
+RADEON_SANDBOX_RENDER_NODE=/dev/dri/renderD128 \
+	bash results/check-radeon-evaluator-opencl.sh "$bundle" "$run" "$vendor_dir"
+```
 
 ## Use the launcher with a staged evaluator
 

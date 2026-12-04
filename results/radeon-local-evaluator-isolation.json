@@ -1,5 +1,5 @@
 {
-  "scope": "Reduced-ring CKKS transport with a synthetic evaluator. Client process outside the namespaces and evaluator process inside. No GPU circuit ran during this check.",
+  "scope": "Reduced-ring CKKS transport with a synthetic evaluator. Client process outside the namespaces and evaluator process inside. A separate GPU probe checks OpenCL in the same launcher.",
   "wire_test_binary_sha256": "b495737a3ed3aa293f4e937e212777894bf44d3e8436587fa5a3122e4d158a46",
   "fresh_key_trials": 3,
   "complete_reply_values": [
@@ -21,5 +21,15 @@
   "network_namespace_separated": true,
   "empty_capability_bounding_set_and_no_new_privileges": true,
   "render_node_exposure_checked": true,
-  "gpu_encrypted_generation": "pending"
+  "gpu_encrypted_generation": "pending",
+  "gpu_opencl_probe": {
+    "device": "RX 5700 XT",
+    "checked_kernel_readbacks": 784,
+    "periodic_probe_binary_sha256": "c8f9e7b31b6ad18d20b2306ed626fc464f7f86e907d25bf91fff633dab8a9917",
+    "bounded_launcher_controls": {
+      "accepted_valid_readback_stub": true,
+      "rejected_wrong_readback_stub": true,
+      "reaped_both_stub_workers": true
+    }
+  }
 }
