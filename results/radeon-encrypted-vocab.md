@@ -644,6 +644,21 @@ jq -c '.prompt_token_ids' "$oracle" | \
 
 For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifier checks that the selected embedding reaches the refresh and that the refreshed ciphertext reaches block zero. The CPU control used real CKKS ciphertexts with a substitute model. The verifier rejected substituted inputs, missing records, and a skipped refresh.
 
+#### Reuse evaluation keys across autonomous prompts
+
+Apply the [session patch](radeon-autonomous-session-reuse.patch) after the lookahead patch. With `-autonomous -autonomous-session`, send one JSON token array per line and receive one `token_ids` array per prompt. Unset both single-batch diagnostics above. Use public inputs.
+
+The evaluator enrolls keys once and clears recurrent state for each prompt. The CPU test used real CKKS and a synthetic recurrence. Three prompts returned the expected tokens. Removing the reset changed later replies. The trained Radeon run remains pending.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-autonomous-session-reuse.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$run/evaluator.mod" \
+	-run '^(TestAutonomousSession(AcrossProcesses|Boundaries)|TestEncryptedGeneration(AcrossProcesses|RequestBounds))$' .
+```
+
+A later two-position prompt is estimated at 29,361,192 bytes from the recorded wire format. [Wire byte counts](radeon-autonomous-wire-budget.json)
+
 #### Check a two-slot compact reply over a process pipe
 
 A CPU check sent encrypted synthetic masks and evaluation keys to a separate process. The evaluator packed each reply and switched it to the client reply key. Both reply layouts sent 131,390 bytes per ciphertext. The client accepted the lightly contaminated token 273 with the two-slot format. The original format rejected that input. The two-slot format also rejected a 50/50 mixture of tokens 0 and 2, which the original format decoded as token 1. Both readers rejected a wrong layout, a truncated batch, and trailing data. The test also rejected a complete batch when the evaluator exit check failed. [Process test results](radeon-compact-reply-wire.json)
