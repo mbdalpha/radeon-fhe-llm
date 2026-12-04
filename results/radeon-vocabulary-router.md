@@ -24,6 +24,12 @@ env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
 
 The synthetic controls check padding, token coverage, ties, the exact within-group choice, and the checkpoint-to-export path. The adapted checkpoint run is queued.
 
+### Fit on the raw hidden state
+
+Pass `--raw-hidden` to fit the affine router on the final block's raw output. The reference head folds the output gain into its weights and divides scores by 64 to match the encrypted selector. The positive RMS divisor leaves the reference token ordering unchanged. An affine router fit on normalized inputs also has a bias, so removing its RMS divisor can move a group below another group. The raw fit learns its own weights and bias in the input domain the evaluator already has.
+
+The exported archive records `feature_domain=raw_hidden` when the fit passes the held-out quality gate. Use the exported weights with the raw hidden state and add the exported bias. The synthetic fit reproduced the reference winners after loading that archive. The adapted checkpoint quality check and encrypted group projection remain pending.
+
 ## Check the encrypted packing
 
 The ciphertext test uses a complex ciphertext to pack both score halves. It expands one encrypted group mask across the score slots. A ciphertext multiplication and rotations then sum each local score across groups. The result repeats every local slot block, so the evaluator can narrow the logical slot count for the next comparison. Multiplying the expanded group mask by the local mask also reconstructs both vocabulary masks for encrypted token feedback.

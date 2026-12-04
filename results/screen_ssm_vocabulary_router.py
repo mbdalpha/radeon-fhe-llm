@@ -17,6 +17,7 @@ from screen_ssm_tail_adapter import activations
 
 GROUPS = 256
 RIDGE = 0.03
+SELECTOR_SCORE_DIVISOR = 64
 WINDOWS = {"train": 48, "validation": 12, "test": 16}
 SEEDS = {"train": 19400, "validation": 19401, "test": 19402}
 TARGETS = ("maximum_logit", "teacher_winner")
@@ -140,6 +141,8 @@ def main():
     for name in ("checkpoint", "tokenizer", "train", "validation", "test", "affine-report",
                  "affine-maps", "out", "weights"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--raw-hidden", action="store_true",
+                        help="fit directly on the hidden ciphertext layout, with the vocabulary gain folded into target scores")
     args = parser.parse_args()
     base = json.loads(args.affine_report.read_text())
     config = json.loads((args.checkpoint / "pbd430a_config.json").read_text())
@@ -153,6 +156,8 @@ def main():
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     report = {
         "scope": "Teacher-forced plaintext greedy routing. The chosen group uses the original head logits.",
+        "feature_domain": "raw_hidden" if args.raw_hidden else "normalized_with_gain",
+        "target_logit_divisor": SELECTOR_SCORE_DIVISOR if args.raw_hidden else 1,
         "checkpoint_sha256": checkpoint_hash,
         "tokenizer_sha256": tokenizer_hash,
         "affine_maps_sha256": maps_hash,
@@ -170,6 +175,9 @@ def main():
         embedding = archive["emb.weight"].astype(np.float32, copy=False)
         head = archive["head.weight"].astype(np.float32, copy=False)
         gain = archive["g_out"].astype(np.float32, copy=False)
+        # A positive RMS divisor leaves the ordering of the bias-free vocabulary
+        # logits unchanged. Train the affine router in its actual input domain.
+        target_head = head * (gain / SELECTOR_SCORE_DIVISOR) if args.raw_hidden else head
         layouts = {name: partition_vocabulary(head, GROUPS, geometry)
                    for name, geometry in (("token_order", False), ("head_geometry", True))}
         report["vocabulary"] = len(head)
@@ -184,8 +192,10 @@ def main():
             report["splits"][name] = {"sha256": source_hash, "starts": starts}
             print(f"Tracing {name} through the adapted teacher", file=sys.stderr, flush=True)
             states = activations(archive, config, maps, embedding[inputs])
-            features = original.normalize(states[24], 1) * gain
-            teacher, grouped = collect_targets(features, head, selected_layouts)
+            features = states[24]
+            if not args.raw_hidden:
+                features = original.normalize(features, 1) * gain
+            teacher, grouped = collect_targets(features, target_head, selected_layouts)
             return features, teacher, grouped, tokens[:, original.WARMUP:].reshape(-1)
 
         train, _, grouped_train, _ = capture("train", layouts)
@@ -219,7 +229,8 @@ def main():
             report.update(chosen_on_validation=chosen, test=result, promote_to_encrypted=passed)
             if passed:
                 with args.weights.open("wb") as stream:
-                    np.savez(stream, tokens=layout.tokens, weight=weights, bias=bias)
+                    np.savez(stream, tokens=layout.tokens, weight=weights, bias=bias,
+                             feature_domain=report["feature_domain"])
                 report["weights_sha256"] = original.sha256(args.weights)
     args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
 
