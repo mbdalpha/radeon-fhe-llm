@@ -19,7 +19,7 @@ A second run used a full projection to restore the narrow layout before channel 
 
 Pack one real activation into the real lane and the other into the imaginary lane. Scale the bootstrap's final SlotsToCoeffs transform by one half. Add the conjugate to extract the real lane. Subtract the conjugate and multiply by −i to extract the imaginary lane. Both outputs retain the original scale without a rescale. The paired evaluator uses the same bootstrap keys as the separate-refresh control.
 
-Two CPU trials used fresh keys, synthetic inputs, and the production residual primes at ring degree 1,024. Each trial decoded all 512 physical slots per output, including the repeated positions outside the 128-slot input layout. Both outputs retained level 13 and scale 2³⁵. The check covers the paired refresh and extraction. Trained-block accuracy and Radeon timings remain open. [CPU results](radeon-complex-paired-refresh.json)
+Two CPU trials used fresh keys, synthetic inputs, and the production residual primes at ring degree 1,024. Each trial decoded all 512 physical slots per output, including the repeated positions outside the 128-slot input layout. Both outputs retained level 13 and scale 2³⁵. The check covers the paired refresh and extraction. [CPU results](radeon-complex-paired-refresh.json)
 
 A reduced-ring follow-up used 128 trained channels from two consecutive block-15 positions. A continuous cosine improved the scalar fit at the same depth. It left the encrypted normalized-input error near 1.6 × 10⁻⁵. Applying the ideal sine to the encoded plaintext coefficients reproduced that error within 1.32 × 10⁻⁶ across both outputs. [Precision measurements](radeon-complex-paired-refresh.json)
 
@@ -27,7 +27,7 @@ Two CPU trials encoded the normalized inputs at half amplitude and compensated i
 
 A CPU check at ring degree 4,096 folded the factor into the learned gain in block 15's fitted time normalization. It used two encrypted inputs with all 1,024 trained channels. The half-gain and full-gain paths both left level 6 and scale 2³⁵. One paired refresh restored both half-amplitude outputs to level 13. Across all 2,048 physical slots per output, the largest difference from the full-gain normalization was 7.09 × 10⁻⁶. [Composed check](radeon-complex-paired-refresh.json)
 
-The wider-range normalization fallback on the same reduced ring remains open. Its inverse-square-root polynomial produced a larger error than the variance calculation. Increasing the internal amplitude from one to two reduced the error, while the half-gain check still exceeded its 2 × 10⁻⁶ tolerance. At amplitude four, the polynomial evaluator rejected the scale. These checks cover the CPU circuit. Full-ring Radeon timing and integration with recurrent state remain open. [Fallback measurements](radeon-complex-paired-refresh.json)
+The wider-range normalization fallback on the same reduced ring remains open. Its inverse-square-root polynomial produced a larger error than the variance calculation. Increasing the internal amplitude from one to two reduced the error, while the half-gain check still exceeded its 2 × 10⁻⁶ tolerance. At amplitude four, the polynomial evaluator rejected the scale. These checks cover the CPU circuit. [Fallback measurements](radeon-complex-paired-refresh.json)
 
 Run the [complex-pair test patch](radeon-complex-paired-refresh-test.patch) on the factored evaluator with the [combined modulus-raise build](radeon-modup.md#use-the-combined-key-in-a-split-session). Set `patches` to this repository's `results` directory. Set `evaluator` to the prepared evaluator tree and `modfile` to its module file with patched Lattigo.
 
@@ -35,6 +35,36 @@ Run the [complex-pair test patch](radeon-complex-paired-refresh-test.patch) on t
 git -C "$evaluator" apply "$patches/radeon-complex-paired-refresh-test.patch"
 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count 2 -v -modfile "$modfile" \
 	-run '^TestComplexPairedRefresh$' .
+```
+
+## Measure the original layout on Radeon
+
+At ring degree 65,536, the paired path took a median of 13.177 s to refresh two trained activations. Two separate refreshes took 25.832 s. The paired path won all six timed pairs, with a median paired time reduction of 49.2%. [Timed pairs](radeon-complex-paired-refresh-device.json)
+
+| Refresh path | Median | Range | GPU key-switch products | GPU modulus-down conversions |
+|---|---:|---:|---:|---:|
+| Two separate refreshes | 25.832 s | 25.754–26.497 s | 44 | 68 |
+| One complex-paired refresh | 13.177 s | 12.704–13.490 s | 22 | 34 |
+
+Each pair used the same encrypted inputs and bootstrap keys. The leading arm alternated after one warm-up pair. The timer covered both refresh calls in the separate arm and packing, refresh, and extraction in the paired arm. Key setup and client checks ran outside the timer. Both arms used the fused Radeon modulus-down path with zero CPU fallbacks.
+
+The test used the block input, time normalization output, and time residual at two consecutive positions of trained block 15. Each output retained 1,024 logical slots, its original scale, and the same level as the separate-refresh output. The client checked all 32,768 physical slots per output. The largest paired error against the fixture was 7.00 × 10⁻⁶. The largest difference from the separate arm was 9.18 × 10⁻⁶. The measurements cover the refresh and extraction circuit. Accuracy through the recurrent checkpoint and its renewal still needs a device run.
+
+### Reproduce the original-layout measurement
+
+Prepare the evaluator source, patched Lattigo, and module file from the [autonomous evaluator recipe](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) and set `reference` to its reference directory. Use the same OpenCL environment and Radeon heartbeat as the evaluator recipe. Set `modfile` to the prepared module file and use an empty key directory on a local filesystem.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-complex-paired-refresh-device.patch"
+run=$(mktemp -d)
+mkdir "$run/key-mapping"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=11GiB \
+	RADEON_TEST_GPU='RX 5700 XT' RADEON_TEST_FACTORED_BOOTSTRAP=1 \
+	RADEON_DFT_FIXTURE="$reference/pbd430a-block-15.bin" \
+	RADEON_BOOTSTRAP_KEY_DIR="$run/key-mapping" \
+	RADEON_COMPLEX_PAIRED_REPORT="$run/paired-refresh.json" \
+	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 15m \
+	-modfile "$modfile" -run '^TestRadeonComplexPairedRefresh$' .
 ```
 
 ## Reproduce the refresh test

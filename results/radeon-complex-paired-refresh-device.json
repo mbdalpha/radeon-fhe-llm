@@ -1,0 +1,105 @@
+{
+  "active_input_slots": 1024,
+  "device": "RX 5700 XT",
+  "physical_slots_checked_per_output": 32768,
+  "ring_degree": 65536,
+  "shared_bootstrap_keys": true,
+  "timed_pairs": [
+    {
+      "activation": 0,
+      "separate": {
+        "wall_seconds": 25.936755247,
+        "gpu_key_switches": 44,
+        "gpu_mod_down_conversions": 68,
+        "max_abs_error": 0.000006644593715546219
+      },
+      "paired": {
+        "wall_seconds": 13.239067646,
+        "gpu_key_switches": 22,
+        "gpu_mod_down_conversions": 34,
+        "max_abs_error": 0.000006663440194667585
+      },
+      "max_difference": 0.000008614756413919198
+    },
+    {
+      "activation": 1,
+      "separate": {
+        "wall_seconds": 26.496568155,
+        "gpu_key_switches": 44,
+        "gpu_mod_down_conversions": 68,
+        "max_abs_error": 0.000006708140054669287
+      },
+      "paired": {
+        "wall_seconds": 13.114230122,
+        "gpu_key_switches": 22,
+        "gpu_mod_down_conversions": 34,
+        "max_abs_error": 0.000007004064442445218
+      },
+      "max_difference": 0.000009184110993872532
+    },
+    {
+      "activation": 2,
+      "separate": {
+        "wall_seconds": 25.86631912,
+        "gpu_key_switches": 44,
+        "gpu_mod_down_conversions": 68,
+        "max_abs_error": 0.000006790204251962939
+      },
+      "paired": {
+        "wall_seconds": 13.489632808,
+        "gpu_key_switches": 22,
+        "gpu_mod_down_conversions": 34,
+        "max_abs_error": 0.000006270557772657641
+      },
+      "max_difference": 0.000008757666186257042
+    },
+    {
+      "activation": 0,
+      "separate": {
+        "wall_seconds": 25.753751754,
+        "gpu_key_switches": 44,
+        "gpu_mod_down_conversions": 68,
+        "max_abs_error": 0.000006644593715546219
+      },
+      "paired": {
+        "wall_seconds": 13.242354031,
+        "gpu_key_switches": 22,
+        "gpu_mod_down_conversions": 34,
+        "max_abs_error": 0.000006663440194667585
+      },
+      "max_difference": 0.000008614756413919198
+    },
+    {
+      "activation": 1,
+      "separate": {
+        "wall_seconds": 25.798434284,
+        "gpu_key_switches": 44,
+        "gpu_mod_down_conversions": 68,
+        "max_abs_error": 0.000006708140054669287
+      },
+      "paired": {
+        "wall_seconds": 13.067336082,
+        "gpu_key_switches": 22,
+        "gpu_mod_down_conversions": 34,
+        "max_abs_error": 0.000007004064442445218
+      },
+      "max_difference": 0.000009184110993872532
+    },
+    {
+      "activation": 2,
+      "separate": {
+        "wall_seconds": 25.774001251,
+        "gpu_key_switches": 44,
+        "gpu_mod_down_conversions": 68,
+        "max_abs_error": 0.000006790204251962939
+      },
+      "paired": {
+        "wall_seconds": 12.704455591,
+        "gpu_key_switches": 22,
+        "gpu_mod_down_conversions": 34,
+        "max_abs_error": 0.000006270557772657641
+      },
+      "max_difference": 0.000008757666186257042
+    }
+  ]
+}

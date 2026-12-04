@@ -1,0 +1,225 @@
+diff --git a/ckks/complex_paired_radeon_test.go b/ckks/complex_paired_radeon_test.go
+new file mode 100644
+index 0000000..f804acb
+--- /dev/null
++++ b/ckks/complex_paired_radeon_test.go
+@@ -0,0 +1,219 @@
++package main
++
++import (
++	"math/big"
++	"math/cmplx"
++	"os"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonComplexPairedRefresh(t *testing.T) {
++	report := os.Getenv("RADEON_COMPLEX_PAIRED_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_COMPLEX_PAIRED_REPORT for the matched Radeon measurement")
++	}
++	fixture, err := readBlockFixture(os.Getenv("RADEON_DFT_FIXTURE"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if fixture.steps < 2 {
++		t.Fatal("the fixture must include two consecutive trained positions")
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	plan := bootstrapSeededKeyPlan(settings, true)
++	keys, err := seededBootstrapKeys(settings, secret, plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	mapping, err := expandSessionKeySet("refresh", os.Getenv("RADEON_BOOTSTRAP_KEY_DIR"),
++		keys.MemEvaluationKeySet, settings.BootstrappingParameters, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer mapping.releaseSessionKeys("refresh")
++	pairedSettings := settings
++	pairedSettings.SlotsToCoeffsParameters.Scaling = new(big.Float).SetFloat64(0.5)
++	var boots [2]*bootstrapping.Evaluator
++	for arm, profile := range [2]bootstrapping.Parameters{settings, pairedSettings} {
++		boot, err := bootstrapping.NewEvaluator(profile, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := boot.CombineSparseSwitchKey(); err != nil {
++			t.Fatal(err)
++		}
++		boots[arm] = boot
++	}
++	device := os.Getenv("RADEON_TEST_GPU")
++	gadget := &gadgetGPUEvaluator{Evaluator: boots[0].Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	down, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer down.close()
++	linear := ckkslintrans.NewEvaluator(&modulusDownEvaluator{gadgetGPUEvaluator: gadget, moddown: down})
++	for _, boot := range boots {
++		boot.DFTEvaluator.LTEvaluator = linear
++	}
++	conjugation := keygen.GenGaloisKeyNew(params.GaloisElementForComplexConjugation(), secret)
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, conjugation))
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decryptor := rlwe.NewDecryptor(params, secret)
++	positions := fixture.samples[:2]
++	values := [3][2][]float64{
++		{positions[0].input, positions[1].input},
++		{positions[0].timeNorm, positions[1].timeNorm},
++		{positions[0].timeResidual, positions[1].timeResidual},
++	}
++	var inputs [len(values)][2]*rlwe.Ciphertext
++	for site, pair := range values {
++		for i, vector := range pair {
++			pt := ckks.NewPlaintext(params, 0)
++			pt.LogDimensions.Cols = blockLogSlots
++			if err := encoder.Encode(vector, pt); err != nil {
++				t.Fatal(err)
++			}
++			inputs[site][i], err = encryptor.EncryptNew(pt)
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++	decode := func(ct *rlwe.Ciphertext) []complex128 {
++		t.Helper()
++		if ct.Level() != params.MaxLevel() || !ct.Scale.Equal(params.DefaultScale()) || ct.LogSlots() != blockLogSlots {
++			t.Fatalf("unexpected output level %d, scale %g, slot count %d", ct.Level(), ct.Scale.Float64(), ct.Slots())
++		}
++		wide := ct.CopyNew()
++		wide.LogDimensions = params.LogMaxDimensions()
++		values := make([]complex128, wide.Slots())
++		if err := encoder.Decode(decryptor.DecryptNew(wide), values); err != nil {
++			t.Fatal(err)
++		}
++		return values
++	}
++	type armMeasurement struct {
++		WallSeconds    float64 `json:"wall_seconds"`
++		GPUKeySwitches int     `json:"gpu_key_switches"`
++		GPUConversions int     `json:"gpu_mod_down_conversions"`
++		MaximumError   float64 `json:"max_abs_error"`
++	}
++	type pairMeasurement struct {
++		Activation int            `json:"activation"`
++		Separate   armMeasurement `json:"separate"`
++		Paired     armMeasurement `json:"paired"`
++		Difference float64        `json:"max_difference"`
++	}
++	var timed []pairMeasurement
++	for round := range 7 {
++		site := max(round-1, 0) % len(inputs)
++		var measurements [2]armMeasurement
++		var results [2][2][]complex128
++		for offset := range boots {
++			arm := (round + offset) % len(boots)
++			boot := boots[arm]
++			gadget.Evaluator = boot.Evaluator
++			products, conversions := gadget.calls, down.calls
++			started := time.Now()
++			var outputs [2]*rlwe.Ciphertext
++			if arm == 0 {
++				for lane, input := range inputs[site] {
++					outputs[lane], err = boot.Bootstrap(input.CopyNew())
++					if err != nil {
++						t.Fatal(err)
++					}
++				}
++			} else {
++				outputs, err = refreshRadeonComplexPair(eval, boot, inputs[site])
++				if err != nil {
++					t.Fatal(err)
++				}
++			}
++			result := &measurements[arm]
++			result.WallSeconds = time.Since(started).Seconds()
++			result.GPUKeySwitches, result.GPUConversions = gadget.calls-products, down.calls-conversions
++			if down.failure != nil || down.fallbacks != 0 {
++				t.Fatalf("GPU modulus down used %d fallbacks: %v", down.fallbacks, down.failure)
++			}
++			for lane, output := range outputs {
++				results[arm][lane] = decode(output)
++				for slot, observed := range results[arm][lane] {
++					expected := complex(values[site][lane][slot%fixture.width], 0)
++					result.MaximumError = max(result.MaximumError, cmplx.Abs(observed-expected))
++				}
++			}
++			if !(result.MaximumError < 2e-5) {
++				t.Fatalf("round %d arm %d maximum full-layout error %.9g", round, arm, result.MaximumError)
++			}
++		}
++		separate, paired := measurements[0], measurements[1]
++		if paired.GPUKeySwitches != 22 || separate.GPUKeySwitches != 2*paired.GPUKeySwitches ||
++			paired.GPUConversions != 34 || separate.GPUConversions != 2*paired.GPUConversions {
++			t.Fatalf("unexpected GPU refresh work: separate %+v, paired %+v", separate, paired)
++		}
++		var difference float64
++		for lane, control := range results[0] {
++			for slot, value := range control {
++				difference = max(difference, cmplx.Abs(value-results[1][lane][slot]))
++			}
++		}
++		if !(difference < 2e-5) {
++			t.Fatalf("round %d the paths differ by %.9g across the physical slots", round, difference)
++		}
++		t.Logf("round %d: separate %.3fs, paired %.3fs, maximum difference %.9g", round, separate.WallSeconds, paired.WallSeconds, difference)
++		if round > 0 {
++			timed = append(timed, pairMeasurement{Activation: site, Separate: separate, Paired: paired, Difference: difference})
++		}
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": fixture.digest,
++		"shared_bootstrap_keys": true, "active_input_slots": fixture.width,
++		"physical_slots_checked_per_output": params.MaxSlots(), "timed_pairs": timed,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func refreshRadeonComplexPair(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, inputs [2]*rlwe.Ciphertext) ([2]*rlwe.Ciphertext, error) {
++	var outputs [2]*rlwe.Ciphertext
++	packed, err := eval.MulNew(inputs[1], 1i)
++	if err != nil {
++		return outputs, err
++	}
++	if err := eval.Add(packed, inputs[0], packed); err != nil {
++		return outputs, err
++	}
++	refreshed, err := boot.Bootstrap(packed)
++	if err != nil {
++		return outputs, err
++	}
++	conjugate, err := eval.ConjugateNew(refreshed)
++	if err != nil {
++		return outputs, err
++	}
++	if outputs[0], err = eval.AddNew(refreshed, conjugate); err != nil {
++		return outputs, err
++	}
++	if outputs[1], err = eval.SubNew(refreshed, conjugate); err != nil {
++		return outputs, err
++	}
++	return outputs, eval.Mul(outputs[1], -1i, outputs[1])
++}
