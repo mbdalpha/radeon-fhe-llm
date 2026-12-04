@@ -143,7 +143,9 @@ Use the weights, fits, and client head from `$wider` with the factored evaluator
 
 ## Run the evaluator on another machine
 
-Pass `-evaluator-launcher` to run a separate evaluator. The client starts the executable directly and exchanges evaluation keys and ciphertexts over standard input and output. The prompt, token IDs, vocabulary head, and secret key stay on the client.
+Pass `-evaluator-launcher` to run a separate evaluator. The client starts the executable directly and exchanges evaluation keys and ciphertexts over standard input and output. The client retains the prompt token IDs and secret key.
+
+The autonomous evaluator uses its own public copy of the vocabulary head. The [local namespace check](results/radeon-local-evaluator-isolation.md) exercises the CKKS transport with the client outside the evaluator sandbox.
 
 On the evaluator host, save this script as `/srv/radeon/evaluate`. Set the model and binary paths to match your installation. Keep the evaluator's standard output reserved for the binary protocol.
 

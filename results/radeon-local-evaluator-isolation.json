@@ -1,0 +1,25 @@
+{
+  "scope": "Reduced-ring CKKS transport with a synthetic evaluator. Client process outside the namespaces and evaluator process inside. No GPU circuit ran during this check.",
+  "wire_test_binary_sha256": "b495737a3ed3aa293f4e937e212777894bf44d3e8436587fa5a3122e4d158a46",
+  "fresh_key_trials": 3,
+  "complete_reply_values": [
+    9,
+    20,
+    42
+  ],
+  "passed_cases": {
+    "complete": 3,
+    "failed-exit": 3,
+    "extra-reply": 3,
+    "short-stream": 3
+  },
+  "isolated_worker_launches": 12,
+  "client_process_and_private_file_hidden": true,
+  "private_environment_marker_absent": true,
+  "public_bundle_read_only": true,
+  "scratch_write_verified": true,
+  "network_namespace_separated": true,
+  "empty_capability_bounding_set_and_no_new_privileges": true,
+  "render_node_exposure_checked": true,
+  "gpu_encrypted_generation": "pending"
+}
