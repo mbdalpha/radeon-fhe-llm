@@ -186,7 +186,11 @@ A local two-process check exercised the launcher with a separately built evaluat
 
 Use the prototype with public prompts and a trusted launcher. The client keeps decrypted hidden states and token choices local. The evaluator can observe the prompt length, the number of replies, the model it runs, and the timing.
 
-The ciphertext reader checks the session's component count, modulus count, ring degree, and slot layout before accepting a frame. Evaluation key setup uses Lattigo's key reader and assumes a trusted client. The generation loop assumes an evaluator that follows the circuit. For the final reply, the client closes the evaluator's input and waits for a successful exit before decrypting. For each earlier reply, the client decrypts, selects a token, and encrypts the next embedding. If an earlier decode or token selection fails, the client closes the session.
+The ciphertext reader checks the session's component count, modulus count, ring degree, and slot layout before accepting a frame. Evaluation key setup uses Lattigo's key reader and assumes a trusted client. The evaluator is expected to follow the circuit.
+
+In autonomous generation, the client sends the encrypted prompt, closes the evaluator's input, and waits for a successful evaluator exit before decrypting replies. The result of client decryption and validation stays on the client. The signed-bit transport passed a CPU test with the evaluator in a separate namespace. [Signed-bit wire test](results/radeon-local-evaluator-isolation.md#reproduce-the-cpu-transport-check)
+
+In interactive split generation, the client decrypts each reply, selects a token, and encrypts the next embedding. It closes the session if decoding or token selection fails. For the final reply it closes the input and waits for the evaluator to exit successfully before decrypting.
 
 Private-prompt use still requires independent cryptographic and protocol review. The review needs to cover evaluation integrity and any client feedback an evaluator can observe after supplying a ciphertext. [Security of approximate homomorphic encryption](https://eprint.iacr.org/2020/1533)
 

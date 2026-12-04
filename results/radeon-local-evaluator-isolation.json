@@ -31,5 +31,24 @@
       "rejected_wrong_readback_stub": true,
       "reaped_both_stub_workers": true
     }
+  },
+  "signed_bit_transport": {
+    "scope": "The CPU wire test uses synthetic encrypted masks and the production signed-bit packing and ring-switch functions. The client runs outside the evaluator namespaces and decrypts after the worker exits. The malformed transport controls replay ciphertext bytes on the client.",
+    "wire_protocol": "RCB1",
+    "wire_test_binary_sha256": "0e4a20af78f144c5093fe0d4802c5578bb11283c466631bfd9548c5e177b8a6f",
+    "wire_test_launcher_sha256": "f2f06ac627fec06cd69b160ebf80e2e8787f18d484ae3a5de93670b823a94cf8",
+    "fresh_key_trials": 3,
+    "isolated_worker_launches": 3,
+    "client_process_and_private_file_hidden_in_each_worker": true,
+    "private_environment_marker_absent_in_each_worker": true,
+    "network_namespace_separated_in_each_worker": true,
+    "ciphertext_frames_per_trial": 4,
+    "reply_stream_bytes_per_trial": 525560,
+    "unambiguous_tokens_checked_per_trial": 3,
+    "token_records_released_on_ambiguous_batch_per_trial": 0,
+    "rejected_client_transport_controls_per_trial": 5,
+    "legacy_transport_regression_trials": 3,
+    "legacy_isolated_worker_launches": 12,
+    "full_model_checked": false
   }
 }

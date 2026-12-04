@@ -4,6 +4,8 @@ The NixOS launcher runs the evaluator in its own user, mount, PID, and network n
 
 The CPU transport check ran the real CKKS wire test with the client outside the namespaces and the evaluator inside. The client generated fresh keys and decrypted the expected three replies. The other cases rejected a failed evaluator exit, extra reply data, and a short stream. Each case ran three times. The evaluator also checked that the client PID and private file and environment markers were absent. [Measurements](radeon-local-evaluator-isolation.json)
 
+The signed-bit transport check also ran three fresh-key trials with the evaluator inside the namespaces. The isolated worker received encrypted test masks and returned four fixed-size ciphertext frames in each trial. The client decoded the three unambiguous frames and withheld all tokens when it included the ambiguous fourth frame in the batch. Each worker launch checked for the client process, private file, environment marker, and network namespace before the wire test ran. Client-side checks also rejected five malformed transport cases. [Signed-bit trial evidence](radeon-local-evaluator-isolation.json)
+
 The render-node check exposed just the requested DRM device node and read-only sysfs paths. One sandbox launch on the RX 5700 XT ran 784 heartbeat kernels and checked each readback. The original host wrapper stayed in its cleanup wait until the heartbeat received `SIGTERM` directly. The bounded wrapper now starts and reaps the heartbeat inside the namespace. Valid and invalid readback controls exercised both exit paths with a substitute worker. The full isolated encrypted-generation run remains pending. [OpenCL probe and lifecycle controls](radeon-local-evaluator-isolation.json)
 
 ## Reproduce the CPU transport check
@@ -15,7 +17,9 @@ go -C "$evaluator/ckks" test -c -p 1 -modfile "$run/evaluator.mod" -o "$run/wire
 bash results/check-radeon-evaluator-isolation.sh "$run/wire.test" "$run"
 ```
 
-The wrapper prints the directory that holds the boundary and transport logs.
+To test signed-bit replies, prepare the [signed-bit evaluator build](radeon-signed-bit-live-stages.md) before compiling the test binary. Pass `signed-bit` as the third argument.
+
+Both wire tests use synthetic ciphertext fixtures. The wrapper prints the directory that holds the boundary and transport logs.
 
 ## Check OpenCL inside the evaluator namespace
 

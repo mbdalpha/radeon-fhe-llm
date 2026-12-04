@@ -4,7 +4,9 @@ The paired Radeon run completed all four encrypted selections before the client 
 
 The evaluator writes ciphertexts to the local capture file. The client reads and decrypts the capture after it has consumed the reply stream and reaped the evaluator. For each reply it reports the projected winner and runner-up, the mask winner and weight, and the signed-bit decoding outcome reconstructed from the mask, before the ring switch, and after the ring switch. It also reports the maximum error introduced by the signed-bit projection and the ring switch. Token delivery still requires the entire batch to pass decoding.
 
-The CPU harness ran the production signed-bit packing and ring-switch functions at reduced ring degrees. The client recognized a winner with a small runner-up weight, exposed a deliberately different mask winner, and identified a substituted invalid reply at the output boundary. The last case released zero token records. The existing radix-256 stage reader passed the same test invocation. These tests use constructed scores and masks. The full Radeon retry remains queued.
+The CPU harness ran the production signed-bit packing and ring-switch functions at reduced ring degrees. The client recognized a winner with a small runner-up weight, exposed a deliberately different mask winner, and identified a substituted invalid reply at the output boundary. The last case released zero token records. The existing radix-256 stage reader passed the same test invocation. These tests use constructed scores and masks.
+
+The signed-bit wire test passed three fresh-key trials with the evaluator isolated from the client's process, files, environment, and network namespace. The live stage diagnostics are a separate local test that uses a shared file for ciphertext capture. [Namespace test and reproduction](radeon-local-evaluator-isolation.md#reproduce-the-cpu-transport-check)
 
 ## Prepare the instrumented evaluator
 
