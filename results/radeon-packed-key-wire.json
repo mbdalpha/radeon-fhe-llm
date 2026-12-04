@@ -1,0 +1,34 @@
+{
+  "baseline": {
+    "residual_key_bytes": 1868603062,
+    "refresh_key_bytes": 4740172677,
+    "reply_switch_key_bytes": 2097248,
+    "encrypted_input_bytes": 29361180,
+    "request_header_bytes": 12,
+    "total_request_bytes": 6640234179,
+    "refresh_coefficient_mapping_bytes": 9073328128
+  },
+  "candidate_transmission_measured_at_production_degree": false,
+  "coefficient_representation": "fixed whole-byte little-endian width for each modulus",
+  "packed": {
+    "residual_key_bytes": 1329334432,
+    "refresh_key_bytes": 3605464544,
+    "reply_switch_key_bytes": 2097248,
+    "encrypted_input_bytes": 29361180,
+    "request_header_bytes": 12,
+    "total_request_bytes": 4966257416,
+    "refresh_coefficient_mapping_bytes": 9073328128
+  },
+  "saved_bytes": 1673976763,
+  "saved_fraction": 0.2520960432832349,
+  "scope": "Production-degree byte budget from the exact modulus and key shapes. Actual-key round trips use degree 1024.",
+  "baseline_first_request_measured": true,
+  "validation": {
+    "degree": 1024,
+    "key_layouts_round_tripped": 3,
+    "mapped_round_trip_repetitions_with_both_formats": 2,
+    "packed_split_process_sessions_with_synthetic_recurrence": 3,
+    "prompts_per_split_process_session": 3,
+    "rejects_truncated_and_noncanonical_residues": true
+  }
+}

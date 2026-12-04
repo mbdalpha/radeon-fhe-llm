@@ -1,0 +1,1031 @@
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -106,7 +106,12 @@
+ 		keys = rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keygen.GenGaloisKeysNew(rotations, secret)...)
+ 	}
+ 	residualReady := time.Now()
+-	residualBytes, err := keys.WriteTo(w)
++	var residualBytes int64
++	if request.Tag == packedEnrollmentSessionTag {
++		residualBytes, err = writePackedSeededKeySet(w, keys, params, selectionPlan.residual)
++	} else {
++		residualBytes, err = keys.WriteTo(w)
++	}
+ 	if err != nil {
+ 		return fmt.Errorf("send residual evaluation keys: %w", err)
+ 	}
+@@ -125,7 +130,12 @@
+ 		return err
+ 	}
+ 	refreshReady := time.Now()
+-	refreshBytes, err := bootstrapKeys.WriteTo(w)
++	var refreshBytes int64
++	if request.Tag == packedEnrollmentSessionTag {
++		refreshBytes, err = writePackedRefreshKeys(w, bootstrapKeys, settings, selectionPlan.refresh)
++	} else {
++		refreshBytes, err = bootstrapKeys.WriteTo(w)
++	}
+ 	if err != nil {
+ 		return fmt.Errorf("send refresh evaluation keys: %w", err)
+ 	}
+@@ -256,7 +266,7 @@
+ 	header := encryptedGenerationRequest{request.Tag, request.Count, request.Steps}
+ 	var selectionPlan autonomousKeyPlan
+ 	switch request.Tag {
+-	case encryptedGenerationTag, encryptedGenerationSessionTag:
++	case encryptedGenerationTag, encryptedGenerationSessionTag, packedEnrollmentSessionTag:
+ 		if err := header.validate(); err != nil {
+ 			return err
+ 		}
+@@ -291,6 +301,13 @@
+ 			return fmt.Errorf("RADEON_RESIDUAL_KEY_DIR requires seeded residual keys")
+ 		}
+ 	}
++	packedEnrollment := request.Tag == packedEnrollmentSessionTag
++	if packedEnrollment {
++		if !mapReceived {
++			return fmt.Errorf("packed enrollment needs both mapped evaluation-key directories")
++		}
++		streamMapped = "1"
++	}
+ 	var residualPlan, refreshPlan seededKeyPlan
+ 	if seededRefresh {
+ 		residualPlan = sessionResidualPlan(params, request.Tag)
+@@ -303,7 +320,7 @@
+ 	var bootstrapKeys bootstrapping.EvaluationKeys
+ 	if streamMapped == "1" {
+ 		started := time.Now()
+-		mapped, mapping, err := readMappedSeededKeySet(r, residualDirectory, params, residualPlan)
++		mapped, mapping, err := readMappedSeededKeySet(r, residualDirectory, params, residualPlan, packedEnrollment)
+ 		if err != nil {
+ 			return fmt.Errorf("stream residual evaluation keys: %w", err)
+ 		}
+@@ -311,7 +328,7 @@
+ 		keys = *mapped
+ 		fmt.Fprintf(os.Stderr, "Radeon mapped residual keys: %d bytes\n", len(mapping))
+ 		residualReceived := time.Now()
+-		refresh, mapping, err := readMappedSeededRefreshKeys(r, refreshDirectory, settings, refreshPlan)
++		refresh, mapping, err := readMappedSeededRefreshKeys(r, refreshDirectory, settings, refreshPlan, packedEnrollment)
+ 		if err != nil {
+ 			return fmt.Errorf("stream refresh evaluation keys: %w", err)
+ 		}
+@@ -454,7 +471,7 @@
+ 		if err != nil {
+ 			return err
+ 		}
+-		if request.Tag == encryptedGenerationSessionTag {
++		if request.Tag == encryptedGenerationSessionTag || request.Tag == packedEnrollmentSessionTag {
+ 			return serveAutonomousSession(r, w, params, header, inputs, len(model.states), func(request encryptedGenerationRequest, prompt []*rlwe.Ciphertext, states []timeMixState) error {
+ 				model.states = states
+ 				return model.writeAutonomousModelReplies(w, request, prompt, &weights, selector.selectToken)
+--- a/ckks/generate_autonomous.go
++++ b/ckks/generate_autonomous.go
+@@ -30,6 +30,16 @@
+ 		tag = encryptedGenerationSessionTag
+ 		next = scanAutonomousSessionPrompts(prompt)
+ 	}
++	switch os.Getenv("RADEON_PACK_SEEDED_COEFFICIENTS") {
++	case "1":
++		if !session {
++			return fmt.Errorf("packed enrollment requires -autonomous-session")
++		}
++		tag = packedEnrollmentSessionTag
++	case "":
++	default:
++		return fmt.Errorf("RADEON_PACK_SEEDED_COEFFICIENTS must be 1 or unset")
++	}
+ 	tokens, err := next()
+ 	if errors.Is(err, io.EOF) {
+ 		return fmt.Errorf("provide at least one autonomous prompt")
+--- a/ckks/encrypted_generation.go
++++ b/ckks/encrypted_generation.go
+@@ -15,9 +15,10 @@
+ 
+ var encryptedGenerationTag = [4]byte{'R', 'C', 'G', '1'}
+ var encryptedGenerationSessionTag = [4]byte{'R', 'C', 'L', '1'}
++var packedEnrollmentSessionTag = [4]byte{'R', 'C', 'L', '2'}
+ 
+ func isEncryptedGenerationTag(tag [4]byte) bool {
+-	return tag == encryptedGenerationTag || tag == encryptedGenerationSessionTag
++	return tag == encryptedGenerationTag || tag == encryptedGenerationSessionTag || tag == packedEnrollmentSessionTag
+ }
+ 
+ type encryptedGenerationRequest struct {
+--- a/ckks/stream_mapped_keys.go
++++ b/ckks/stream_mapped_keys.go
+@@ -110,9 +110,11 @@
+ 	return nil
+ }
+ 
+-func readMappedSeededKeySet(r *bufio.Reader, directory string, params ckks.Parameters, plan seededKeyPlan) (*rlwe.MemEvaluationKeySet, mappedKeyCoefficients, error) {
+-	if err := expectMappedKeyFlag(r, 1); err != nil {
+-		return nil, nil, err
++func readMappedSeededKeySet(r *bufio.Reader, directory string, params ckks.Parameters, plan seededKeyPlan, packed bool) (*rlwe.MemEvaluationKeySet, mappedKeyCoefficients, error) {
++	if !packed {
++		if err := expectMappedKeyFlag(r, 1); err != nil {
++			return nil, nil, err
++		}
+ 	}
+ 	space, err := mappedSeededKeySpace(directory, params, plan, 2)
+ 	if err != nil {
+@@ -124,9 +126,19 @@
+ 			_ = space.mapping.close()
+ 		}
+ 	}()
++	var codec *packedKeyCodec
++	if packed {
++		codec = newPackedKeyCodec(params)
++	}
+ 	read := func(level int) (rlwe.EvaluationKey, error) {
+ 		shape := mappedWireShape(params, level, true)
+-		key, err := shape.read(r, space.take)
++		var key rlwe.EvaluationKey
++		var err error
++		if packed {
++			key, err = codec.readKey(r, packedKeyShape{level, params.MaxLevelP(), 1}, space.take)
++		} else {
++			key, err = shape.read(r, space.take)
++		}
+ 		if err != nil {
+ 			return rlwe.EvaluationKey{}, err
+ 		}
+@@ -145,32 +157,42 @@
+ 	if err != nil {
+ 		return nil, nil, fmt.Errorf("relinearization key: %w", err)
+ 	}
+-	if err := expectMappedKeyFlag(r, 1); err != nil {
+-		return nil, nil, err
+-	}
+-	var count uint32
+-	if _, err := buffer.ReadUint32(r, &count); err != nil {
+-		return nil, nil, err
+-	}
+-	if int(count) != len(plan.rotations) {
+-		return nil, nil, fmt.Errorf("unexpected evaluation-key rotation count")
+-	}
+ 	keys := rlwe.NewMemEvaluationKeySet(&rlwe.RelinearizationKey{EvaluationKey: relin})
+-	for range count {
+-		var header [3]uint64
+-		if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
++	if packed {
++		for _, rotation := range packedRotationElements(plan) {
++			key, err := read(plan.rotations[rotation])
++			if err != nil {
++				return nil, nil, fmt.Errorf("unpack rotation key %d: %w", rotation, err)
++			}
++			keys.GaloisKeys[rotation] = &rlwe.GaloisKey{GaloisElement: rotation, NthRoot: params.RingQ().NthRoot(), EvaluationKey: key}
++		}
++	} else {
++		if err := expectMappedKeyFlag(r, 1); err != nil {
+ 			return nil, nil, err
+ 		}
+-		rotation := header[0]
+-		level, found := plan.rotations[rotation]
+-		if !found || keys.GaloisKeys[rotation] != nil || header[1] != rotation || header[2] != params.RingQ().NthRoot() {
+-			return nil, nil, fmt.Errorf("unexpected evaluation-key rotation %d", rotation)
++		var count uint32
++		if _, err := buffer.ReadUint32(r, &count); err != nil {
++			return nil, nil, err
+ 		}
+-		key, err := read(level)
+-		if err != nil {
+-			return nil, nil, fmt.Errorf("rotation key %d: %w", rotation, err)
++		if int(count) != len(plan.rotations) {
++			return nil, nil, fmt.Errorf("unexpected evaluation-key rotation count")
++		}
++		for range count {
++			var header [3]uint64
++			if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
++				return nil, nil, err
++			}
++			rotation := header[0]
++			level, found := plan.rotations[rotation]
++			if !found || keys.GaloisKeys[rotation] != nil || header[1] != rotation || header[2] != params.RingQ().NthRoot() {
++				return nil, nil, fmt.Errorf("unexpected evaluation-key rotation %d", rotation)
++			}
++			key, err := read(level)
++			if err != nil {
++				return nil, nil, fmt.Errorf("rotation key %d: %w", rotation, err)
++			}
++			keys.GaloisKeys[rotation] = &rlwe.GaloisKey{GaloisElement: rotation, NthRoot: header[2], EvaluationKey: key}
+ 		}
+-		keys.GaloisKeys[rotation] = &rlwe.GaloisKey{GaloisElement: rotation, NthRoot: header[2], EvaluationKey: key}
+ 	}
+ 	if err := space.seal(); err != nil {
+ 		return nil, nil, err
+@@ -179,8 +201,25 @@
+ 	return keys, space.mapping, nil
+ }
+ 
+-func readMappedSeededRefreshKeys(r *bufio.Reader, directory string, settings bootstrapping.Parameters, plan seededKeyPlan) (bootstrapping.EvaluationKeys, mappedKeyCoefficients, error) {
++func readMappedSeededRefreshKeys(r *bufio.Reader, directory string, settings bootstrapping.Parameters, plan seededKeyPlan, packed bool) (bootstrapping.EvaluationKeys, mappedKeyCoefficients, error) {
+ 	var keys bootstrapping.EvaluationKeys
++	if packed {
++		params := settings.BootstrappingParameters
++		codec := newPackedKeyCodec(params)
++		if settings.EphemeralSecretWeight != 0 {
++			shapes := [2]packedKeyShape{{0, 0, 2}, {params.MaxLevelQ(), params.MaxLevelP(), 2}}
++			for i, target := range [2]**rlwe.EvaluationKey{&keys.EvkDenseToSparse, &keys.EvkSparseToDense} {
++				value, err := codec.readKey(r, shapes[i], func(limbs int) ring.Poly { return ring.NewPoly(params.N(), limbs-1) })
++				if err != nil {
++					return keys, nil, fmt.Errorf("unpack encapsulation key %d: %w", i, err)
++				}
++				*target = &value
++			}
++		}
++		mapped, mapping, err := readMappedSeededKeySet(r, directory, params, plan, true)
++		keys.MemEvaluationKeySet = mapped
++		return keys, mapping, err
++	}
+ 	// Same-degree standard-ring requests have no ring conversion keys.
+ 	for range 4 {
+ 		if err := expectMappedKeyFlag(r, 0); err != nil {
+@@ -213,6 +252,6 @@
+ 	}
+ 	var mapping mappedKeyCoefficients
+ 	var err error
+-	keys.MemEvaluationKeySet, mapping, err = readMappedSeededKeySet(r, directory, params, plan)
++	keys.MemEvaluationKeySet, mapping, err = readMappedSeededKeySet(r, directory, params, plan, false)
+ 	return keys, mapping, err
+ }
+--- a/ckks/stream_mapped_keys_test.go
++++ b/ckks/stream_mapped_keys_test.go
+@@ -13,6 +13,12 @@
+ )
+ 
+ func TestStreamMappedKeyWire(t *testing.T) {
++	t.Run("standard", func(t *testing.T) { checkStreamMappedKeyWire(t, false) })
++	t.Run("packed", func(t *testing.T) { checkStreamMappedKeyWire(t, true) })
++}
++
++func checkStreamMappedKeyWire(t *testing.T, packed bool) {
++	t.Helper()
+ 	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+ 		LogN: 8, LogQ: []int{45, 50, 35, 35}, LogP: []int{45}, LogDefaultScale: 35,
+ 	})
+@@ -34,23 +40,34 @@
+ 		t.Fatal(err)
+ 	}
+ 	var residualWire, bootstrapWire bytes.Buffer
+-	if _, err := residualKeys.WriteTo(&residualWire); err != nil {
+-		t.Fatal(err)
+-	}
+-	if _, err := refreshKeys.WriteTo(&bootstrapWire); err != nil {
+-		t.Fatal(err)
++	if packed {
++		residualBytes, err := writePackedSeededKeySet(&residualWire, residualKeys, params, residualPlan)
++		if err != nil || residualBytes != int64(residualWire.Len()) {
++			t.Fatalf("packed residual stream bytes differ: %d, %v", residualBytes, err)
++		}
++		refreshBytes, err := writePackedRefreshKeys(&bootstrapWire, refreshKeys, settings, refreshPlan)
++		if err != nil || refreshBytes != int64(bootstrapWire.Len()) {
++			t.Fatalf("packed refresh stream bytes differ: %d, %v", refreshBytes, err)
++		}
++	} else {
++		if _, err := residualKeys.WriteTo(&residualWire); err != nil {
++			t.Fatal(err)
++		}
++		if _, err := refreshKeys.WriteTo(&bootstrapWire); err != nil {
++			t.Fatal(err)
++		}
+ 	}
+ 	if _, err := bootstrapWire.Write([]byte("next")); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	dir := t.TempDir()
+ 	reader := bufio.NewReaderSize(bytes.NewReader(append(bytes.Clone(residualWire.Bytes()), bootstrapWire.Bytes()...)), 17)
+-	streamed, mapping, err := readMappedSeededKeySet(reader, dir, params, residualPlan)
++	streamed, mapping, err := readMappedSeededKeySet(reader, dir, params, residualPlan, packed)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	defer mapping.releaseSessionKeys("test residual")
+-	refreshed, refreshMapping, err := readMappedSeededRefreshKeys(reader, dir, settings, refreshPlan)
++	refreshed, refreshMapping, err := readMappedSeededRefreshKeys(reader, dir, settings, refreshPlan, packed)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -132,16 +149,26 @@
+ 	}
+ 	t.Logf("verified residual and refresh wire with %d and %d mapped coefficient bytes", len(mapping), len(refreshMapping))
+ 
+-	for _, invalid := range []struct {
++	type invalidWire struct {
+ 		label string
+ 		wire  []byte
+-	}{
+-		{"truncated", residualWire.Bytes()[:residualWire.Len()-1]},
+-		{"wrong decomposition", replaceWireUint64(residualWire.Bytes(), 9, 0xffffffff)},
+-		{"wrong first rotation", replaceWireUint64(residualWire.Bytes(), firstRotationOffset, 3)},
+-	} {
++	}
++	invalidStreams := []invalidWire{{"truncated", residualWire.Bytes()[:residualWire.Len()-1]}}
++	if packed {
++		malformed := bytes.Clone(residualWire.Bytes())
++		var encoded [8]byte
++		binary.LittleEndian.PutUint64(encoded[:], params.Q()[0])
++		// The first row follows the first relinearization seed.
++		copy(malformed[32:], encoded[:packedCoefficientWidth(params.Q()[0])])
++		invalidStreams = append(invalidStreams, invalidWire{"noncanonical residue", malformed})
++	} else {
++		invalidStreams = append(invalidStreams,
++			invalidWire{"wrong decomposition", replaceWireUint64(residualWire.Bytes(), 9, 0xffffffff)},
++			invalidWire{"wrong first rotation", replaceWireUint64(residualWire.Bytes(), firstRotationOffset, 3)})
++	}
++	for _, invalid := range invalidStreams {
+ 		t.Run(invalid.label, func(t *testing.T) {
+-			_, discarded, err := readMappedSeededKeySet(bufio.NewReader(bytes.NewReader(invalid.wire)), dir, params, residualPlan)
++			_, discarded, err := readMappedSeededKeySet(bufio.NewReader(bytes.NewReader(invalid.wire)), dir, params, residualPlan, packed)
+ 			if err == nil || discarded != nil {
+ 				discarded.releaseSessionKeys("invalid fixture")
+ 				t.Fatal("accepted invalid mapped key stream")
+--- /dev/null
++++ b/ckks/packed_key_wire.go
+@@ -0,0 +1,211 @@
++package main
++
++import (
++	"encoding/binary"
++	"fmt"
++	"io"
++	"math/bits"
++	"slices"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type packedKeyShape struct {
++	levelQ, levelP, components int
++}
++
++type packedKeyCodec struct {
++	params ckks.Parameters
++	q, p   []uint64
++	row    []byte
++}
++
++func newPackedKeyCodec(params ckks.Parameters) *packedKeyCodec {
++	return &packedKeyCodec{params: params, q: params.Q(), p: params.P(), row: make([]byte, 8*params.N()+8)}
++}
++
++func packedCoefficientWidth(modulus uint64) int {
++	return (bits.Len64(modulus-1) + 7) / 8
++}
++
++func (c *packedKeyCodec) writeRow(w io.Writer, values []uint64, modulus uint64) error {
++	width := packedCoefficientWidth(modulus)
++	for i, value := range values {
++		if value >= modulus {
++			return fmt.Errorf("noncanonical evaluation-key residue")
++		}
++		binary.LittleEndian.PutUint64(c.row[i*width:], value)
++	}
++	return writePackedBytes(w, c.row[:len(values)*width])
++}
++
++func (c *packedKeyCodec) readRow(r io.Reader, values []uint64, modulus uint64) error {
++	width := packedCoefficientWidth(modulus)
++	if _, err := io.ReadFull(r, c.row[:len(values)*width]); err != nil {
++		return err
++	}
++	mask := ^uint64(0) >> (64 - 8*width)
++	for i := range values {
++		value := binary.LittleEndian.Uint64(c.row[i*width:]) & mask
++		if value >= modulus {
++			return fmt.Errorf("noncanonical evaluation-key residue")
++		}
++		values[i] = value
++	}
++	return nil
++}
++
++func writePackedBytes(w io.Writer, data []byte) error {
++	n, err := w.Write(data)
++	if err != nil {
++		return err
++	}
++	if n != len(data) {
++		return io.ErrShortWrite
++	}
++	return nil
++}
++
++func (c *packedKeyCodec) keyBytes(shape packedKeyShape) int64 {
++	width := 0
++	for _, moduli := range [][]uint64{c.q[:shape.levelQ+1], c.p[:shape.levelP+1]} {
++		for _, modulus := range moduli {
++			width += packedCoefficientWidth(modulus)
++		}
++	}
++	digits := c.params.BaseRNSDecompositionVectorSize(shape.levelQ, shape.levelP)
++	size := int64(c.params.N()) * int64(width) * int64(digits) * int64(shape.components)
++	if shape.components == 1 {
++		size += 32
++	}
++	return size
++}
++
++func (c *packedKeyCodec) writeKey(w io.Writer, key *rlwe.EvaluationKey, shape packedKeyShape) error {
++	if key == nil || key.BaseTwoDecomposition != 0 ||
++		len(key.Value) != c.params.BaseRNSDecompositionVectorSize(shape.levelQ, shape.levelP) ||
++		(key.Seed != nil) != (shape.components == 1) {
++		return fmt.Errorf("evaluation-key shape differs from the packed wire plan")
++	}
++	if key.Seed != nil {
++		if err := writePackedBytes(w, key.Seed[:]); err != nil {
++			return err
++		}
++	}
++	for _, digit := range key.Value {
++		if len(digit) != 1 || len(digit[0]) != shape.components {
++			return fmt.Errorf("invalid packed evaluation-key component count")
++		}
++		for _, component := range digit[0] {
++			if err := c.writePoly(w, component.Q, c.q[:shape.levelQ+1]); err != nil {
++				return err
++			}
++			if err := c.writePoly(w, component.P, c.p[:shape.levelP+1]); err != nil {
++				return err
++			}
++		}
++	}
++	return nil
++}
++
++func (c *packedKeyCodec) writePoly(w io.Writer, poly ring.Poly, moduli []uint64) error {
++	if len(poly.Coeffs) != len(moduli) {
++		return fmt.Errorf("invalid packed evaluation-key modulus count")
++	}
++	for i, row := range poly.Coeffs {
++		if len(row) != c.params.N() {
++			return fmt.Errorf("invalid packed evaluation-key polynomial degree")
++		}
++		if err := c.writeRow(w, row, moduli[i]); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (c *packedKeyCodec) readKey(r io.Reader, shape packedKeyShape, take func(int) ring.Poly) (rlwe.EvaluationKey, error) {
++	var key rlwe.EvaluationKey
++	if shape.components == 1 {
++		key.Seed = new([32]byte)
++		if _, err := io.ReadFull(r, key.Seed[:]); err != nil {
++			return key, err
++		}
++	}
++	key.Value = make([][]rlwe.VectorQP, c.params.BaseRNSDecompositionVectorSize(shape.levelQ, shape.levelP))
++	for i := range key.Value {
++		vectors := make(rlwe.VectorQP, shape.components)
++		for j := range vectors {
++			q, p := take(shape.levelQ+1), take(shape.levelP+1)
++			for k, row := range q.Coeffs {
++				if err := c.readRow(r, row, c.q[k]); err != nil {
++					return key, err
++				}
++			}
++			for k, row := range p.Coeffs {
++				if err := c.readRow(r, row, c.p[k]); err != nil {
++					return key, err
++				}
++			}
++			vectors[j] = ringqp.Poly{Q: q, P: p}
++		}
++		key.Value[i] = []rlwe.VectorQP{vectors}
++	}
++	return key, nil
++}
++
++func packedRotationElements(plan seededKeyPlan) []uint64 {
++	elements := make([]uint64, 0, len(plan.rotations))
++	for element := range plan.rotations {
++		elements = append(elements, element)
++	}
++	slices.Sort(elements)
++	return elements
++}
++
++func writePackedSeededKeySet(w io.Writer, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) (int64, error) {
++	if keys == nil || keys.RelinearizationKey == nil || len(keys.GaloisKeys) != len(plan.rotations) {
++		return 0, fmt.Errorf("seeded key set differs from packed enrollment plan")
++	}
++	codec := newPackedKeyCodec(params)
++	shape := packedKeyShape{plan.relinearization, params.MaxLevelP(), 1}
++	if err := codec.writeKey(w, &keys.RelinearizationKey.EvaluationKey, shape); err != nil {
++		return 0, fmt.Errorf("pack relinearization key: %w", err)
++	}
++	total := codec.keyBytes(shape)
++	for _, element := range packedRotationElements(plan) {
++		k := keys.GaloisKeys[element]
++		if k == nil || k.GaloisElement != element || k.NthRoot != params.RingQ().NthRoot() {
++			return 0, fmt.Errorf("packed rotation key differs from planned element %d", element)
++		}
++		shape.levelQ = plan.rotations[element]
++		if err := codec.writeKey(w, &k.EvaluationKey, shape); err != nil {
++			return 0, fmt.Errorf("pack rotation key %d: %w", element, err)
++		}
++		total += codec.keyBytes(shape)
++	}
++	return total, nil
++}
++
++func writePackedRefreshKeys(w io.Writer, keys *bootstrapping.EvaluationKeys, settings bootstrapping.Parameters, plan seededKeyPlan) (int64, error) {
++	params := settings.BootstrappingParameters
++	if keys.EvkN1ToN2 != nil || keys.EvkN2ToN1 != nil || keys.EvkRealToCmplx != nil || keys.EvkCmplxToReal != nil {
++		return 0, fmt.Errorf("packed enrollment requires same-degree standard-ring refresh")
++	}
++	codec := newPackedKeyCodec(params)
++	var total int64
++	if settings.EphemeralSecretWeight != 0 {
++		shapes := [2]packedKeyShape{{0, 0, 2}, {params.MaxLevelQ(), params.MaxLevelP(), 2}}
++		for i, key := range [2]*rlwe.EvaluationKey{keys.EvkDenseToSparse, keys.EvkSparseToDense} {
++			if err := codec.writeKey(w, key, shapes[i]); err != nil {
++				return 0, fmt.Errorf("pack encapsulation key %d: %w", i, err)
++			}
++			total += codec.keyBytes(shapes[i])
++		}
++	}
++	base, err := writePackedSeededKeySet(w, keys.MemEvaluationKeySet, params, plan)
++	return total + base, err
++}
+--- /dev/null
++++ b/ckks/packed_key_wire_test.go
+@@ -0,0 +1,209 @@
++package main
++
++import (
++	"bytes"
++	"encoding/binary"
++	"encoding/json"
++	"errors"
++	"io"
++	"math"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestPackedEvaluationKey(t *testing.T) {
++	full, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, pin := range []struct {
++		name  string
++		level int
++		seed  bool
++	}{
++		{"trimmed seed", 3, true},
++		{"top seed", full.MaxLevelQ(), true},
++		{"dense switch", full.MaxLevelQ(), false},
++	} {
++		t.Run(pin.name, func(t *testing.T) {
++			params := smallWireParameters(t, full)
++			keygen := rlwe.NewKeyGenerator(params)
++			secret := keygen.GenSecretKeyNew()
++			rotation := params.GaloisElement(4)
++			key := keygen.GenGaloisKeyNew(rotation, secret,
++				rlwe.EvaluationKeyParameters{LevelQ: &pin.level, Compressed: pin.seed})
++			components := 2
++			if pin.seed {
++				components = 1
++			}
++			shape := packedKeyShape{pin.level, params.MaxLevelP(), components}
++			codec := newPackedKeyCodec(params)
++			var packed, original, reconstructed bytes.Buffer
++			if err := codec.writeKey(&packed, &key.EvaluationKey, shape); err != nil {
++				t.Fatal(err)
++			}
++			if int64(packed.Len()) != codec.keyBytes(shape) {
++				t.Fatal("packed byte count differs from the serialized key")
++			}
++			if _, err := key.EvaluationKey.WriteTo(&original); err != nil {
++				t.Fatal(err)
++			}
++			if packed.Len() >= original.Len() {
++				t.Fatal("packing did not reduce the key size")
++			}
++			take := func(limbs int) ring.Poly { return ring.NewPoly(params.N(), limbs-1) }
++			data := bytes.Clone(packed.Bytes())
++			decoded, err := codec.readKey(&packed, shape, take)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if packed.Len() != 0 {
++				t.Fatal("the decoder left unread key data")
++			}
++			if _, err := decoded.WriteTo(&reconstructed); err != nil {
++				t.Fatal(err)
++			}
++			if !bytes.Equal(original.Bytes(), reconstructed.Bytes()) {
++				t.Fatal("serialized coefficients or metadata changed after reconstruction")
++			}
++			if _, err := codec.readKey(bytes.NewReader(data[:len(data)-1]), shape, take); !errors.Is(err, io.ErrUnexpectedEOF) {
++				t.Fatalf("truncated key returned %v", err)
++			}
++			if pin.seed {
++				if err := decoded.Expand(params, nil); err != nil {
++					t.Fatal(err)
++				}
++			}
++			typed := &rlwe.GaloisKey{GaloisElement: rotation, NthRoot: key.NthRoot, EvaluationKey: decoded}
++			eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, typed))
++			input := make([]float64, params.MaxSlots())
++			for i := range input {
++				input[i] = float64(i%97-48) / 64
++			}
++			encoder := ckks.NewEncoder(params)
++			pt := ckks.NewPlaintext(params, pin.level)
++			if err := encoder.Encode(input, pt); err != nil {
++				t.Fatal(err)
++			}
++			ct, err := rlwe.NewEncryptor(params, secret).EncryptNew(pt)
++			if err != nil {
++				t.Fatal(err)
++			}
++			result, err := eval.RotateNew(ct, 4)
++			if err != nil {
++				t.Fatal(err)
++			}
++			values := make([]float64, len(input))
++			if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(result), values); err != nil {
++				t.Fatal(err)
++			}
++			for i, value := range values {
++				if !(math.Abs(value-input[(i+4)%len(input)]) <= 2e-6) {
++					t.Fatalf("decoded rotation at %d differs from the reference", i)
++				}
++			}
++			t.Logf("%d packed bytes from %d standard wire bytes; all %d encrypted rotation slots matched",
++				len(data), original.Len(), len(input))
++		})
++	}
++}
++
++func TestRejectNoncanonicalPackedResidue(t *testing.T) {
++	codec := &packedKeyCodec{row: make([]byte, 16)}
++	const modulus = 34359214081
++	var encoded [8]byte
++	binary.LittleEndian.PutUint64(encoded[:], modulus)
++	if err := codec.readRow(bytes.NewReader(encoded[:packedCoefficientWidth(modulus)]), []uint64{0}, modulus); err == nil {
++		t.Fatal("accepted a residue equal to its modulus")
++	}
++	if err := codec.writeRow(io.Discard, []uint64{modulus}, modulus); err == nil {
++		t.Fatal("encoded a residue equal to its modulus")
++	}
++}
++
++func packedSeededKeySetBytes(params ckks.Parameters, plan seededKeyPlan) int64 {
++	codec := newPackedKeyCodec(params)
++	size := codec.keyBytes(packedKeyShape{plan.relinearization, params.MaxLevelP(), 1})
++	for _, level := range plan.rotations {
++		size += codec.keyBytes(packedKeyShape{level, params.MaxLevelP(), 1})
++	}
++	return size
++}
++
++func TestPackedAutonomousRequestBudget(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	plan, err := planAutonomousKeys(params, settings)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boot := plan.full.BootstrappingParameters
++	baseline := measureWireBudget(t, params, plan.residual, plan.refresh, boot, true)
++	if baseline.Total != 6640234179 {
++		t.Fatalf("unexpected verified autonomous wire format size %d", baseline.Total)
++	}
++	codec := newPackedKeyCodec(boot)
++	candidate := baseline
++	candidate.ResidualKeys = packedSeededKeySetBytes(params, plan.residual)
++	candidate.RefreshKeys = packedSeededKeySetBytes(boot, plan.refresh) +
++		codec.keyBytes(packedKeyShape{0, 0, 2}) + codec.keyBytes(packedKeyShape{boot.MaxLevelQ(), boot.MaxLevelP(), 2})
++	candidate.Total = candidate.ResidualKeys + candidate.RefreshKeys + candidate.ReplySwitchKey +
++		candidate.EncryptedInput + candidate.RequestHeader
++	if candidate.Total >= baseline.Total {
++		t.Fatal("packing did not reduce the autonomous setup")
++	}
++	// Check the exact aggregate formula through both writers using the same
++	// production moduli at a reduced degree, with zero coefficient buffers.
++	smallResidual, smallRefresh := smallWireParameters(t, params), smallWireParameters(t, boot)
++	residual, _, _ := seededWireShape(smallResidual, plan.residual, smallResidual.N())
++	residualCount, err := writePackedSeededKeySet(io.Discard, residual, smallResidual, plan.residual)
++	if err != nil || residualCount != packedSeededKeySetBytes(smallResidual, plan.residual) {
++		t.Fatalf("packed residual writer returned %d bytes: %v", residualCount, err)
++	}
++	refresh, _, _ := seededWireShape(smallRefresh, plan.refresh, smallRefresh.N())
++	refreshKeys := &bootstrapping.EvaluationKeys{
++		EvkDenseToSparse: rlwe.NewEvaluationKey(smallRefresh,
++			rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}),
++		EvkSparseToDense:    rlwe.NewEvaluationKey(smallRefresh),
++		MemEvaluationKeySet: refresh,
++	}
++	smallSettings := plan.full
++	smallSettings.BootstrappingParameters = smallRefresh
++	refreshCount, err := writePackedRefreshKeys(io.Discard, refreshKeys, smallSettings, plan.refresh)
++	smallCodec := newPackedKeyCodec(smallRefresh)
++	if err != nil || refreshCount != packedSeededKeySetBytes(smallRefresh, plan.refresh)+
++		smallCodec.keyBytes(packedKeyShape{0, 0, 2})+
++		smallCodec.keyBytes(packedKeyShape{smallRefresh.MaxLevelQ(), smallRefresh.MaxLevelP(), 2}) {
++		t.Fatalf("packed refresh writer returned %d bytes: %v", refreshCount, err)
++	}
++	if path := os.Getenv("RADEON_PACKED_KEY_WIRE_REPORT"); path != "" {
++		result := map[string]any{
++			"scope":    "Production-degree byte budget from the exact modulus and key shapes. Actual-key round trips use degree 1024.",
++			"baseline": baseline, "packed": candidate, "saved_bytes": baseline.Total - candidate.Total,
++			"saved_fraction":             float64(baseline.Total-candidate.Total) / float64(baseline.Total),
++			"coefficient_representation": "fixed whole-byte little-endian width for each modulus",
++			"candidate_transmission_measured_at_production_degree": false,
++		}
++		raw, err := json.MarshalIndent(result, "", "  ")
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(path, append(raw, '\n'), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	t.Logf("full modeled enrollment: %d bytes instead of %d", candidate.Total, baseline.Total)
++}
+--- a/ckks/autonomous_session_test.go
++++ b/ckks/autonomous_session_test.go
+@@ -8,28 +8,69 @@
+ 	"io"
+ 	"os"
+ 	"os/exec"
++	"path/filepath"
++	"slices"
+ 	"strings"
+ 	"testing"
+ 	"time"
+ 
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-const autonomousSessionWorker = "RADEON_TEST_AUTONOMOUS_SESSION_WORKER"
++const (
++	autonomousSessionWorker  = "RADEON_TEST_AUTONOMOUS_SESSION_WORKER"
++	autonomousStreamMapping  = "RADEON_TEST_AUTONOMOUS_STREAM_MAPPING"
++	autonomousCacheDirectory = "RADEON_TEST_AUTONOMOUS_CACHE_DIRECTORY"
++)
+ 
+ func TestAutonomousSessionAcrossProcesses(t *testing.T) {
++	checkAutonomousSessionAcrossProcesses(t, autonomousSessionTestMode{})
++}
++
++func TestAutonomousStreamedSessionAcrossProcesses(t *testing.T) {
++	checkAutonomousSessionAcrossProcesses(t, autonomousSessionTestMode{streamed: true})
++}
++
++func TestAutonomousCachedStreamedSession(t *testing.T) {
++	checkAutonomousSessionAcrossProcesses(t, autonomousSessionTestMode{streamed: true, cache: true})
++}
++
++func TestAutonomousPackedEnrollmentAcrossProcesses(t *testing.T) {
++	checkAutonomousSessionAcrossProcesses(t, autonomousSessionTestMode{streamed: true, packed: true})
++}
++
++type autonomousSessionTestMode struct {
++	streamed, cache, packed bool
++}
++
++func checkAutonomousSessionAcrossProcesses(t *testing.T, mode autonomousSessionTestMode) {
+ 	params, _, err := streamTestParameters()
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
+-	key := rlwe.NewKeyGenerator(params).GenGaloisKeyNew(params.GaloisElement(1), secret)
+-	keys := rlwe.NewMemEvaluationKeySet(nil, key)
+-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
++	replySecret := secret
++	if mode.streamed {
++		replySecret = rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+ 	defer cancel()
+ 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAutonomousSessionWorker$")
+-	cmd.Env = append(os.Environ(), autonomousSessionWorker+"=1")
++	mappingDir := ""
++	if mode.streamed {
++		mappingDir = t.TempDir()
++	}
++	cacheDir := ""
++	if mode.cache {
++		cacheDir = filepath.Join(t.TempDir(), "projection-cache")
++		if err := os.Mkdir(cacheDir, 0o700); err != nil {
++			t.Fatal(err)
++		}
++	}
++	cmd.Env = append(os.Environ(), autonomousSessionWorker+"=1", autonomousStreamMapping+"="+mappingDir,
++		autonomousCacheDirectory+"="+cacheDir)
+ 	cmd.Stderr = os.Stderr
+ 	input, err := cmd.StdinPipe()
+ 	if err != nil {
+@@ -46,12 +87,49 @@
+ 	defer process.close()
+ 	w, r := bufio.NewWriter(input), bufio.NewReader(output)
+ 	first := []int{7, 11}
+-	if err := writeEncryptedGenerationRequest(w, encryptedGenerationRequest{encryptedGenerationSessionTag, uint32(len(first)), 2}); err != nil {
+-		t.Fatal(err)
++	tag := encryptedGenerationSessionTag
++	if mode.packed {
++		tag = packedEnrollmentSessionTag
+ 	}
+-	if _, err := keys.WriteTo(w); err != nil {
++	if err := writeEncryptedGenerationRequest(w, encryptedGenerationRequest{tag, uint32(len(first)), 2}); err != nil {
+ 		t.Fatal(err)
+ 	}
++	if mode.streamed {
++		settings, residual, refresh, err := autonomousStreamTestPlans(params)
++		if err != nil {
++			t.Fatal(err)
++		}
++		keys := seededKeySet(params, secret, residual)
++		if mode.packed {
++			_, err = writePackedSeededKeySet(w, keys, params, residual)
++		} else {
++			_, err = keys.WriteTo(w)
++		}
++		if err != nil {
++			t.Fatal(err)
++		}
++		refreshKeys, err := seededBootstrapKeys(settings, secret, refresh)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if mode.packed {
++			_, err = writePackedRefreshKeys(w, refreshKeys, settings, refresh)
++		} else {
++			_, err = refreshKeys.WriteTo(w)
++		}
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, err := newAutonomousReplySwitch(params, secret, replySecret).WriteTo(w); err != nil {
++			t.Fatal(err)
++		}
++	} else {
++		key := rlwe.NewKeyGenerator(params).GenGaloisKeyNew(params.GaloisElement(1), secret)
++		keys := rlwe.NewMemEvaluationKeySet(nil, key)
++		if _, err := keys.WriteTo(w); err != nil {
++			t.Fatal(err)
++		}
++	}
+ 	embeddings := func(tokens []int) [][]float64 {
+ 		out := make([][]float64, len(tokens))
+ 		for i, token := range tokens {
+@@ -73,10 +151,16 @@
+ 		}
+ 	}
+ 	var replies bytes.Buffer
+-	if err := completeAutonomousSession(process, r, w, params, params, secret, secret, 2,
++	if err := completeAutonomousSession(process, r, w, params, params, secret, replySecret, 2,
+ 		scanAutonomousSessionPrompts(strings.NewReader("[53]\n[2,3,4]\n")), embeddings, &replies); err != nil {
+ 		t.Fatal(err)
+ 	}
++	if mode.cache {
++		archives, err := filepath.Glob(filepath.Join(cacheDir, "*.rcdiag"))
++		if err != nil || len(archives) != 1 {
++			t.Fatalf("the evaluator should reuse exactly one projection archive: %v, %v", archives, err)
++		}
++	}
+ 	want := "{\"token_ids\":[18,19]}\n{\"token_ids\":[53,54]}\n{\"token_ids\":[9,10]}\n"
+ 	if got := replies.String(); got != want {
+ 		t.Fatalf("unexpected independent replies %q", got)
+@@ -133,11 +217,33 @@
+ 	}
+ 	r, w := bufio.NewReader(input), bufio.NewWriter(output)
+ 	first, err := readEncryptedGenerationRequest(r)
+-	if err != nil || first.Tag != encryptedGenerationSessionTag {
++	if err != nil || (first.Tag != encryptedGenerationSessionTag && first.Tag != packedEnrollmentSessionTag) {
+ 		return fmt.Errorf("invalid test session header: %v", err)
+ 	}
+ 	var keys rlwe.MemEvaluationKeySet
+-	if _, err := keys.ReadFrom(r); err != nil {
++	var replySwitch *rlwe.EvaluationKey
++	if dir := os.Getenv(autonomousStreamMapping); dir != "" {
++		packed := first.Tag == packedEnrollmentSessionTag
++		settings, residual, refresh, err := autonomousStreamTestPlans(params)
++		if err != nil {
++			return err
++		}
++		residualKeys, residualMapping, err := readMappedSeededKeySet(r, dir, params, residual, packed)
++		if err != nil {
++			return err
++		}
++		defer residualMapping.releaseSessionKeys("test residual")
++		_, refreshMapping, err := readMappedSeededRefreshKeys(r, dir, settings, refresh, packed)
++		if err != nil {
++			return err
++		}
++		defer refreshMapping.releaseSessionKeys("test refresh")
++		replySwitch, err = readAutonomousReplySwitch(r, params)
++		if err != nil {
++			return err
++		}
++		keys = *residualKeys
++	} else if _, err := keys.ReadFrom(r); err != nil {
+ 		return err
+ 	}
+ 	enc := ckks.NewEvaluator(params, &keys)
+@@ -148,7 +254,15 @@
+ 			return err
+ 		}
+ 	}
++	cacheDir := os.Getenv(autonomousCacheDirectory)
++	var requests int
+ 	return serveAutonomousSession(r, w, params, first, prefix, 1, func(request encryptedGenerationRequest, prompt []*rlwe.Ciphertext, states []timeMixState) error {
++		if cacheDir != "" {
++			if err := reuseTestProjectionArchive(cacheDir, requests == 0); err != nil {
++				return err
++			}
++		}
++		requests++
+ 		for _, input := range prompt {
+ 			value, err := enc.RotateNew(input, 1)
+ 			if err != nil {
+@@ -168,6 +282,13 @@
+ 					return encryptedTokenSelection{}, err
+ 				}
+ 				reply.LogDimensions.Cols = 0
++				if replySwitch != nil {
++					switched := ckks.NewCiphertext(params, 1, 0)
++					if err := enc.ApplyEvaluationKey(reply, replySwitch, switched); err != nil {
++						return encryptedTokenSelection{}, err
++					}
++					reply = switched
++				}
+ 				return encryptedTokenSelection{reply, hidden}, nil
+ 			},
+ 			func(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+@@ -175,3 +296,49 @@
+ 			})
+ 	})
+ }
++
++func autonomousStreamTestPlans(params ckks.Parameters) (bootstrapping.Parameters, seededKeyPlan, seededKeyPlan, error) {
++	settings, err := bootstrapParameters(params, 4)
++	if err != nil {
++		return settings, seededKeyPlan{}, seededKeyPlan{}, err
++	}
++	return settings, fullSeededKeyPlan(params, []uint64{params.GaloisElement(1)}), bootstrapSeededKeyPlan(settings, true), nil
++}
++
++func reuseTestProjectionArchive(directory string, first bool) (err error) {
++	const width = 8
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, LogQ: []int{45, 35}, LogDefaultScale: 30,
++	})
++	if err != nil {
++		return err
++	}
++	weights := make([]float64, width*width)
++	for i := range width {
++		weights[i*width+i] = float64(i+1) / width
++	}
++	cache := projectionCache{dir: directory}
++	defer func() {
++		if closeErr := cache.close(); err == nil {
++			err = closeErr
++		}
++	}()
++	reference, err := prepareProjection(params, weights, width, 2, 1)
++	if err != nil {
++		return err
++	}
++	loaded, err := cache.prepare(params, weights, nil, width, 2, 1)
++	if err != nil {
++		return err
++	}
++	if first && (cache.encoded != 1 || len(cache.mappings) != 0) ||
++		!first && (cache.encoded != 0 || len(cache.mappings) != 1) {
++		return fmt.Errorf("unexpected projection reuse: first %t, %d encoded, %d mapped", first, cache.encoded, len(cache.mappings))
++	}
++	for i, coefficients := range reference.diagonals {
++		if !slices.Equal(coefficients, loaded.diagonals[i]) {
++			return fmt.Errorf("projection archive changed group %d", i)
++		}
++	}
++	return nil
++}
