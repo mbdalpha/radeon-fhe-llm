@@ -162,6 +162,8 @@ At ring degree 1,024 on the CPU, one CKKS bootstrap restored four encrypted acti
 
 The test decrypted all 2,048 physical slots across the four outputs in each extraction. The hybrid's largest errors were 1.12 × 10⁻⁶ for synthetic inputs and 1.21 × 10⁻⁷ for 32 channels from each of four trained block-15 activations. The all-spatial circuit also passed and used three shared extraction rotations. The test uses freshly encrypted inputs at level zero and checks the refresh and extraction. The complete normalization and recurrent path remains untested for these layouts. [CPU results and work counts](radeon-four-activation-refresh.json)
 
+A CPU follow-up at ring degree 16,384 used all 1,024 channels of those four trained activations. All five layouts passed. The one-refresh hybrid used one spatial rotation and two conjugations and matched all 32,768 physical slots across its four outputs, with a largest error of 5.22 × 10⁻⁶. The trial used one fresh key and checked a single set of activations. [Full-width CPU results](radeon-four-activation-refresh.json)
+
 At production ring degree 65,536, the hybrid's transform plan calls for 30 GPU giant-step key-switch products and 42 GPU modulus-downs for four inputs. Two complex pairs at the original width call for 44 and 68. The hybrid adds about 1.58 GiB of expanded refresh keys to the combined sparse and wide mapping. Its latency on the Radeon remains unmeasured. Four independent activations can occur during prompt processing. Successive output tokens depend on earlier replies.
 
 ### Reproduce the four-input CPU check

@@ -157,5 +157,48 @@
         "additional_expanded_refresh_key_bytes": 1698693120
       }
     }
+  },
+  "full_width_cpu_check": {
+    "ring_degree": 16384,
+    "input_values_per_activation": 1024,
+    "input_activations": 4,
+    "fresh_keys": 1,
+    "fixture_sha256": "87d3241a8bbff5e4a120a5f9d3eec0ed5599579bf2cd7de9903b65e27e9937d1",
+    "reuses_trained_fixture_rows": true,
+    "trials": {
+      "separate": {
+        "refreshes": 4,
+        "physical_slots_checked_per_extraction": 32768,
+        "maximum_per_output_extraction_error": 4.51961614e-06
+      },
+      "two_at_a_time": {
+        "refreshes": 2,
+        "physical_slots_checked_per_extraction": 32768,
+        "maximum_per_output_extraction_error": 6.59370596e-06,
+        "maximum_unisolated_error": 0.0579264422,
+        "shared_spatial_key_switches": 2,
+        "maximum_shared_extraction_error": 6.59370596e-06
+      },
+      "two_complex_pairs": {
+        "refreshes": 2,
+        "physical_slots_checked_per_extraction": 32768,
+        "maximum_per_output_extraction_error": 3.63803603e-06
+      },
+      "four_spatial": {
+        "refreshes": 1,
+        "physical_slots_checked_per_extraction": 32768,
+        "maximum_per_output_extraction_error": 1.09488443e-05,
+        "maximum_unisolated_error": 0.158271916,
+        "shared_spatial_key_switches": 3,
+        "maximum_shared_extraction_error": 1.0926808e-05
+      },
+      "four_spatial_and_complex": {
+        "refreshes": 1,
+        "physical_slots_checked_per_extraction": 32768,
+        "maximum_per_output_extraction_error": 5.22198073e-06,
+        "shared_spatial_key_switches": 1,
+        "maximum_shared_extraction_error": 5.22198073e-06
+      }
+    }
   }
 }
