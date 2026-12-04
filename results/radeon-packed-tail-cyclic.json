@@ -1,0 +1,125 @@
+{
+  "scope": "Matched timings cover opponent layout construction on CPU with one synthetic encrypted input and one Go worker. They exclude setup, encryption, decryption, comparisons, refreshes, and feedback.",
+  "ring_degree": 4096,
+  "checked_physical_slots_per_arm_per_round": 2048,
+  "input_level": 1,
+  "output_level": 0,
+  "checked_scale_bits": 42,
+  "max_allowed_absolute_slot_error": 2e-06,
+  "planned_operation_counts": {
+    "transpose": {
+      "rotations_at_input_level": 13,
+      "rotations_at_output_level": 13,
+      "plaintext_products": 63,
+      "rescales": 8
+    },
+    "cyclic": {
+      "rotations_at_input_level": 3,
+      "rotations_at_output_level": 7,
+      "plaintext_products": 32,
+      "rescales": 8
+    }
+  },
+  "warmup_pair": [
+    {
+      "layout": "transpose",
+      "elapsed_ns": 33802138,
+      "max_absolute_slot_error": 1.07969978e-08
+    },
+    {
+      "layout": "cyclic",
+      "elapsed_ns": 14616695,
+      "max_absolute_slot_error": 9.84850049e-09
+    }
+  ],
+  "timed_pairs": [
+    [
+      {
+        "layout": "cyclic",
+        "elapsed_ns": 12494226,
+        "max_absolute_slot_error": 9.84850049e-09
+      },
+      {
+        "layout": "transpose",
+        "elapsed_ns": 30513844,
+        "max_absolute_slot_error": 1.07969978e-08
+      }
+    ],
+    [
+      {
+        "layout": "transpose",
+        "elapsed_ns": 30456035,
+        "max_absolute_slot_error": 1.07969978e-08
+      },
+      {
+        "layout": "cyclic",
+        "elapsed_ns": 12013808,
+        "max_absolute_slot_error": 9.84850049e-09
+      }
+    ],
+    [
+      {
+        "layout": "cyclic",
+        "elapsed_ns": 12563045,
+        "max_absolute_slot_error": 9.84850049e-09
+      },
+      {
+        "layout": "transpose",
+        "elapsed_ns": 28277506,
+        "max_absolute_slot_error": 1.07969978e-08
+      }
+    ],
+    [
+      {
+        "layout": "transpose",
+        "elapsed_ns": 27777548,
+        "max_absolute_slot_error": 1.07969978e-08
+      },
+      {
+        "layout": "cyclic",
+        "elapsed_ns": 13170492,
+        "max_absolute_slot_error": 9.84850049e-09
+      }
+    ],
+    [
+      {
+        "layout": "cyclic",
+        "elapsed_ns": 12369206,
+        "max_absolute_slot_error": 9.84850049e-09
+      },
+      {
+        "layout": "transpose",
+        "elapsed_ns": 27996507,
+        "max_absolute_slot_error": 1.07969978e-08
+      }
+    ],
+    [
+      {
+        "layout": "transpose",
+        "elapsed_ns": 28337036,
+        "max_absolute_slot_error": 1.07969978e-08
+      },
+      {
+        "layout": "cyclic",
+        "elapsed_ns": 12087408,
+        "max_absolute_slot_error": 9.84850049e-09
+      }
+    ]
+  ],
+  "timing_summary": {
+    "transpose": {
+      "median_ns": 28307271.0,
+      "min_ns": 27777548,
+      "max_ns": 30513844
+    },
+    "cyclic": {
+      "median_ns": 12431716.0,
+      "min_ns": 12013808,
+      "max_ns": 13170492
+    }
+  },
+  "median_paired_latency_reduction": 0.5658144352199896,
+  "cyclic_pairs_faster": 6,
+  "full_bootstrapped_cyclic_path_verified": false,
+  "full_model_radeon_speedup_measured": false
+}

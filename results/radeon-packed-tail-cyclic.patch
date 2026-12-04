@@ -1,0 +1,181 @@
+diff --git a/ckks/vocabulary_packed_cyclic_test.go b/ckks/vocabulary_packed_cyclic_test.go
+new file mode 100644
+index 0000000..55c59c6
+--- /dev/null
++++ b/ckks/vocabulary_packed_cyclic_test.go
+@@ -0,0 +1,84 @@
++package main
++
++import (
++	"math/cmplx"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestPackedTailCyclicPeers(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 12, LogQ: []int{50, 42}, LogP: []int{50}, LogDefaultScale: 42,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	keys := keygen.GenGaloisKeysNew(projectionElements(params, packedTailSlots, packedTailCandidates, 1), secret)
++	encoder := ckks.NewEncoder(params)
++	decryptor := rlwe.NewDecryptor(params, secret)
++	tournament := vocabularyTournament{
++		params: params, eval: ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(nil, keys...)), encoder: encoder,
++	}
++	var candidates [packedTailCandidates]float64
++	for index := range candidates {
++		candidates[index] = float64((index*1777)%997-498) / 65536
++	}
++	values := make([]float64, packedTailSlots)
++	for slot := range values {
++		values[slot] = candidates[slot%packedTailCandidates]
++	}
++	plaintext := ckks.NewPlaintext(params, params.MaxLevel())
++	plaintext.LogDimensions.Cols = packedTailLogSlots
++	if err := encoder.Encode(values, plaintext); err != nil {
++		t.Fatal(err)
++	}
++	input, err := rlwe.NewEncryptor(params, secret).EncryptNew(plaintext)
++	if err != nil {
++		t.Fatal(err)
++	}
++	layouts := []struct {
++		name string
++		run  func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)
++		peer func(row, col int) int
++	}{
++		{"transpose", tournament.packedTailTranspose, func(row, col int) int { return row }},
++		{"cyclic", tournament.packedTailCyclicPeers, func(row, col int) int { return (row + col) % packedTailCandidates }},
++	}
++	decoded := make([]complex128, params.MaxSlots())
++	for round := 0; round < 7; round++ {
++		for offset := range layouts {
++			layout := layouts[(round+offset)%len(layouts)]
++			start := time.Now()
++			output, err := layout.run(input)
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if output.Level() != input.Level()-1 || output.LogDimensions != input.LogDimensions ||
++				output.Scale.Cmp(params.DefaultScale()) != 0 {
++				t.Fatalf("%s changed the comparison shape or scale", layout.name)
++			}
++			plain := decryptor.DecryptNew(output)
++			plain.LogDimensions.Cols = params.LogN() - 1
++			if err := encoder.Decode(plain, decoded); err != nil {
++				t.Fatal(err)
++			}
++			maxError := 0.0
++			for slot, value := range decoded {
++				row, col := slot/packedTailCandidates%packedTailCandidates, slot%packedTailCandidates
++				want := candidates[layout.peer(row, col)]
++				delta := cmplx.Abs(value - complex(want, 0))
++				if !(delta <= 2e-6) {
++					t.Fatalf("%s slot %d error %.3g", layout.name, slot, delta)
++				}
++				maxError = max(maxError, delta)
++			}
++			t.Logf("round=%d layout=%s elapsed_ns=%d max_slot_error=%.9g", round, layout.name, elapsed.Nanoseconds(), maxError)
++		}
++	}
++}
+diff --git a/ckks/vocabulary_packed_tail.go b/ckks/vocabulary_packed_tail.go
+index e361da6..b471a48 100644
+--- a/ckks/vocabulary_packed_tail.go
++++ b/ckks/vocabulary_packed_tail.go
+@@ -88,6 +88,54 @@ func (t vocabularyTournament) packedTailTranspose(input *rlwe.Ciphertext) (*rlwe
+ 	return transposed, nil
+ }
+ 
++// Row r, column c receives opponent (c+r) mod 32. The column product
++// sees the same opponents as the transpose, with all self comparisons in row zero.
++func (t vocabularyTournament) packedTailCyclicPeers(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	const babyCount = 4
++	var babies [babyCount]*rlwe.Ciphertext
++	for baby := range babies {
++		rotated, err := t.rotatePackedTail(input, baby)
++		if err != nil {
++			return nil, err
++		}
++		babies[baby] = rotated
++	}
++	weights := make([]float64, packedTailSlots)
++	var peers *rlwe.Ciphertext
++	for base := 0; base < packedTailCandidates; base += babyCount {
++		var subtotal *rlwe.Ciphertext
++		for baby, rotated := range babies {
++			clear(weights)
++			rowStart := (base + baby) * packedTailCandidates
++			for col := range packedTailCandidates {
++				weights[(rowStart+col+base)%packedTailSlots] = 1
++			}
++			term, err := t.multiplyPublicMask(rotated, weights)
++			if err != nil {
++				return nil, err
++			}
++			if subtotal == nil {
++				subtotal = term
++			} else if err := t.eval.Add(subtotal, term, subtotal); err != nil {
++				return nil, err
++			}
++		}
++		if err := t.rescalePublicMask(subtotal); err != nil {
++			return nil, err
++		}
++		groupSum, err := t.rotatePackedTail(subtotal, base)
++		if err != nil {
++			return nil, err
++		}
++		if peers == nil {
++			peers = groupSum
++		} else if err := t.eval.Add(peers, groupSum, peers); err != nil {
++			return nil, err
++		}
++	}
++	return peers, nil
++}
++
+ func (t vocabularyTournament) selectPackedTail(scores *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 	if scores.Slots() != packedTailCandidates || t.params.MaxSlots() < packedTailSlots {
+ 		return nil, fmt.Errorf("packed selector needs 32 periodic candidate scores and 1,024 matrix slots")
+@@ -105,9 +153,13 @@ func (t vocabularyTournament) selectPackedTail(scores *rlwe.Ciphertext) (*rlwe.C
+ 	if matrix.Level() > timeProjectionLevel {
+ 		t.eval.DropLevel(matrix, matrix.Level()-timeProjectionLevel)
+ 	}
+-	peers, err := t.packedTailTranspose(matrix)
++	peerLayout := t.packedTailTranspose
++	if t.tail == shallowVocabularyTail {
++		peerLayout = t.packedTailCyclicPeers
++	}
++	peers, err := peerLayout(matrix)
+ 	if err != nil {
+-		return nil, fmt.Errorf("transpose packed score matrix: %w", err)
++		return nil, fmt.Errorf("build packed score matrix: %w", err)
+ 	}
+ 	difference, err := t.eval.SubNew(peers, matrix)
+ 	if err != nil {
+@@ -207,11 +259,11 @@ func (t vocabularyTournament) shallowPackedFactors(difference *rlwe.Ciphertext)
+ 	}
+ 	// The self-comparison receives a fixed loss near zero. The public
+ 	// addition consumes no level and removes the later diagonal projection.
+-	diagonal := make([]float64, packedTailSlots)
+-	for candidate := range packedTailCandidates {
+-		diagonal[candidate*(packedTailCandidates+1)] = -0.75
++	selfComparison := make([]float64, packedTailSlots)
++	for slot := range selfComparison[:packedTailCandidates] {
++		selfComparison[slot] = -0.75
+ 	}
+-	if err := t.eval.Add(difference, diagonal, difference); err != nil {
++	if err := t.eval.Add(difference, selfComparison, difference); err != nil {
+ 		return nil, err
+ 	}
+ 	// Integrate (1-x²)^15, normalize at the endpoints, and map to

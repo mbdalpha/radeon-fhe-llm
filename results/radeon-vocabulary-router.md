@@ -351,3 +351,13 @@ Apply the precision patch after the two-refresh patch. Replay the original archi
 OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-precision.py \
 	"$scores" --head "$head" --additional-fixture "$fixture"
 ```
+
+### Arrange the packed comparisons in cyclic rows
+
+For column `c` and row `r`, load opponent `(c+r) mod 32`. Each column still compares one candidate against all 32 scores. All self-comparisons now occupy row zero, so that row receives the public sentinel before comparison. The same row product returns the selection mask in the original slot order.
+
+The cyclic layout uses 32 public mask products and 10 rotations. The grouped transpose uses 63 products and 26 rotations. Both consume one modulus level and use the existing projection keys.
+
+At ring degree 4,096, the median layout time fell from 28.31 ms to 12.43 ms. The cyclic layout won all six timed pairs, with a median paired reduction of 56.6%. Both layouts matched all 2,048 decrypted slots within 1.08 × 10⁻⁸. The test reuses one synthetic ciphertext, alternates the leading layout, and uses one CPU worker. It times layout construction. Bootstrapped tail precision and full-model Radeon latency remain unverified. [Raw pairs and scope](radeon-packed-tail-cyclic.json)
+
+Apply the [cyclic layout patch](radeon-packed-tail-cyclic.patch) after the [degree-31 precision patch](radeon-packed-tail-precision.patch). In the prepared evaluator, run `TestPackedTailCyclicPeers` with `GOMAXPROCS=1`, `-p 1`, and `-count=1 -v`.
