@@ -1,0 +1,239 @@
+{
+  "scope": "Two observational executions on one RX 5700 XT. Compares the same trained prefill positions and refresh counts, apart from setup, vocabulary and reply work. The builds, rotation cache, isolation, and host activity differ.",
+  "same_checkpoint_export_fits_head_and_prompt": true,
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "historical_binary_sha256": "a86e74485c4de8d39068cec7967b034796c9a4b3d40df08325846c272faa042e",
+  "current_binary_sha256": "d126f66c52eb636409cb325e786282ffa7a39c9c075c2125f7a1e19fac0b604f",
+  "historical_trace_sha256": "ec0253d21a6eebda763fab7b43a6b119cec844dd70ba667121743ba795b04146",
+  "current_trace_snapshot_sha256": "0825ccd8ed1da297f8f4adbe5672fc3bcc5bbeacbfd575c2add836e27cba5e4c",
+  "historical_full_reply_check_passed": true,
+  "current_verified_client_replies_at_snapshot": 0,
+  "matched_positions": 10,
+  "matched_refreshes_per_arm": 18,
+  "historical_eager_mapped": {
+    "preparation_seconds_counted_once_per_block": 17.05,
+    "refresh_seconds": {
+      "total": 246.098,
+      "median_per_position": 26.96,
+      "range_per_position": [
+        12.97,
+        28.308
+      ]
+    },
+    "other_evaluation_seconds": {
+      "total": 185.496,
+      "median_per_position": 18.66,
+      "range_per_position": [
+        16.839,
+        21.5
+      ]
+    },
+    "evaluation_seconds_including_refresh": {
+      "total": 431.594,
+      "median_per_position": 45.527,
+      "range_per_position": [
+        30.565,
+        46.983
+      ]
+    }
+  },
+  "current_isolated_pinned": {
+    "preparation_seconds_counted_once_per_block": 108.207,
+    "refresh_seconds": {
+      "total": 2934.91,
+      "median_per_position": 314.073,
+      "range_per_position": [
+        157.519,
+        358.659
+      ]
+    },
+    "other_evaluation_seconds": {
+      "total": 1324.446,
+      "median_per_position": 132.507,
+      "range_per_position": [
+        118.331,
+        145.708
+      ]
+    },
+    "evaluation_seconds_including_refresh": {
+      "total": 4259.356,
+      "median_per_position": 435.955,
+      "range_per_position": [
+        289.476,
+        504.352
+      ]
+    }
+  },
+  "paired_positions": [
+    {
+      "block": 0,
+      "position": 1,
+      "refreshes": 1,
+      "historical_eager": {
+        "preparation_seconds": 2.91,
+        "refresh_seconds": 15.792,
+        "other_evaluation_seconds": 21.5,
+        "evaluation_seconds_including_refresh": 37.292
+      },
+      "current_pinned": {
+        "preparation_seconds": 19.886,
+        "refresh_seconds": 182.818,
+        "other_evaluation_seconds": 143.917,
+        "evaluation_seconds_including_refresh": 326.735
+      }
+    },
+    {
+      "block": 0,
+      "position": 2,
+      "refreshes": 1,
+      "historical_eager": {
+        "preparation_seconds": 2.91,
+        "refresh_seconds": 12.97,
+        "other_evaluation_seconds": 17.595,
+        "evaluation_seconds_including_refresh": 30.565
+      },
+      "current_pinned": {
+        "preparation_seconds": 19.886,
+        "refresh_seconds": 157.519,
+        "other_evaluation_seconds": 131.957,
+        "evaluation_seconds_including_refresh": 289.476
+      }
+    },
+    {
+      "block": 1,
+      "position": 1,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.616,
+        "refresh_seconds": 27.108,
+        "other_evaluation_seconds": 18.801,
+        "evaluation_seconds_including_refresh": 45.909
+      },
+      "current_pinned": {
+        "preparation_seconds": 22.6,
+        "refresh_seconds": 326.266,
+        "other_evaluation_seconds": 125.433,
+        "evaluation_seconds_including_refresh": 451.699
+      }
+    },
+    {
+      "block": 1,
+      "position": 2,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.616,
+        "refresh_seconds": 27.548,
+        "other_evaluation_seconds": 18.809,
+        "evaluation_seconds_including_refresh": 46.357
+      },
+      "current_pinned": {
+        "preparation_seconds": 22.6,
+        "refresh_seconds": 358.659,
+        "other_evaluation_seconds": 145.693,
+        "evaluation_seconds_including_refresh": 504.352
+      }
+    },
+    {
+      "block": 2,
+      "position": 1,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.373,
+        "refresh_seconds": 26.316,
+        "other_evaluation_seconds": 17.608,
+        "evaluation_seconds_including_refresh": 43.924
+      },
+      "current_pinned": {
+        "preparation_seconds": 22.787,
+        "refresh_seconds": 327.572,
+        "other_evaluation_seconds": 145.708,
+        "evaluation_seconds_including_refresh": 473.28
+      }
+    },
+    {
+      "block": 2,
+      "position": 2,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.373,
+        "refresh_seconds": 27.222,
+        "other_evaluation_seconds": 18.09,
+        "evaluation_seconds_including_refresh": 45.312
+      },
+      "current_pinned": {
+        "preparation_seconds": 22.787,
+        "refresh_seconds": 356.652,
+        "other_evaluation_seconds": 138.262,
+        "evaluation_seconds_including_refresh": 494.914
+      }
+    },
+    {
+      "block": 3,
+      "position": 1,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.576,
+        "refresh_seconds": 26.812,
+        "other_evaluation_seconds": 16.839,
+        "evaluation_seconds_including_refresh": 43.651
+      },
+      "current_pinned": {
+        "preparation_seconds": 21.8,
+        "refresh_seconds": 336.056,
+        "other_evaluation_seconds": 133.057,
+        "evaluation_seconds_including_refresh": 469.113
+      }
+    },
+    {
+      "block": 3,
+      "position": 2,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.576,
+        "refresh_seconds": 26.808,
+        "other_evaluation_seconds": 18.934,
+        "evaluation_seconds_including_refresh": 45.742
+      },
+      "current_pinned": {
+        "preparation_seconds": 21.8,
+        "refresh_seconds": 296.346,
+        "other_evaluation_seconds": 120.221,
+        "evaluation_seconds_including_refresh": 416.567
+      }
+    },
+    {
+      "block": 4,
+      "position": 1,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.575,
+        "refresh_seconds": 28.308,
+        "other_evaluation_seconds": 18.675,
+        "evaluation_seconds_including_refresh": 46.983
+      },
+      "current_pinned": {
+        "preparation_seconds": 21.134,
+        "refresh_seconds": 301.88,
+        "other_evaluation_seconds": 118.331,
+        "evaluation_seconds_including_refresh": 420.211
+      }
+    },
+    {
+      "block": 4,
+      "position": 2,
+      "refreshes": 2,
+      "historical_eager": {
+        "preparation_seconds": 3.575,
+        "refresh_seconds": 27.214,
+        "other_evaluation_seconds": 18.645,
+        "evaluation_seconds_including_refresh": 45.859
+      },
+      "current_pinned": {
+        "preparation_seconds": 21.134,
+        "refresh_seconds": 291.142,
+        "other_evaluation_seconds": 121.867,
+        "evaluation_seconds_including_refresh": 413.009
+      }
+    }
+  ]
+}
