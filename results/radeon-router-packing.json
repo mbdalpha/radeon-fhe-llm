@@ -1,0 +1,64 @@
+{
+  "case_design": "Four exact group masks at shard boundaries and one 0.1% mixed group mask.",
+  "cases_per_layout": 5,
+  "group_count": 16,
+  "keys_generated_per_case": true,
+  "local_width": 16,
+  "measured": {
+    "direct": {
+      "diagonals_by_stage": [
+        31
+      ],
+      "logical_slots_by_stage": [
+        128
+      ],
+      "distinct_key_elements_for_broadcast": 11,
+      "broadcast_levels": 1,
+      "local_score_level": 3,
+      "maximum_broadcast_error": 7.458118742979449e-9,
+      "maximum_local_score_error": 8.795548794563694e-8,
+      "maximum_vocabulary_mask_error": 1.745396079335676e-8
+    },
+    "factored": {
+      "diagonals_by_stage": [
+        7,
+        7
+      ],
+      "logical_slots_by_stage": [
+        64,
+        128
+      ],
+      "distinct_key_elements_for_broadcast": 9,
+      "broadcast_levels": 2,
+      "local_score_level": 2,
+      "maximum_broadcast_error": 9.48273790493249e-9,
+      "maximum_local_score_error": 9.899265079843924e-8,
+      "maximum_vocabulary_mask_error": 1.489105908983995e-8
+    }
+  },
+  "production_plaintext_entries_checked_per_layout": 65536,
+  "production_shape_calculation": {
+    "direct": {
+      "diagonals_by_stage": [
+        511
+      ],
+      "logical_slots_by_stage": [
+        32768
+      ],
+      "broadcast_levels": 1
+    },
+    "factored": {
+      "diagonals_by_stage": [
+        31,
+        31
+      ],
+      "logical_slots_by_stage": [
+        4096,
+        32768
+      ],
+      "broadcast_levels": 2
+    }
+  },
+  "ring_degree": 256,
+  "scope": "Reduced-ring CKKS group-mask broadcast and contraction with synthetic scores and supplied group and token masks."
+}

@@ -23,3 +23,18 @@ env PYTHONPATH="$PWD/pretrained" OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 \
 ```
 
 The synthetic controls check padding, token coverage, ties, the exact within-group choice, and the checkpoint-to-export path. The adapted checkpoint run is queued.
+
+## Check the encrypted packing
+
+The ciphertext test uses a complex ciphertext to pack both score halves. It expands one encrypted group mask across the score slots. A ciphertext multiplication and rotations then sum each local score across groups. The result repeats every local slot block, so the evaluator can narrow the logical slot count for the next comparison. Multiplying the expanded group mask by the local mask also reconstructs both vocabulary masks for encrypted token feedback.
+
+Both layouts passed at ring degree 256 with 16 groups of 16 scores. Each layout used five fresh keys, four exact group masks at shard boundaries, and a group mask with 0.1% weight on another group. The test checked every slot of the packed group mask, the collapsed scores, and both expanded feedback masks. The largest score error across both layouts was below 1.0 × 10⁻⁷ in this run. The test supplies both encrypted masks. It exercises their arithmetic, so learned group choice and encrypted comparison accuracy remain separate checks. [Measured results and layout counts](radeon-router-packing.json)
+
+The degree-65,536 layout uses 511 diagonals in one transform or 31 diagonals in each of two transforms. The first factored transform uses 4,096 logical slots and the second uses 32,768. The second transform costs an additional CKKS level. A plaintext check verified all 65,536 broadcast entries in each full-size layout. These counts give no device latency estimate.
+
+The current full-model head emits level-zero logits. For an integrated test, first refresh the packed scores while the wide refresh context is available. The current selector already performs a wide refresh at this boundary. Measure the reused refresh, the two smaller comparisons, and the group mask and feedback operations together.
+
+```bash
+git apply results/radeon-router-packing-test.patch
+go -C ckks test -p 1 -parallel 1 -count=1 -v -run '^TestVocabularyRouterPacking$' .
+```

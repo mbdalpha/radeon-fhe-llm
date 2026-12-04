@@ -1,0 +1,388 @@
+--- /dev/null
++++ b/ckks/vocabulary_router_packing_test.go
+@@ -0,0 +1,385 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"math"
++	"math/bits"
++	"math/cmplx"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type routeBroadcast struct {
++	slots   int
++	sources func(row int) (realSlot, imagSlot int)
++}
++
++func routeBroadcasts(radix int) (direct, factored []routeBroadcast) {
++	width := radix * radix
++	fullSlots := width * width / 2
++	return []routeBroadcast{
++			{fullSlots, func(row int) (int, int) {
++				group := row / width
++				base := group * width
++				return base + group, base + group + width/2
++			}},
++		}, []routeBroadcast{
++			{width * radix, func(row int) (int, int) {
++				groupLow := row / width % radix
++				return row - row%radix + groupLow, -1
++			}},
++			{fullSlots, func(row int) (int, int) {
++				groupHigh := row / width / radix
++				base := row - (row/radix%radix)*radix
++				return base + groupHigh*radix, base + (groupHigh+radix/2)*radix
++			}},
++		}
++}
++
++func (step routeBroadcast) shifts() []int {
++	offsets := make(map[int]struct{})
++	for row := range step.slots {
++		a, b := step.sources(row)
++		offsets[(a-row)&(step.slots-1)] = struct{}{}
++		if b >= 0 {
++			offsets[(b-row)&(step.slots-1)] = struct{}{}
++		}
++	}
++	shifts := make([]int, 0, len(offsets))
++	for offset := range offsets {
++		shifts = append(shifts, offset)
++	}
++	slices.Sort(shifts)
++	return shifts
++}
++
++func (step routeBroadcast) encode(params ckks.Parameters, encoder *ckks.Encoder, level int) (lintrans.LinearTransformation, error) {
++	diagonals := make(lintrans.Diagonals[complex128])
++	for _, shift := range step.shifts() {
++		diagonals[shift] = make([]complex128, step.slots)
++	}
++	for row := range step.slots {
++		a, b := step.sources(row)
++		first := diagonals[(a-row)&(step.slots-1)]
++		if b < 0 {
++			first[row] = 1
++		} else {
++			first[row] += .5
++			diagonals[(b-row)&(step.slots-1)][row] += .5i
++		}
++	}
++	matrix := lintrans.NewTransformation(params, lintrans.Parameters{
++		DiagonalsIndexList: diagonals.DiagonalsIndexList(),
++		LevelQ:             level, LevelP: params.MaxLevelP(), Scale: rlwe.NewScale(params.Q()[level]),
++		LogDimensions:             ring.Dimensions{Cols: bits.Len(uint(step.slots)) - 1},
++		LogBabyStepGiantStepRatio: 1,
++	})
++	return matrix, lintrans.Encode(encoder, diagonals, matrix)
++}
++
++func broadcastMask(eval *ckks.Evaluator, mask *rlwe.Ciphertext, stages []lintrans.LinearTransformation) (*rlwe.Ciphertext, error) {
++	out := mask.CopyNew()
++	linear := lintrans.NewEvaluator(eval)
++	for _, stage := range stages {
++		out.LogDimensions = stage.LogDimensions
++		var err error
++		out, err = linear.EvaluateNew(out, stage)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Rescale(out, out); err != nil {
++			return nil, err
++		}
++	}
++	return out, nil
++}
++
++func weightedLocalScores(eval *ckks.Evaluator, gate, packedScores *rlwe.Ciphertext, width int) (*rlwe.Ciphertext, error) {
++	product, err := eval.MulRelinNew(gate, packedScores)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Rescale(product, product); err != nil {
++		return nil, err
++	}
++	conjugate, err := eval.ConjugateNew(product)
++	if err != nil {
++		return nil, err
++	}
++	if err := eval.Add(product, conjugate, product); err != nil {
++		return nil, err
++	}
++	for shift := width; shift < product.Slots(); shift <<= 1 {
++		rotated, err := eval.RotateNew(product, shift)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Add(product, rotated, product); err != nil {
++			return nil, err
++		}
++	}
++	return product, nil
++}
++
++func vocabularyMask(eval *ckks.Evaluator, gate, localMask *rlwe.Ciphertext) ([2]*rlwe.Ciphertext, error) {
++	var out [2]*rlwe.Ciphertext
++	local := localMask.CopyNew()
++	local.LogDimensions = gate.LogDimensions
++	product, err := eval.MulRelinNew(gate, local)
++	if err != nil {
++		return out, err
++	}
++	if err := eval.Rescale(product, product); err != nil {
++		return out, err
++	}
++	conjugate, err := eval.ConjugateNew(product)
++	if err != nil {
++		return out, err
++	}
++	if out[0], err = eval.AddNew(product, conjugate); err != nil {
++		return out, err
++	}
++	if out[1], err = eval.SubNew(product, conjugate); err != nil {
++		return out, err
++	}
++	err = eval.Mul(out[1], complex(0, -1), out[1])
++	return out, err
++}
++
++type broadcastResult struct {
++	DiagonalsByStage []int   `json:"diagonals_by_stage"`
++	SlotsByStage     []int   `json:"logical_slots_by_stage"`
++	RotationKeys     int     `json:"distinct_key_elements_for_broadcast,omitempty"`
++	BroadcastLevels  int     `json:"broadcast_levels"`
++	ScoreLevel       int     `json:"local_score_level,omitempty"`
++	WorstGateError   float64 `json:"maximum_broadcast_error,omitempty"`
++	WorstScoreError  float64 `json:"maximum_local_score_error,omitempty"`
++	WorstMaskError   float64 `json:"maximum_vocabulary_mask_error,omitempty"`
++}
++
++func broadcastShape(steps []routeBroadcast) broadcastResult {
++	result := broadcastResult{BroadcastLevels: len(steps)}
++	for _, step := range steps {
++		result.DiagonalsByStage = append(result.DiagonalsByStage, len(step.shifts()))
++		result.SlotsByStage = append(result.SlotsByStage, step.slots)
++	}
++	return result
++}
++
++func checkProductionRouting(t *testing.T, stages []routeBroadcast) int {
++	t.Helper()
++	const width = 256
++	groups := make([]complex128, width)
++	for i := range groups {
++		groups[i] = complex(float64(i-128)/256, 0)
++	}
++	out := groups
++	for _, stage := range stages {
++		next := make([]complex128, stage.slots)
++		for row := range next {
++			a, b := stage.sources(row)
++			next[row] = out[a%len(out)]
++			if b >= 0 {
++				next[row] = (next[row] + 1i*out[b%len(out)]) * .5
++			}
++		}
++		out = next
++	}
++	for row, observed := range out {
++		g := row / width
++		want := (groups[g] + 1i*groups[g+width/2]) * .5
++		if observed != want {
++			t.Fatalf("production slot %d: got %v, want %v", row, observed, want)
++		}
++	}
++	return len(out) * 2
++}
++
++func testRouteError(t *testing.T, encoder *ckks.Encoder, decryptor *rlwe.Decryptor, ct *rlwe.Ciphertext, expected []complex128) float64 {
++	t.Helper()
++	if len(expected) != ct.Slots() {
++		t.Fatalf("checked %d slots for ciphertext with %d", len(expected), ct.Slots())
++	}
++	got := make([]complex128, len(expected))
++	if err := encoder.Decode(decryptor.DecryptNew(ct), got); err != nil {
++		t.Fatal(err)
++	}
++	var worst float64
++	for i, value := range got {
++		worst = max(worst, cmplx.Abs(value-expected[i]))
++	}
++	if math.IsNaN(worst) || worst > 2e-6 {
++		t.Fatalf("ciphertext output error %.9g exceeds tolerance", worst)
++	}
++	return worst
++}
++
++func TestVocabularyRouterPacking(t *testing.T) {
++	const radix = 4
++	width := radix * radix
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, LogQ: []int{50, 36, 36, 36, 36, 36}, LogP: []int{50}, LogDefaultScale: 36,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(params)
++	direct, factored := routeBroadcasts(radix)
++	productionDirect, productionFactored := routeBroadcasts(16)
++	production := map[string]broadcastResult{
++		"direct": broadcastShape(productionDirect), "factored": broadcastShape(productionFactored),
++	}
++	if !slices.Equal(production["direct"].DiagonalsByStage, []int{511}) ||
++		!slices.Equal(production["factored"].DiagonalsByStage, []int{31, 31}) {
++		t.Fatalf("unexpected production diagonal counts: %v", production)
++	}
++	productionEntries := checkProductionRouting(t, productionDirect)
++	if entries := checkProductionRouting(t, productionFactored); entries != productionEntries {
++		t.Fatalf("production layouts checked different entry counts")
++	}
++	checked := make(map[string]broadcastResult)
++	for _, arm := range []struct {
++		name  string
++		steps []routeBroadcast
++	}{{"direct", direct}, {"factored", factored}} {
++		t.Run(arm.name, func(t *testing.T) {
++			result := broadcastShape(arm.steps)
++			factors := make([]lintrans.LinearTransformation, len(arm.steps))
++			elements := make(map[uint64]bool)
++			for i, step := range arm.steps {
++				matrix, err := step.encode(params, encoder, params.MaxLevel()-i)
++				if err != nil {
++					t.Fatal(err)
++				}
++				factors[i] = matrix
++				for _, element := range matrix.GaloisElements(params) {
++					elements[element] = true
++				}
++			}
++			result.RotationKeys = len(elements)
++			elements[params.GaloisElementForComplexConjugation()] = true
++			for shift := width; shift < params.MaxSlots(); shift <<= 1 {
++				elements[params.GaloisElement(shift)] = true
++			}
++			for round, group := range []int{0, width/2 - 1, width / 2, width - 1, width/2 + 1} {
++				keygen := rlwe.NewKeyGenerator(params)
++				secret := keygen.GenSecretKeyNew()
++				keys := make([]*rlwe.GaloisKey, 0, len(elements))
++				for el := range elements {
++					keys = append(keys, keygen.GenGaloisKeyNew(el, secret))
++				}
++				eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(secret), keys...))
++				encryptor := rlwe.NewEncryptor(params, secret)
++				decryptor := rlwe.NewDecryptor(params, secret)
++				encrypt := func(values []complex128, level int) *rlwe.Ciphertext {
++					t.Helper()
++					pt := ckks.NewPlaintext(params, level)
++					pt.LogDimensions.Cols = bits.Len(uint(len(values))) - 1
++					if err := encoder.Encode(values, pt); err != nil {
++						t.Fatal(err)
++					}
++					out, err := encryptor.EncryptNew(pt)
++					if err != nil {
++						t.Fatal(err)
++					}
++					return out
++				}
++				groupWeights := make([]complex128, width)
++				groupWeights[group] = 1
++				if round == 4 {
++					groupWeights[group] = .999
++					groupWeights[1] = .001
++				}
++				shardScores := make([]complex128, params.MaxSlots())
++				allScores := make([][]float64, width)
++				for g := range allScores {
++					allScores[g] = make([]float64, width)
++					for local := range width {
++						score := -2 + float64((19*g+7*local+round)%57)/64
++						if local >= width-(g%3) {
++							score = -4
++						}
++						allScores[g][local] = score
++					}
++				}
++				wantGate, wantScores := make([]complex128, len(shardScores)), make([]complex128, len(shardScores))
++				for row := range shardScores {
++					g, local := row/width, row%width
++					wantGate[row] = (groupWeights[g] + 1i*groupWeights[g+width/2]) * .5
++					shardScores[row] = complex(allScores[g][local], -allScores[g+width/2][local])
++					for i, weight := range groupWeights {
++						wantScores[row] += weight * complex(allScores[i][local], 0)
++					}
++				}
++				groupMask := encrypt(groupWeights, params.MaxLevel())
++				scores := encrypt(shardScores, params.MaxLevel()-1)
++				gate, err := broadcastMask(eval, groupMask, factors)
++				if err != nil {
++					t.Fatal(err)
++				}
++				result.WorstGateError = max(result.WorstGateError, testRouteError(t, encoder, decryptor, gate, wantGate))
++				local, err := weightedLocalScores(eval, gate, scores, width)
++				if err != nil {
++					t.Fatal(err)
++				}
++				result.WorstScoreError = max(result.WorstScoreError, testRouteError(t, encoder, decryptor, local, wantScores))
++				result.ScoreLevel = local.Level()
++				local.LogDimensions.Cols = bits.Len(uint(width)) - 1
++				result.WorstScoreError = max(result.WorstScoreError, testRouteError(t, encoder, decryptor, local, wantScores[:width]))
++
++				// The mask for the local winner is supplied to test the feedback layout independently.
++				winner := 0
++				for i, value := range wantScores[:width] {
++					if real(value) > real(wantScores[winner]) {
++						winner = i
++					}
++				}
++				wantLocal := make([]complex128, width)
++				wantLocal[winner] = 1
++				mask, err := vocabularyMask(eval, gate, encrypt(wantLocal, local.Level()))
++				if err != nil {
++					t.Fatal(err)
++				}
++				for shard, out := range mask {
++					want := make([]complex128, len(shardScores))
++					for g := range width / 2 {
++						want[g*width+winner] = groupWeights[g+shard*width/2]
++					}
++					result.WorstMaskError = max(result.WorstMaskError, testRouteError(t, encoder, decryptor, out, want))
++				}
++			}
++			if result.ScoreLevel != params.MaxLevel()-len(arm.steps)-1 {
++				t.Fatalf("unexpected local score level: %d", result.ScoreLevel)
++			}
++			checked[arm.name] = result
++		})
++	}
++	if t.Failed() {
++		return
++	}
++	report := map[string]any{
++		"scope":       "Reduced-ring CKKS group-mask broadcast and contraction with synthetic scores and supplied group and token masks.",
++		"ring_degree": params.N(), "group_count": width, "local_width": width,
++		"cases_per_layout": 5, "keys_generated_per_case": true,
++		"case_design": "Four exact group masks at shard boundaries and one 0.1% mixed group mask.",
++		"measured":    checked, "production_shape_calculation": production,
++		"production_plaintext_entries_checked_per_layout": productionEntries,
++	}
++	encoded, err := json.MarshalIndent(report, "", "  ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Log(string(encoded))
++	if path := os.Getenv("RADEON_ROUTER_PACKING_REPORT"); path != "" {
++		if err := os.WriteFile(path, append(encoded, '\n'), 0o600); err != nil {
++			t.Fatal(fmt.Errorf("write routing result: %w", err))
++		}
++	}
++}
