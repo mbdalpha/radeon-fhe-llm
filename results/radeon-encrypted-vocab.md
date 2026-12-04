@@ -639,7 +639,7 @@ The candidate places the token's 16 bits in the real and imaginary parts of eigh
 
 A CPU check used the full 50,277-token vocabulary layout at ring degree 65,536. It switched each reply to degree 8,192, serialized it, and decoded it under the separate reply key. Both fresh-key runs at reply scale 2⁴⁰ produced the expected acceptance and token outcome for every case. The 13 cases include 20% runner-up mixtures, ambiguous selections, an empty mask, and padding. Maximum complex slot error was 7.16 × 10⁻⁷ across both runs. The 2³⁵ control missed the 2 × 10⁻⁶ numeric tolerance in all 13 cases. [Full-ring CPU measurements](radeon-signed-bit-reply.json)
 
-The eight-slot layout keeps the 131,390-byte ciphertext and uses the existing level-zero rotation and ring-switch key shapes. It needs 19 level-zero rotations, compared with 15 for the original one-slot reply. This check covers the compact encoding on constructed masks. The autonomous generation client still uses its existing reply formats.
+The eight-slot layout keeps the 131,390-byte ciphertext and uses the existing level-zero rotation and ring-switch key shapes. It needs 19 level-zero rotations, compared with 15 for the original one-slot reply. This check covers the compact encoding on constructed masks.
 
 Apply the signed-bit test patch after the interleaved reply test patch. Use the same evaluator, OpenCL build environment, and module file. [Signed-bit test patch](radeon-signed-bit-reply-test.patch)
 
@@ -647,6 +647,22 @@ Apply the signed-bit test patch after the interleaved reply test patch. Use the 
 git -C "$evaluator" apply "$patches/radeon-signed-bit-reply-test.patch"
 env RADEON_FULL_REPLY_RING=1 GOMAXPROCS=1 go -C "$evaluator/ckks" \
 	test -p 1 -parallel 1 -count=1 -v -modfile "$modfile" -run '^TestSignedBitReply$' .
+```
+
+#### Request signed-bit replies from a separate evaluator
+
+The [session patch](radeon-signed-bit-session.patch) adds `-signed-bit-reply` to the autonomous generation client. The client requests format `RCG2` and expects eight complex slots at scale 2⁴⁰. The evaluator selects the reply encoder from the request header. Existing clients use `RCG1` with the original reply layout.
+
+The CPU subprocess test used the production ring degrees. The client sent evaluation keys and encrypted masks and retained its decryption key. The evaluator sent four 131,390-byte ciphertexts. The client decoded the three valid replies and rejected the ambiguous final reply atomically. It also rejected incorrect layout and scale, truncation, trailing data, and an unsuccessful evaluator exit. The test starts from constructed masks. Full-model Radeon generation with `RCG2` awaits verification. [Transport measurements](radeon-signed-bit-session.json)
+
+The signed-bit acceptance range checks each coordinate individually. A normalized mask distributed across several tokens can pass that check and decode a token absent from the mask. For example, equal weights on tokens 1, 2, 4, 8, and 16 decode as token 0. Keep the existing selector precision checks when evaluating this format.
+
+Apply the session patch to the evaluator from the autonomous generation check. With the patched client and evaluator, add `-signed-bit-reply` to the client's `-autonomous -generate` command. To reproduce the CPU subprocess and argument checks, run the following command in that evaluator checkout.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-signed-bit-session.patch"
+env GOMAXPROCS=1 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$modfile" -run '^TestSignedBitReply(AcrossProcesses|CLIRequiresAutonomousGenerate)$' .
 ```
 
 #### Verify the selector refresh counts

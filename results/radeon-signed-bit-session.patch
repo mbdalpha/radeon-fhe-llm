@@ -1,0 +1,721 @@
+diff --git a/ckks/autonomous_reply_format.go b/ckks/autonomous_reply_format.go
+new file mode 100644
+index 0000000..b3da10c
+--- /dev/null
++++ b/ckks/autonomous_reply_format.go
+@@ -0,0 +1,69 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++var signedBitGenerationTag = [4]byte{'R', 'C', 'G', '2'}
++
++type autonomousReplyFormat struct {
++	tag      [4]byte
++	logSlots int
++	logScale int
++}
++
++var (
++	legacyAutonomousReply    = autonomousReplyFormat{tag: encryptedGenerationTag}
++	signedBitAutonomousReply = autonomousReplyFormat{tag: signedBitGenerationTag, logSlots: signedBitLogSlots, logScale: 40}
++)
++
++func autonomousReplyFormatForTag(tag [4]byte) (autonomousReplyFormat, bool) {
++	switch tag {
++	case encryptedGenerationTag:
++		return legacyAutonomousReply, true
++	case signedBitGenerationTag:
++		return signedBitAutonomousReply, true
++	default:
++		return autonomousReplyFormat{}, false
++	}
++}
++
++func (f autonomousReplyFormat) parameters(model ckks.Parameters) (ckks.Parameters, error) {
++	if f.logScale == 0 {
++		return autonomousReplyParameters(model)
++	}
++	return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 13, Q: model.Q()[:1], LogDefaultScale: f.logScale, Xs: ring.Ternary{H: 192},
++	})
++}
++
++func (f autonomousReplyFormat) parse(values [signedBitSlots]complex128) (int, error) {
++	if f == signedBitAutonomousReply {
++		return parseSignedBitReply(values)
++	}
++	return parseReplyDigits(values[0])
++}
++
++func (s *autonomousSelector) compactReplyForFormat(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	if s.replyFormat == signedBitAutonomousReply {
++		return s.packSignedBitReply(masks)
++	}
++	return s.compactReply(masks)
++}
++
++func (s *autonomousSelector) switchCompactReply(reply *rlwe.Ciphertext, logSlots int) (*rlwe.Ciphertext, error) {
++	reply.LogDimensions.Cols = logSlots
++	if !reply.Scale.InDelta(s.replyParams.DefaultScale(), 30) {
++		return nil, fmt.Errorf("compact reply did not reach the reply scale")
++	}
++	reply.Scale = s.replyParams.DefaultScale()
++	compact := ckks.NewCiphertext(s.replyParams, 1, 0)
++	if err := s.eval.ApplyEvaluationKey(reply, s.switchReply, compact); err != nil {
++		return nil, err
++	}
++	return compact, nil
++}
+diff --git a/ckks/autonomous_selector.go b/ckks/autonomous_selector.go
+index b0cc176..cf55795 100644
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -16,13 +16,14 @@ import (
+ )
+ 
+ type autonomousKeyPlan struct {
+-	residual seededKeyPlan
+-	refresh  seededKeyPlan
+-	full     bootstrapping.Parameters
+-	reply    ckks.Parameters
++	residual    seededKeyPlan
++	refresh     seededKeyPlan
++	full        bootstrapping.Parameters
++	reply       ckks.Parameters
++	replyFormat autonomousReplyFormat
+ }
+ 
+-func planAutonomousKeys(params ckks.Parameters, sparse bootstrapping.Parameters) (autonomousKeyPlan, error) {
++func planAutonomousKeys(params ckks.Parameters, sparse bootstrapping.Parameters, format autonomousReplyFormat) (autonomousKeyPlan, error) {
+ 	var plan autonomousKeyPlan
+ 	if params.LogN() != 16 {
+ 		return plan, fmt.Errorf("autonomous generation requires the degree-65,536 profile")
+@@ -36,7 +37,7 @@ func planAutonomousKeys(params ckks.Parameters, sparse bootstrapping.Parameters)
+ 		full.EphemeralSecretWeight != sparse.EphemeralSecretWeight {
+ 		return plan, fmt.Errorf("selection and model refresh require compatible evaluation keys")
+ 	}
+-	reply, err := autonomousReplyParameters(params)
++	reply, err := format.parameters(params)
+ 	if err != nil {
+ 		return plan, err
+ 	}
+@@ -56,7 +57,7 @@ func planAutonomousKeys(params ckks.Parameters, sparse bootstrapping.Parameters)
+ 			refresh.rotations[rotation] = level
+ 		}
+ 	}
+-	return autonomousKeyPlan{residual: residual, refresh: refresh, full: full, reply: reply}, nil
++	return autonomousKeyPlan{residual: residual, refresh: refresh, full: full, reply: reply, replyFormat: format}, nil
+ }
+ 
+ func autonomousReplyParameters(params ckks.Parameters) (ckks.Parameters, error) {
+@@ -91,6 +92,7 @@ type autonomousSelector struct {
+ 	device            string
+ 	params            ckks.Parameters
+ 	replyParams       ckks.Parameters
++	replyFormat       autonomousReplyFormat
+ 	eval              *ckks.Evaluator
+ 	full, sparse      *bootstrapping.Evaluator
+ 	sparseModDown     *gpuModDown
+@@ -119,7 +121,7 @@ func prepareAutonomousSelector(device string, params ckks.Parameters, head clien
+ 		return nil, err
+ 	}
+ 	return &autonomousSelector{
+-		device: device, params: params, replyParams: plan.reply, eval: eval,
++		device: device, params: params, replyParams: plan.reply, replyFormat: plan.replyFormat, eval: eval,
+ 		full: full, sparse: sparse, sparseModDown: sparseModDown, switchReply: switchReply,
+ 		scores: scores, embedding: embedding,
+ 	}, nil
+@@ -191,7 +193,7 @@ func (s *autonomousSelector) selectToken(hidden *rlwe.Ciphertext, more bool) (en
+ 		return out, err
+ 	}
+ 	fmt.Fprintf(os.Stderr, "Encrypted selection: %d wide refreshes, %d sparse refreshes in %s\n", wideCalls, narrowCalls, time.Since(started).Round(time.Millisecond))
+-	out.reply, err = s.compactReply(masks)
++	out.reply, err = s.compactReplyForFormat(masks)
+ 	if err != nil {
+ 		return out, err
+ 	}
+@@ -204,29 +206,7 @@ func (s *autonomousSelector) selectToken(hidden *rlwe.Ciphertext, more bool) (en
+ }
+ 
+ func (s *autonomousSelector) compactReply(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+-	encoder := ckks.NewEncoder(s.params)
+-	var components [2]*rlwe.Ciphertext
+-	for lane, mask := range masks {
+-		mask = s.eval.DropLevelNew(mask, mask.Level()-1)
+-		pt := ckks.NewPlaintext(s.params, 1)
+-		pt.LogDimensions = mask.LogDimensions
+-		pt.Scale = s.params.DefaultScale().Mul(rlwe.NewScale(s.params.Q()[1])).Div(mask.Scale)
+-		weights := make([]complex128, mask.Slots())
+-		for i := range weights {
+-			if token := lane*len(weights) + i; token < headVocabulary {
+-				weights[i] = replyDigits(token)
+-			}
+-		}
+-		if err := encoder.Encode(weights, pt); err != nil {
+-			return nil, err
+-		}
+-		product, err := multiplyRescale(s.eval, mask, pt)
+-		if err != nil {
+-			return nil, err
+-		}
+-		components[lane] = product
+-	}
+-	reply, err := s.eval.AddNew(components[0], components[1])
++	reply, err := s.projectReplyLabels(masks, ckks.NewEncoder(s.params), replyDigits)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -239,14 +219,5 @@ func (s *autonomousSelector) compactReply(masks [2]*rlwe.Ciphertext) (*rlwe.Ciph
+ 			return nil, err
+ 		}
+ 	}
+-	reply.LogDimensions.Cols = 0
+-	if !reply.Scale.InDelta(s.replyParams.DefaultScale(), 30) {
+-		return nil, fmt.Errorf("compact reply did not reach the reply scale")
+-	}
+-	reply.Scale = s.replyParams.DefaultScale()
+-	compact := ckks.NewCiphertext(s.replyParams, 1, 0)
+-	if err := s.eval.ApplyEvaluationKey(reply, s.switchReply, compact); err != nil {
+-		return nil, err
+-	}
+-	return compact, nil
++	return s.switchCompactReply(reply, 0)
+ }
+diff --git a/ckks/encrypted_generation.go b/ckks/encrypted_generation.go
+index d38bf8f..1504431 100644
+--- a/ckks/encrypted_generation.go
++++ b/ckks/encrypted_generation.go
+@@ -22,7 +22,7 @@ type encryptedGenerationRequest struct {
+ }
+ 
+ func (r encryptedGenerationRequest) validate() error {
+-	if r.Tag != encryptedGenerationTag ||
++	if _, ok := autonomousReplyFormatForTag(r.Tag); !ok ||
+ 		r.PrefixTokens < 1 || r.PrefixTokens > maxPromptTokens ||
+ 		r.ReplyTokens < 1 || r.ReplyTokens > maxEncryptedReplies {
+ 		return fmt.Errorf("invalid encrypted generation request")
+@@ -80,12 +80,16 @@ func writeEncryptedReplies(w *bufio.Writer, count int, hidden *rlwe.Ciphertext,
+ }
+ 
+ func readEncryptedReplyBatch(r *bufio.Reader, params ckks.Parameters, count int, reap func() error) ([]*rlwe.Ciphertext, error) {
++	return readEncryptedReplyBatchWithLayout(r, params, count, 0, reap)
++}
++
++func readEncryptedReplyBatchWithLayout(r *bufio.Reader, params ckks.Parameters, count, logSlots int, reap func() error) ([]*rlwe.Ciphertext, error) {
+ 	if count < 1 || count > maxEncryptedReplies {
+ 		return nil, fmt.Errorf("encrypted reply count must be between 1 and %d", maxEncryptedReplies)
+ 	}
+ 	replies := make([]*rlwe.Ciphertext, count)
+ 	for i := range replies {
+-		reply, err := readBoundedCiphertext(r, params, 0)
++		reply, err := readBoundedCiphertext(r, params, logSlots)
+ 		if err != nil {
+ 			return nil, fmt.Errorf("read encrypted reply %d: %w", i+1, err)
+ 		}
+diff --git a/ckks/generate_autonomous.go b/ckks/generate_autonomous.go
+index 332b10f..dc958f6 100644
+--- a/ckks/generate_autonomous.go
++++ b/ckks/generate_autonomous.go
+@@ -12,7 +12,7 @@ import (
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, prompt io.Reader, replies io.Writer) error {
++func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, format autonomousReplyFormat, prompt io.Reader, replies io.Writer) error {
+ 	if count < 1 || count > maxEncryptedReplies {
+ 		return fmt.Errorf("autonomous generation needs 1 to %d replies", maxEncryptedReplies)
+ 	}
+@@ -35,7 +35,7 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 	if err != nil {
+ 		return err
+ 	}
+-	replyParams, err := autonomousReplyParameters(params)
++	replyParams, err := format.parameters(params)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -48,7 +48,7 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 	defer process.close()
+ 	writer := bufio.NewWriterSize(process.input, 1<<20)
+ 	reader := bufio.NewReaderSize(process.output, 1<<20)
+-	request := splitRequest{encryptedGenerationTag, uint32(len(inputs)), uint32(count)}
++	request := splitRequest{format.tag, uint32(len(inputs)), uint32(count)}
+ 	if err := writeSplitSession(writer, params, secret, replySecret, request, inputs); err != nil {
+ 		return err
+ 	}
+@@ -56,22 +56,26 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 		return err
+ 	}
+ 	debug.FreeOSMemory()
+-	encrypted, err := readEncryptedReplyBatch(reader, replyParams, count, process.cmd.Wait)
++	encrypted, err := readEncryptedReplyBatchWithLayout(reader, replyParams, count, format.logSlots, process.cmd.Wait)
+ 	if err != nil {
+ 		return err
+ 	}
+-	return writeAutonomousReplyTokens(replies, replyParams, replySecret, encrypted)
++	return writeAutonomousFormattedReplies(replies, replyParams, replySecret, encrypted, format)
+ }
+ 
+ func writeAutonomousReplyTokens(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey, encrypted []*rlwe.Ciphertext) error {
++	return writeAutonomousFormattedReplies(replies, params, secret, encrypted, legacyAutonomousReply)
++}
++
++func writeAutonomousFormattedReplies(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey, encrypted []*rlwe.Ciphertext, format autonomousReplyFormat) error {
+ 	encoder, decryptor := ckks.NewEncoder(params), rlwe.NewDecryptor(params, secret)
+-	var decoded [1]complex128
++	var decoded [signedBitSlots]complex128
+ 	tokens := make([]int, len(encrypted))
+ 	for i, frame := range encrypted {
+-		if err := encoder.Decode(decryptor.DecryptNew(frame), decoded[:]); err != nil {
++		if err := encoder.Decode(decryptor.DecryptNew(frame), decoded[:1<<format.logSlots]); err != nil {
+ 			return fmt.Errorf("decrypt token %d: %w", i+1, err)
+ 		}
+-		token, err := parseReplyDigits(decoded[0])
++		token, err := format.parse(decoded)
+ 		if err != nil {
+ 			return fmt.Errorf("read token %d: %w", i+1, err)
+ 		}
+diff --git a/ckks/main.go b/ckks/main.go
+index fd0ac10..7c9bbc1 100644
+--- a/ckks/main.go
++++ b/ckks/main.go
+@@ -213,6 +213,7 @@ func run() error {
+ 	evaluate := flag.Bool("evaluate", false, "evaluate an encrypted request on stdin and write ciphertexts to stdout")
+ 	head := flag.String("head", "", "RCH1 public vocabulary weights")
+ 	autonomous := flag.Bool("autonomous", false, "select and feed back encrypted tokens in one request")
++	signedBitReply := flag.Bool("signed-bit-reply", false, "request signed-bit compact replies with -autonomous -generate")
+ 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+ 	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
+ 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
+@@ -226,6 +227,9 @@ func run() error {
+ 	if *autonomous && (*parameters || !*evaluate && *generate <= 0 || blockLogN != 16) {
+ 		return fmt.Errorf("-autonomous requires -evaluate or -generate and -block-log-n 16")
+ 	}
++	if *signedBitReply && (!*autonomous || *evaluate || *generate <= 0) {
++		return fmt.Errorf("-signed-bit-reply requires -autonomous -generate")
++	}
+ 	if *parameters {
+ 		return writeBlockParameters(os.Stdout)
+ 	}
+@@ -255,7 +259,11 @@ func run() error {
+ 			return fmt.Errorf("-generate requires a positive count, a client head, and either %d model blocks or -evaluator-launcher", checkpointLayers)
+ 		}
+ 		if *autonomous {
+-			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
++			format := legacyAutonomousReply
++			if *signedBitReply {
++				format = signedBitAutonomousReply
++			}
++			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, format, os.Stdin, os.Stdout)
+ 		}
+ 		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+ 	}
+diff --git a/ckks/signed_bit_reply.go b/ckks/signed_bit_reply.go
+new file mode 100644
+index 0000000..ff1db51
+--- /dev/null
++++ b/ckks/signed_bit_reply.go
+@@ -0,0 +1,98 @@
++package main
++
++import (
++	"fmt"
++	"math"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++const signedBitLogSlots = 3
++const signedBitSlots = 1 << signedBitLogSlots
++
++func signedBitPair(token, pair int) complex128 {
++	return complex(float64(2*(token>>(2*pair)&1)-1), float64(2*(token>>(2*pair+1)&1)-1))
++}
++
++func parseSignedBitReply(values [signedBitSlots]complex128) (int, error) {
++	token := 0
++	for pair, value := range values {
++		for lane, bit := range [2]float64{real(value), imag(value)} {
++			amplitude := math.Abs(bit)
++			if !(amplitude >= .5 && amplitude <= 1.001) {
++				return 0, fmt.Errorf("reply bit %d is outside its acceptance interval", 2*pair+lane)
++			}
++			if bit > 0 {
++				token |= 1 << (2*pair + lane)
++			}
++		}
++	}
++	if token >= replyVocabulary {
++		return 0, fmt.Errorf("token is outside the vocabulary")
++	}
++	return token, nil
++}
++
++func (s *autonomousSelector) packSignedBitReply(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	var sum *rlwe.Ciphertext
++	encoder := ckks.NewEncoder(s.params)
++	// Move each signed bit pair to its destination residue using only
++	// the level-zero unit rotation key. Horner accumulation shares rotations.
++	for shift := signedBitSlots - 1; shift >= 0; shift-- {
++		label := func(token int) complex128 {
++			return signedBitPair(token, (token-shift)&(signedBitSlots-1))
++		}
++		term, err := s.projectReplyLabels(masks, encoder, label)
++		if err != nil {
++			return nil, err
++		}
++		if sum == nil {
++			sum = term
++			continue
++		}
++		rotated, err := s.eval.RotateNew(sum, 1)
++		if err != nil {
++			return nil, err
++		}
++		if err := s.eval.Add(rotated, term, rotated); err != nil {
++			return nil, err
++		}
++		sum = rotated
++	}
++	for offset := signedBitSlots; offset < sum.Slots(); offset *= 2 {
++		rotated, err := s.eval.RotateNew(sum, offset)
++		if err != nil {
++			return nil, err
++		}
++		if err := s.eval.Add(sum, rotated, sum); err != nil {
++			return nil, err
++		}
++	}
++	return s.switchCompactReply(sum, signedBitLogSlots)
++}
++
++func (s *autonomousSelector) projectReplyLabels(masks [2]*rlwe.Ciphertext, encoder *ckks.Encoder, weights func(int) complex128) (*rlwe.Ciphertext, error) {
++	var components [2]*rlwe.Ciphertext
++	for lane, mask := range masks {
++		mask = s.eval.DropLevelNew(mask, mask.Level()-1)
++		pt := ckks.NewPlaintext(s.params, 1)
++		pt.LogDimensions = mask.LogDimensions
++		pt.Scale = s.replyParams.DefaultScale().Mul(rlwe.NewScale(s.params.Q()[1])).Div(mask.Scale)
++		diagonal := make([]complex128, mask.Slots())
++		for i := range diagonal {
++			if token := lane*len(diagonal) + i; token < replyVocabulary {
++				diagonal[i] = weights(token)
++			}
++		}
++		if err := encoder.Encode(diagonal, pt); err != nil {
++			return nil, err
++		}
++		product, err := multiplyRescale(s.eval, mask, pt)
++		if err != nil {
++			return nil, err
++		}
++		components[lane] = product
++	}
++	return s.eval.AddNew(components[0], components[1])
++}
+diff --git a/ckks/signed_bit_session_test.go b/ckks/signed_bit_session_test.go
+new file mode 100644
+index 0000000..fe37425
+--- /dev/null
++++ b/ckks/signed_bit_session_test.go
+@@ -0,0 +1,238 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"os"
++	"os/exec"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++const signedBitWireWorker = "RADEON_TEST_SIGNED_BIT_WIRE_WORKER"
++
++func signedBitWireModel(t *testing.T) ckks.Parameters {
++	t.Helper()
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 16, Q: []uint64{8796090007553, 1125899908022273},
++		P: []uint64{2251799813554177}, LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	return params
++}
++
++func TestSignedBitReplyAcrossProcesses(t *testing.T) {
++	model := signedBitWireModel(t)
++	reply, err := signedBitAutonomousReply.parameters(model)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(model)
++	modelSecret := keygen.GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(reply).GenSecretKeyNew()
++	rotations := make([]uint64, model.LogMaxSlots())
++	for i := range rotations {
++		rotations[i] = model.GaloisElement(1 << i)
++	}
++	levelZero := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	keys := rlwe.NewMemEvaluationKeySet(nil, keygen.GenGaloisKeysNew(rotations, modelSecret, levelZero)...)
++	switchKey := newAutonomousReplySwitch(model, modelSecret, replySecret)
++	encoder, encryptor := ckks.NewEncoder(model), rlwe.NewEncryptor(model, modelSecret)
++	fixtures := []map[int]float64{
++		{273: .997, 369: .003},
++		{50276: .8, 0: .2},
++		{41: .8, 50277: .2},
++		{273: .51, 272: .49},
++	}
++	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
++	defer cancel()
++	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSignedBitWireEvaluator$")
++	cmd.Env = []string{signedBitWireWorker + "=1", "GOMAXPROCS=1"}
++	cmd.Stderr = os.Stderr
++	input, err := cmd.StdinPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	output, err := cmd.StdoutPipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := cmd.Start(); err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if cmd.ProcessState == nil {
++			cancel()
++			_ = cmd.Wait()
++		}
++	}()
++	w := bufio.NewWriterSize(input, 1<<20)
++	request := encryptedGenerationRequest{signedBitGenerationTag, 1, uint32(len(fixtures))}
++	if err := writeEncryptedGenerationRequest(w, request); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := keys.WriteTo(w); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := switchKey.WriteTo(w); err != nil {
++		t.Fatal(err)
++	}
++	for _, fixture := range fixtures {
++		for lane := range 2 {
++			values := make([]float64, model.MaxSlots())
++			for token, weight := range fixture {
++				if token/len(values) == lane {
++					values[token%len(values)] = weight
++				}
++			}
++			pt := ckks.NewPlaintext(model, 1)
++			pt.Scale = rlwe.NewScale(1 << 51)
++			if err := encoder.Encode(values, pt); err != nil {
++				t.Fatal(err)
++			}
++			ct, err := encryptor.EncryptNew(pt)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if _, err := ct.WriteTo(w); err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++	if err := w.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	if err := input.Close(); err != nil {
++		t.Fatal(err)
++	}
++	var received bytes.Buffer
++	frames, err := readEncryptedReplyBatchWithLayout(bufio.NewReader(io.TeeReader(output, &received)), reply,
++		len(fixtures), signedBitAutonomousReply.logSlots, cmd.Wait)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if received.Len() != len(fixtures)*131390 {
++		t.Fatalf("unexpected encrypted reply size %d", received.Len())
++	}
++	var decoded bytes.Buffer
++	if err := writeAutonomousFormattedReplies(&decoded, reply, replySecret, frames[:3], signedBitAutonomousReply); err != nil {
++		t.Fatal(err)
++	}
++	if got := decoded.String(); got != "{\"token_id\":273}\n{\"token_id\":50276}\n{\"token_id\":41}\n" {
++		t.Fatalf("unexpected decoded tokens %s", got)
++	}
++	decoded.Reset()
++	if err := writeAutonomousFormattedReplies(&decoded, reply, replySecret, frames, signedBitAutonomousReply); err == nil || decoded.Len() != 0 {
++		t.Fatalf("ambiguous final frame released %d decoded bytes: %v", decoded.Len(), err)
++	}
++	body := received.Bytes()
++	wrongScale := frames[0].CopyNew()
++	wrongScale.Scale = rlwe.NewScale(1 << 35)
++	wrongFrame, err := wrongScale.MarshalBinary()
++	if err != nil {
++		t.Fatal(err)
++	}
++	wrongBody := append(wrongFrame, body[len(wrongFrame):]...)
++	for _, control := range []struct {
++		name  string
++		body  []byte
++		slots int
++		reap  func() error
++		want  string
++	}{
++		{"legacy-layout", body, 0, func() error { return nil }, "dimensions"},
++		{"wrong-scale", wrongBody, signedBitLogSlots, func() error { return nil }, "level or scale"},
++		{"truncated", body[:len(body)-1], 3, func() error { return nil }, "encrypted reply 4"},
++		{"trailing", append(bytes.Clone(body), 0), 3, func() error { return nil }, "trailing"},
++		{"failed-exit", body, 3, func() error { return errors.New("evaluator failed") }, "evaluator failed"},
++	} {
++		batch, err := readEncryptedReplyBatchWithLayout(bufio.NewReader(bytes.NewReader(control.body)), reply, len(frames), control.slots, control.reap)
++		if batch != nil || err == nil || !strings.Contains(err.Error(), control.want) {
++			t.Fatalf("%s yielded a batch or unexpected error: %v", control.name, err)
++		}
++	}
++	t.Logf("RCG2: %d bytes in %d replies; three expected tokens, ambiguous batch withheld, five transport controls rejected", len(body), len(frames))
++}
++
++func TestSignedBitWireEvaluator(t *testing.T) {
++	if os.Getenv(signedBitWireWorker) != "1" {
++		t.Skip("subprocess entry point")
++	}
++	model := signedBitWireModel(t)
++	reader := bufio.NewReaderSize(os.Stdin, 1<<20)
++	request, err := readEncryptedGenerationRequest(reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	format, _ := autonomousReplyFormatForTag(request.Tag)
++	if format != signedBitAutonomousReply {
++		t.Fatal("expected the signed-bit request version")
++	}
++	reply, err := format.parameters(model)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var keys rlwe.MemEvaluationKeySet
++	if _, err := keys.ReadFrom(reader); err != nil {
++		t.Fatal(err)
++	}
++	switchKey, err := readAutonomousReplySwitch(reader, model)
++	if err != nil {
++		t.Fatal(err)
++	}
++	batches := make([][2]*rlwe.Ciphertext, request.ReplyTokens)
++	for i := range batches {
++		for lane := range batches[i] {
++			batches[i][lane], err = readBoundedCiphertext(reader, model, model.LogMaxSlots())
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++	if _, err := reader.ReadByte(); err != io.EOF {
++		t.Fatalf("unexpected bytes after encrypted masks: %v", err)
++	}
++	selector := autonomousSelector{
++		params: model, replyParams: reply, replyFormat: format, eval: ckks.NewEvaluator(model, &keys),
++		switchReply: switchKey,
++	}
++	writer := bufio.NewWriterSize(os.Stdout, 1<<20)
++	for _, masks := range batches {
++		frame, err := selector.compactReplyForFormat(masks)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, err := frame.WriteTo(writer); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := writer.Flush(); err != nil {
++		t.Fatal(err)
++	}
++	os.Exit(0)
++}
++
++func TestSignedBitReplyCLIRequiresAutonomousGenerate(t *testing.T) {
++	for _, args := range [][]string{
++		{"-signed-bit-reply", "-generate", "1"},
++		{"-signed-bit-reply", "-evaluate", "-autonomous", "-block-log-n", "16"},
++	} {
++		cmd := exec.Command(os.Args[0], args...)
++		cmd.Env = []string{"RADEON_CKKS_MAIN=1"}
++		output, err := cmd.CombinedOutput()
++		if err == nil || !bytes.Contains(output, []byte("-signed-bit-reply requires -autonomous -generate")) {
++			t.Fatalf("%v: unexpected command outcome %q: %v", args, output, err)
++		}
++	}
++}
+diff --git a/ckks/split.go b/ckks/split.go
+index a2f031d..ebfe76e 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -48,7 +48,8 @@ func generationRequestTag() [4]byte {
+ }
+ 
+ func trimmedKeyRequest(tag [4]byte) bool {
+-	return tag == trimmedSessionTag || tag == packedChannelSessionTag || tag == encryptedGenerationTag
++	_, autonomous := autonomousReplyFormatForTag(tag)
++	return tag == trimmedSessionTag || tag == packedChannelSessionTag || autonomous
+ }
+ 
+ func sessionResidualPlan(params ckks.Parameters, tag [4]byte) seededKeyPlan {
+@@ -64,7 +65,7 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
+ }
+ 
+ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySecret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+-	autonomous := request.Tag == encryptedGenerationTag
++	format, autonomous := autonomousReplyFormatForTag(request.Tag)
+ 	if autonomous != (replySecret != nil) {
+ 		return fmt.Errorf("reply secret belongs only to autonomous generation")
+ 	}
+@@ -81,7 +82,7 @@ func writeSplitSession(w *bufio.Writer, params ckks.Parameters, secret, replySec
+ 		if err := header.validate(); err != nil || len(inputs) != int(request.Count) {
+ 			return fmt.Errorf("invalid autonomous request dimensions")
+ 		}
+-		selectionPlan, err = planAutonomousKeys(params, settings)
++		selectionPlan, err = planAutonomousKeys(params, settings, format)
+ 		if err != nil {
+ 			return err
+ 		}
+@@ -244,18 +245,18 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	if err := binary.Read(r, binary.LittleEndian, &request); err != nil {
+ 		return err
+ 	}
+-	autonomous := request.Tag == encryptedGenerationTag
++	format, autonomous := autonomousReplyFormatForTag(request.Tag)
+ 	if autonomous != (headPath != "") {
+ 		return fmt.Errorf("request mode differs from the evaluator mode")
+ 	}
+ 	header := encryptedGenerationRequest{request.Tag, request.Count, request.Steps}
+ 	var selectionPlan autonomousKeyPlan
+ 	switch request.Tag {
+-	case encryptedGenerationTag:
++	case encryptedGenerationTag, signedBitGenerationTag:
+ 		if err := header.validate(); err != nil {
+ 			return err
+ 		}
+-		selectionPlan, err = planAutonomousKeys(params, settings)
++		selectionPlan, err = planAutonomousKeys(params, settings, format)
+ 		if err != nil {
+ 			return err
+ 		}

@@ -1,0 +1,42 @@
+{
+  "scope": "CPU subprocess transport of constructed encrypted masks through the signed-bit request and reply boundaries.",
+  "request_version": "RCG2",
+  "default_version": "RCG1",
+  "model_ring_degree": 65536,
+  "reply_ring_degree": 8192,
+  "reply_levels": 0,
+  "reply_complex_slots": 8,
+  "reply_log_scale": 40,
+  "encrypted_reply_frames": 4,
+  "bytes_per_ciphertext": 131390,
+  "bytes_transferred_in_reply": 525560,
+  "accepted_valid_prefix_token_ids": [
+    273,
+    50276,
+    41
+  ],
+  "ambiguous_last_reply_withheld_entire_batch": true,
+  "reply_secret_sent_to_evaluator": false,
+  "rejected_transport_controls": [
+    "legacy layout",
+    "wrong scale",
+    "truncated final frame",
+    "trailing data",
+    "failed evaluator exit"
+  ],
+  "legacy_transport_tests_passed": true,
+  "cli_rejected_flag_outside_autonomous_generate": true,
+  "cleartext_concentration_counterexample": {
+    "tokens_with_equal_mask_weights": [
+      1,
+      2,
+      4,
+      8,
+      16
+    ],
+    "weight_per_token": 0.2,
+    "signed_bit_decoded_token": 0,
+    "weight_on_decoded_token": 0
+  },
+  "full_model_checked": false
+}
