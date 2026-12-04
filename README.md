@@ -36,6 +36,8 @@ The default 32,768-degree bootstrap parameters exceed the published modulus limi
 
 A separate Blackwell experiment ran a 12-block GPT-2 HEAT checkpoint on encrypted prompts from the Radeon devbox. The client matched all eight reference tokens and retained its secret key locally. [Cross-host results](results/perseus-blackwell.md#run-the-compact-folded-decoder-across-hosts)
 
+A two-block Radeon pilot streamed evaluation keys into their file-backed mappings. The two modes matched every checked hidden value. The pilot recorded lower evaluator memory during startup. Both modes ran once in fixed order during shared storage load. The patch applies to the lookahead evaluator and enables streaming with `RADEON_STREAM_MAPPED_KEYS=1` when both key components are file-backed. [Measurements](results/radeon-streamed-mapped-keys.json), [experimental patch](results/radeon-streamed-mapped-keys.patch), [lookahead build](results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation)
+
 ## Reproduce the two-block check
 
 Use Linux with a working OpenCL ICD, a C compiler, Go 1.24 or newer, and Python 3.12. The commands below use the Mesa Rusticl AMD driver.

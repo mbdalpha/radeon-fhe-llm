@@ -1,0 +1,631 @@
+diff --git a/ckks/mapped_bootstrap_keys.go b/ckks/mapped_bootstrap_keys.go
+index a790ced..dc160ce 100644
+--- a/ckks/mapped_bootstrap_keys.go
++++ b/ckks/mapped_bootstrap_keys.go
+@@ -14,10 +14,13 @@ import (
+ 
+ type mappedKeyCoefficients []byte
+ 
+-// Lattigo generates the uniform component into mapped rows using the existing
+-// seed. When mapReceived is set, the received component shares the mapping.
+-// The caller discards the decoded key set on failure.
+-func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, mapReceived bool) (mappedKeyCoefficients, error) {
++type mappedKeySpace struct {
++	mapping mappedKeyCoefficients
++	words   []uint64
++	degree  int
++}
++
++func mappedSeededKeySpace(directory string, params ckks.Parameters, plan seededKeyPlan, components int) (mappedKeySpace, error) {
+ 	coefficientCount := func(level int) int {
+ 		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 		return digits * (level + 1 + params.PCount()) * params.N()
+@@ -26,48 +29,75 @@ func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, par
+ 	for _, level := range plan.rotations {
+ 		words += coefficientCount(level)
+ 	}
+-	if mapReceived {
+-		words *= 2
+-	}
++	words *= components
+ 
+ 	file, err := os.CreateTemp(directory, ".ckks-evaluation-key-*")
+ 	if err != nil {
+-		return nil, err
++		return mappedKeySpace{}, err
+ 	}
+ 	defer file.Close()
+ 	if err := os.Remove(file.Name()); err != nil {
+-		return nil, err
++		return mappedKeySpace{}, err
+ 	}
+ 	const wordBytes = 8
+ 	size := words * wordBytes
+ 	if err := unix.Fallocate(int(file.Fd()), 0, 0, int64(size)); err != nil {
+-		return nil, fmt.Errorf("reserve key backing file: %w", err)
++		return mappedKeySpace{}, fmt.Errorf("reserve key backing file: %w", err)
+ 	}
+ 	mapping, err := unix.Mmap(int(file.Fd()), 0, size, unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+ 	if err != nil {
+-		return nil, fmt.Errorf("map key backing file: %w", err)
++		return mappedKeySpace{}, fmt.Errorf("map key backing file: %w", err)
+ 	}
++	return mappedKeySpace{mapping, unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words), params.N()}, nil
++}
+ 
+-	coefficients := unsafe.Slice((*uint64)(unsafe.Pointer(&mapping[0])), words)
+-	takePolynomial := func(limbs int) ring.Poly {
+-		poly := ring.Poly{Coeffs: make([][]uint64, limbs)}
+-		for i := range poly.Coeffs {
+-			n := params.N()
+-			poly.Coeffs[i] = coefficients[:n:n]
+-			coefficients = coefficients[n:]
+-		}
+-		return poly
++func (s *mappedKeySpace) take(limbs int) ring.Poly {
++	poly := ring.Poly{Coeffs: make([][]uint64, limbs)}
++	for i := range poly.Coeffs {
++		poly.Coeffs[i] = s.words[:s.degree:s.degree]
++		s.words = s.words[s.degree:]
++	}
++	return poly
++}
++
++func (s *mappedKeySpace) seal() error {
++	if len(s.words) != 0 {
++		return fmt.Errorf("%d unused evaluation-key coefficients", len(s.words))
++	}
++	if err := unix.Msync(s.mapping, unix.MS_SYNC); err != nil {
++		return fmt.Errorf("flush key backing file: %w", err)
++	}
++	if err := unix.Mprotect(s.mapping, unix.PROT_READ); err != nil {
++		return fmt.Errorf("protect expanded evaluation keys: %w", err)
++	}
++	if err := unix.Madvise(s.mapping, unix.MADV_DONTNEED); err != nil {
++		return fmt.Errorf("release mapped key pages: %w", err)
++	}
++	return nil
++}
++
++// Lattigo generates the uniform component into mapped rows using the existing
++// seed. When mapReceived is set, the received component shares the mapping.
++// The caller discards the decoded key set on failure.
++func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan, mapReceived bool) (mappedKeyCoefficients, error) {
++	components := 1
++	if mapReceived {
++		components = 2
++	}
++	space, err := mappedSeededKeySpace(directory, params, plan, components)
++	if err != nil {
++		return nil, err
+ 	}
+ 	buffer := func(key *rlwe.EvaluationKey, level int) *rlwe.GadgetCiphertext {
+ 		digits := params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP())
+ 		workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, digits)}
+ 		for i := range workspace.Value {
+ 			if mapReceived {
+-				received := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
++				received := ringqp.Poly{Q: space.take(level + 1), P: space.take(params.PCount())}
+ 				received.Copy(key.Value[i][0][0])
+ 				key.Value[i][0][0] = received
+ 			}
+-			poly := ringqp.Poly{Q: takePolynomial(level + 1), P: takePolynomial(params.PCount())}
++			poly := ringqp.Poly{Q: space.take(level + 1), P: space.take(params.PCount())}
+ 			workspace.Value[i] = []rlwe.VectorQP{{poly}}
+ 		}
+ 		return workspace
+@@ -75,26 +105,17 @@ func mapSeededKeyExpansion(directory string, keys *rlwe.MemEvaluationKeySet, par
+ 	release := true
+ 	defer func() {
+ 		if release {
+-			_ = unix.Munmap(mapping)
++			_ = space.mapping.close()
+ 		}
+ 	}()
+ 	if err := expandSeededKeySetUsing(keys, params, plan, buffer); err != nil {
+ 		return nil, err
+ 	}
+-	if len(coefficients) != 0 {
+-		return nil, fmt.Errorf("%d unused evaluation-key coefficients", len(coefficients))
+-	}
+-	if err := unix.Msync(mapping, unix.MS_SYNC); err != nil {
+-		return nil, fmt.Errorf("flush key backing file: %w", err)
+-	}
+-	if err := unix.Mprotect(mapping, unix.PROT_READ); err != nil {
+-		return nil, fmt.Errorf("protect expanded evaluation keys: %w", err)
+-	}
+-	if err := unix.Madvise(mapping, unix.MADV_DONTNEED); err != nil {
+-		return nil, fmt.Errorf("release mapped key pages: %w", err)
++	if err := space.seal(); err != nil {
++		return nil, err
+ 	}
+ 	release = false
+-	return mappedKeyCoefficients(mapping), nil
++	return space.mapping, nil
+ }
+ 
+ func (mapping mappedKeyCoefficients) close() error {
+diff --git a/ckks/split.go b/ckks/split.go
+index 0bfa16a..ae28a99 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -187,6 +187,10 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	default:
+ 		return fmt.Errorf("RADEON_MAPPED_KEY_COMPONENTS must be all or unset")
+ 	}
++	streamMapped := os.Getenv("RADEON_STREAM_MAPPED_KEYS")
++	if streamMapped != "" && (streamMapped != "1" || !mapReceived) {
++		return fmt.Errorf("RADEON_STREAM_MAPPED_KEYS requires 1 and RADEON_MAPPED_KEY_COMPONENTS=all")
++	}
+ 	gpuRefresh := os.Getenv("RADEON_GPU_REFRESH") == "1"
+ 	modDownMode := os.Getenv("RADEON_GPU_MODDOWN")
+ 	switch modDownMode {
+@@ -276,6 +280,9 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	trim := trimmedKeyRequest(request.Tag)
+ 	seededRefresh := request.Tag == seededSessionTag || trim
+ 	if !seededRefresh {
++		if streamMapped != "" {
++			return fmt.Errorf("streamed mapped keys require a seeded request")
++		}
+ 		if refreshDirectory != "" {
+ 			return fmt.Errorf("RADEON_BOOTSTRAP_KEY_DIR requires seeded refresh keys")
+ 		}
+@@ -283,13 +290,42 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 			return fmt.Errorf("RADEON_RESIDUAL_KEY_DIR requires seeded residual keys")
+ 		}
+ 	}
+-	var keys rlwe.MemEvaluationKeySet
+-	if _, err := keys.ReadFrom(r); err != nil {
+-		return fmt.Errorf("read residual evaluation keys: %w", err)
++	var residualPlan, refreshPlan seededKeyPlan
++	if seededRefresh {
++		residualPlan = sessionResidualPlan(params, request.Tag)
++		refreshPlan = bootstrapSeededKeyPlan(settings, trim)
++		if autonomous {
++			residualPlan, refreshPlan = selectionPlan.residual, selectionPlan.refresh
++		}
+ 	}
++	var keys rlwe.MemEvaluationKeySet
+ 	var bootstrapKeys bootstrapping.EvaluationKeys
+-	if _, err := bootstrapKeys.ReadFrom(r); err != nil {
+-		return fmt.Errorf("read refresh evaluation keys: %w", err)
++	if streamMapped == "1" {
++		started := time.Now()
++		mapped, mapping, err := readMappedSeededKeySet(r, residualDirectory, params, residualPlan)
++		if err != nil {
++			return fmt.Errorf("stream residual evaluation keys: %w", err)
++		}
++		defer mapping.releaseSessionKeys("residual")
++		keys = *mapped
++		fmt.Fprintf(os.Stderr, "Radeon mapped residual keys: %d bytes\n", len(mapping))
++		residualReceived := time.Now()
++		refresh, mapping, err := readMappedSeededRefreshKeys(r, refreshDirectory, settings, refreshPlan)
++		if err != nil {
++			return fmt.Errorf("stream refresh evaluation keys: %w", err)
++		}
++		defer mapping.releaseSessionKeys("refresh")
++		bootstrapKeys = refresh
++		fmt.Fprintf(os.Stderr, "Radeon mapped refresh keys: %d bytes\n", len(mapping))
++		fmt.Fprintf(os.Stderr, "Seeded key receive and expansion: residual %s, refresh %s\n",
++			residualReceived.Sub(started).Round(time.Millisecond), time.Since(residualReceived).Round(time.Millisecond))
++	} else {
++		if _, err := keys.ReadFrom(r); err != nil {
++			return fmt.Errorf("read residual evaluation keys: %w", err)
++		}
++		if _, err := bootstrapKeys.ReadFrom(r); err != nil {
++			return fmt.Errorf("read refresh evaluation keys: %w", err)
++		}
+ 	}
+ 	var compactSwitch *rlwe.EvaluationKey
+ 	if autonomous {
+@@ -310,22 +346,14 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 			return fmt.Errorf("unexpected trailing encrypted request data or read failure: %v", err)
+ 		}
+ 	}
+-	if seededRefresh {
++	if seededRefresh && streamMapped == "" {
+ 		started := time.Now()
+-		residualPlan := sessionResidualPlan(params, request.Tag)
+-		if autonomous {
+-			residualPlan = selectionPlan.residual
+-		}
+ 		residualMapping, err := expandSessionKeySet("residual", residualDirectory, &keys, params, residualPlan, mapReceived)
+ 		if err != nil {
+ 			return err
+ 		}
+ 		defer residualMapping.releaseSessionKeys("residual")
+ 		residualExpanded := time.Now()
+-		refreshPlan := bootstrapSeededKeyPlan(settings, trim)
+-		if autonomous {
+-			refreshPlan = selectionPlan.refresh
+-		}
+ 		refreshMapping, err := expandSessionKeySet("refresh", refreshDirectory, bootstrapKeys.MemEvaluationKeySet,
+ 			settings.BootstrappingParameters, refreshPlan, mapReceived)
+ 		if err != nil {
+diff --git a/ckks/stream_mapped_keys.go b/ckks/stream_mapped_keys.go
+new file mode 100644
+index 0000000..4435deb
+--- /dev/null
++++ b/ckks/stream_mapped_keys.go
+@@ -0,0 +1,218 @@
++package main
++
++import (
++	"bufio"
++	"encoding/binary"
++	"fmt"
++	"io"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/ring/ringqp"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils/buffer"
++)
++
++// The evaluator derives every size from its circuit plan before reading the
++// corresponding Lattigo v6.2.0 wire field.
++type mappedWireKeyShape struct {
++	degree, digits, q, p, components int
++}
++
++func mappedWireShape(params ckks.Parameters, level int, seeded bool) mappedWireKeyShape {
++	components := 2
++	if seeded {
++		components = 1
++	}
++	return mappedWireKeyShape{
++		degree: params.N(), digits: params.BaseRNSDecompositionVectorSize(level, params.MaxLevelP()),
++		q: level + 1, p: params.PCount(), components: components,
++	}
++}
++
++func (shape mappedWireKeyShape) read(r *bufio.Reader, take func(int) ring.Poly) (rlwe.EvaluationKey, error) {
++	var header [2]uint64
++	if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
++		return rlwe.EvaluationKey{}, err
++	}
++	if header != [2]uint64{0, uint64(shape.digits)} {
++		return rlwe.EvaluationKey{}, fmt.Errorf("unexpected evaluation-key decomposition")
++	}
++	var key rlwe.EvaluationKey
++	key.Value = make([][]rlwe.VectorQP, shape.digits)
++	for i := range key.Value {
++		if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
++			return rlwe.EvaluationKey{}, err
++		}
++		if header != [2]uint64{1, uint64(shape.components)} {
++			return rlwe.EvaluationKey{}, fmt.Errorf("unexpected evaluation-key components")
++		}
++		vectors := make(rlwe.VectorQP, shape.components)
++		for j := range vectors {
++			value := ringqp.Poly{Q: take(shape.q), P: take(shape.p)}
++			if err := readMappedWirePoly(r, value.Q, shape.degree); err != nil {
++				return rlwe.EvaluationKey{}, err
++			}
++			if err := readMappedWirePoly(r, value.P, shape.degree); err != nil {
++				return rlwe.EvaluationKey{}, err
++			}
++			vectors[j] = value
++		}
++		key.Value[i] = []rlwe.VectorQP{vectors}
++	}
++	if shape.components == 1 {
++		key.Seed = new([32]byte)
++		if _, err := io.ReadFull(r, key.Seed[:]); err != nil {
++			return rlwe.EvaluationKey{}, err
++		}
++	}
++	return key, nil
++}
++
++func readMappedWirePoly(r *bufio.Reader, poly ring.Poly, degree int) error {
++	var count uint64
++	if _, err := buffer.ReadUint64(r, &count); err != nil {
++		return err
++	}
++	if count != uint64(len(poly.Coeffs)) {
++		return fmt.Errorf("unexpected evaluation-key modulus count")
++	}
++	for _, row := range poly.Coeffs {
++		if _, err := buffer.ReadUint64(r, &count); err != nil {
++			return err
++		}
++		if count != uint64(degree) {
++			return fmt.Errorf("unexpected evaluation-key polynomial degree")
++		}
++		raw := unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(row))), 8*len(row))
++		if _, err := io.ReadFull(r, raw); err != nil {
++			return err
++		}
++		if binary.NativeEndian.Uint16([]byte{1, 0}) != 1 {
++			for i := range row {
++				row[i] = binary.LittleEndian.Uint64(raw[8*i:])
++			}
++		}
++	}
++	return nil
++}
++
++func expectMappedKeyFlag(r *bufio.Reader, want byte) error {
++	flag, err := r.ReadByte()
++	if err != nil {
++		return err
++	}
++	if flag != want {
++		return fmt.Errorf("unexpected evaluation-key flag %d, want %d", flag, want)
++	}
++	return nil
++}
++
++func readMappedSeededKeySet(r *bufio.Reader, directory string, params ckks.Parameters, plan seededKeyPlan) (*rlwe.MemEvaluationKeySet, mappedKeyCoefficients, error) {
++	if err := expectMappedKeyFlag(r, 1); err != nil {
++		return nil, nil, err
++	}
++	space, err := mappedSeededKeySpace(directory, params, plan, 2)
++	if err != nil {
++		return nil, nil, err
++	}
++	release := true
++	defer func() {
++		if release {
++			_ = space.mapping.close()
++		}
++	}()
++	read := func(level int) (rlwe.EvaluationKey, error) {
++		shape := mappedWireShape(params, level, true)
++		key, err := shape.read(r, space.take)
++		if err != nil {
++			return rlwe.EvaluationKey{}, err
++		}
++		workspace := &rlwe.GadgetCiphertext{Value: make([][]rlwe.VectorQP, shape.digits)}
++		for i := range workspace.Value {
++			value := ringqp.Poly{Q: space.take(shape.q), P: space.take(shape.p)}
++			workspace.Value[i] = []rlwe.VectorQP{{value}}
++		}
++		if err := key.Expand(params, workspace); err != nil {
++			return rlwe.EvaluationKey{}, err
++		}
++		key.Seed = nil
++		return key, nil
++	}
++	relin, err := read(plan.relinearization)
++	if err != nil {
++		return nil, nil, fmt.Errorf("relinearization key: %w", err)
++	}
++	if err := expectMappedKeyFlag(r, 1); err != nil {
++		return nil, nil, err
++	}
++	var count uint32
++	if _, err := buffer.ReadUint32(r, &count); err != nil {
++		return nil, nil, err
++	}
++	if int(count) != len(plan.rotations) {
++		return nil, nil, fmt.Errorf("unexpected evaluation-key rotation count")
++	}
++	keys := rlwe.NewMemEvaluationKeySet(&rlwe.RelinearizationKey{EvaluationKey: relin})
++	for range count {
++		var header [3]uint64
++		if err := binary.Read(r, binary.LittleEndian, &header); err != nil {
++			return nil, nil, err
++		}
++		rotation := header[0]
++		level, found := plan.rotations[rotation]
++		if !found || keys.GaloisKeys[rotation] != nil || header[1] != rotation || header[2] != params.RingQ().NthRoot() {
++			return nil, nil, fmt.Errorf("unexpected evaluation-key rotation %d", rotation)
++		}
++		key, err := read(level)
++		if err != nil {
++			return nil, nil, fmt.Errorf("rotation key %d: %w", rotation, err)
++		}
++		keys.GaloisKeys[rotation] = &rlwe.GaloisKey{GaloisElement: rotation, NthRoot: header[2], EvaluationKey: key}
++	}
++	if err := space.seal(); err != nil {
++		return nil, nil, err
++	}
++	release = false
++	return keys, space.mapping, nil
++}
++
++func readMappedSeededRefreshKeys(r *bufio.Reader, directory string, settings bootstrapping.Parameters, plan seededKeyPlan) (bootstrapping.EvaluationKeys, mappedKeyCoefficients, error) {
++	var keys bootstrapping.EvaluationKeys
++	// Same-degree standard-ring requests have no ring conversion keys.
++	for range 4 {
++		if err := expectMappedKeyFlag(r, 0); err != nil {
++			return keys, nil, fmt.Errorf("ring conversion key: %w", err)
++		}
++	}
++	params := settings.BootstrappingParameters
++	switchShapes := [...]mappedWireKeyShape{
++		{degree: params.N(), digits: 1, q: 1, p: 1, components: 2},
++		mappedWireShape(params, params.MaxLevel(), false),
++	}
++	for i, target := range [...]**rlwe.EvaluationKey{&keys.EvkDenseToSparse, &keys.EvkSparseToDense} {
++		want := byte(0)
++		if settings.EphemeralSecretWeight != 0 {
++			want = 1
++		}
++		if err := expectMappedKeyFlag(r, want); err != nil {
++			return keys, nil, fmt.Errorf("encapsulation key %d: %w", i, err)
++		}
++		if want == 1 {
++			value, err := switchShapes[i].read(r, func(limbs int) ring.Poly { return ring.NewPoly(params.N(), limbs-1) })
++			if err != nil {
++				return keys, nil, fmt.Errorf("encapsulation key %d: %w", i, err)
++			}
++			*target = &value
++		}
++	}
++	if err := expectMappedKeyFlag(r, 1); err != nil {
++		return keys, nil, err
++	}
++	var mapping mappedKeyCoefficients
++	var err error
++	keys.MemEvaluationKeySet, mapping, err = readMappedSeededKeySet(r, directory, params, plan)
++	return keys, mapping, err
++}
+diff --git a/ckks/stream_mapped_keys_test.go b/ckks/stream_mapped_keys_test.go
+new file mode 100644
+index 0000000..4354bac
+--- /dev/null
++++ b/ckks/stream_mapped_keys_test.go
+@@ -0,0 +1,157 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"encoding/binary"
++	"testing"
++	"unsafe"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestStreamMappedKeyWire(t *testing.T) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, LogQ: []int{45, 50, 35, 35}, LogP: []int{45}, LogDefaultScale: 35,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, 4)
++	if err != nil {
++		t.Fatal(err)
++	}
++	rotation := params.GaloisElement(1)
++	residualPlan := fullSeededKeyPlan(params, []uint64{rotation})
++	refreshPlan := bootstrapSeededKeyPlan(settings, true)
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	residualKeys := seededKeySet(params, secret, residualPlan)
++	firstRotationOffset := 2 + residualKeys.RelinearizationKey.BinarySize() + 4
++	refreshKeys, err := seededBootstrapKeys(settings, secret, refreshPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var residualWire, bootstrapWire bytes.Buffer
++	if _, err := residualKeys.WriteTo(&residualWire); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := refreshKeys.WriteTo(&bootstrapWire); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := bootstrapWire.Write([]byte("next")); err != nil {
++		t.Fatal(err)
++	}
++	dir := t.TempDir()
++	reader := bufio.NewReaderSize(bytes.NewReader(append(bytes.Clone(residualWire.Bytes()), bootstrapWire.Bytes()...)), 17)
++	streamed, mapping, err := readMappedSeededKeySet(reader, dir, params, residualPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer mapping.releaseSessionKeys("test residual")
++	refreshed, refreshMapping, err := readMappedSeededRefreshKeys(reader, dir, settings, refreshPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer refreshMapping.releaseSessionKeys("test refresh")
++	if tail, err := reader.Peek(4); err != nil || string(tail) != "next" {
++		t.Fatalf("unexpected following field %q: %v", tail, err)
++	}
++	if err := expandSeededKeySet(residualKeys, params, residualPlan); err != nil {
++		t.Fatal(err)
++	}
++	if err := expandSeededKeySet(refreshKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan); err != nil {
++		t.Fatal(err)
++	}
++	checkSpace := func(keys, expected *rlwe.MemEvaluationKeySet, backing mappedKeyCoefficients) {
++		t.Helper()
++		base := uintptr(unsafe.Pointer(unsafe.SliceData(backing)))
++		bytesInMapping := uintptr(len(backing))
++		visit := func(key, control *rlwe.EvaluationKey) {
++			t.Helper()
++			if !key.GadgetCiphertext.Equal(&control.GadgetCiphertext) {
++				t.Fatal("key coefficients differ from Lattigo expansion")
++			}
++			for _, row := range key.Value {
++				for _, component := range row[0] {
++					for _, limbs := range [2][][]uint64{component.Q.Coeffs, component.P.Coeffs} {
++						for _, coefficients := range limbs {
++							addr := uintptr(unsafe.Pointer(unsafe.SliceData(coefficients)))
++							if addr < base || addr-base+uintptr(len(coefficients))*8 > bytesInMapping {
++								t.Fatal("a received or expanded coefficient row escaped its mapping")
++							}
++						}
++					}
++				}
++			}
++		}
++		visit(&keys.RelinearizationKey.EvaluationKey, &expected.RelinearizationKey.EvaluationKey)
++		for rotation, key := range keys.GaloisKeys {
++			visit(&key.EvaluationKey, &expected.GaloisKeys[rotation].EvaluationKey)
++		}
++	}
++	checkSpace(streamed, residualKeys, mapping)
++	checkSpace(refreshed.MemEvaluationKeySet, refreshKeys.MemEvaluationKeySet, refreshMapping)
++	if settings.EphemeralSecretWeight != 0 &&
++		(!refreshed.EvkDenseToSparse.GadgetCiphertext.Equal(&refreshKeys.EvkDenseToSparse.GadgetCiphertext) ||
++			!refreshed.EvkSparseToDense.GadgetCiphertext.Equal(&refreshKeys.EvkSparseToDense.GadgetCiphertext)) {
++		t.Fatal("encapsulation key coefficients changed on the wire")
++	}
++	encoder := ckks.NewEncoder(params)
++	plain := ckks.NewPlaintext(params, 0)
++	plain.LogDimensions.Cols = 4
++	want := []float64{0.25, -0.5, 0.125, -0.25}
++	if err := encoder.Encode(want, plain); err != nil {
++		t.Fatal(err)
++	}
++	input, err := rlwe.NewEncryptor(params, secret).EncryptNew(plain)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, &refreshed)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refreshedInput, err := boot.Bootstrap(input)
++	if err != nil {
++		t.Fatal(err)
++	}
++	rotated, err := ckks.NewEvaluator(params, streamed).RotateNew(refreshedInput, 1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	out := make([]float64, len(want)-1)
++	if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(rotated), out); err != nil {
++		t.Fatal(err)
++	}
++	for i, value := range out {
++		if abs := value - want[i+1]; !(abs >= -2e-5 && abs <= 2e-5) {
++			t.Fatalf("rotated encrypted value %d became %.9g, expected %.9g", i, value, want[i+1])
++		}
++	}
++	t.Logf("verified residual and refresh wire with %d and %d mapped coefficient bytes", len(mapping), len(refreshMapping))
++
++	for _, invalid := range []struct {
++		label string
++		wire  []byte
++	}{
++		{"truncated", residualWire.Bytes()[:residualWire.Len()-1]},
++		{"wrong decomposition", replaceWireUint64(residualWire.Bytes(), 9, 0xffffffff)},
++		{"wrong first rotation", replaceWireUint64(residualWire.Bytes(), firstRotationOffset, 3)},
++	} {
++		t.Run(invalid.label, func(t *testing.T) {
++			_, discarded, err := readMappedSeededKeySet(bufio.NewReader(bytes.NewReader(invalid.wire)), dir, params, residualPlan)
++			if err == nil || discarded != nil {
++				discarded.releaseSessionKeys("invalid fixture")
++				t.Fatal("accepted invalid mapped key stream")
++			}
++		})
++	}
++}
++
++func replaceWireUint64(wire []byte, offset int, value uint64) []byte {
++	out := bytes.Clone(wire)
++	binary.LittleEndian.PutUint64(out[offset:], value)
++	return out
++}

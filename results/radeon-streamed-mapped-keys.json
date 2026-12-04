@@ -1,0 +1,55 @@
+{
+  "scope": "One session per arm on two trained blocks and two encrypted activations. The same binary uses file-backed mappings in both arms. Memory is sampled until the first block starts.",
+  "regular": {
+    "session_seconds_including_key_setup": 233.0796650639968,
+    "mapped_coefficients_bytes": {
+      "residual": 3441426432,
+      "refresh": 5248122880
+    },
+    "seeded_request_bytes": 4562967349,
+    "verified_hidden_values": 2048,
+    "max_hidden_absolute_error": 4.05e-06,
+    "gpu_modulus_down_conversions": 136,
+    "gpu_modulus_down_fallbacks": 0,
+    "evaluator_samples_until_first_block": 900,
+    "peak_sampled_evaluator_memory_until_first_block_kib": {
+      "RssAnon": 6768528,
+      "RssFile": 5135940,
+      "VmHWM": 9778560,
+      "VmRSS": 9778560,
+      "VmSwap": 0
+    }
+  },
+  "streamed": {
+    "session_seconds_including_key_setup": 215.31008959199244,
+    "mapped_coefficients_bytes": {
+      "residual": 3441426432,
+      "refresh": 5248122880
+    },
+    "seeded_request_bytes": 4562967349,
+    "verified_hidden_values": 2048,
+    "max_hidden_absolute_error": 1.58e-06,
+    "gpu_modulus_down_conversions": 136,
+    "gpu_modulus_down_fallbacks": 0,
+    "evaluator_samples_until_first_block": 778,
+    "peak_sampled_evaluator_memory_until_first_block_kib": {
+      "RssAnon": 4295268,
+      "RssFile": 5136048,
+      "VmHWM": 5512372,
+      "VmRSS": 5512372,
+      "VmSwap": 0
+    }
+  },
+  "device": "AMD Radeon RX 5700 XT",
+  "ring_degree": 65536,
+  "trained_blocks": [
+    15,
+    16
+  ],
+  "execution_order": [
+    "regular",
+    "streamed"
+  ],
+  "samples_per_mode": 1,
+  "host_io_pressure_some_avg10_percent_before_run": 62.53
+}
