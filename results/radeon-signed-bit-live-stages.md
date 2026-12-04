@@ -107,6 +107,14 @@ The verifier expects a 4,536,664,064-byte mapping from the enrolled key sizes. F
 
 Add `--isolate-evaluator /dev/dri/renderD128` to check the client and evaluator boundary in the same streaming run. Use the same flag with `--verify-progress`. [Namespace setup and proof](radeon-local-evaluator-isolation.md#profile-streamed-replies-with-an-isolated-evaluator)
 
+#### Sample the evaluator during encrypted prefill
+
+The isolated pinned-rotation run on the RX 5700 XT reached the first two block evaluations. Together they took 616.211 seconds, including 340.337 seconds of refresh. The block was prepared once, in 19.886 seconds. The client had verified zero replies when these measurements were recorded. [Partial run data](radeon-pinned-prefill-resources.json)
+
+Across 46 samples spanning 90.24 seconds during the next block, the evaluator used 91.36 CPU-seconds and its Radeon compute-engine counter advanced by 0.253 seconds. The process recorded 1,798 major faults and its swap occupancy grew by 388 MiB. The driver counter covers one client and one engine. The samples show where the evaluator spent the observed window and leave individual host operations and fault causes unresolved. [Linux DRM counters](https://github.com/torvalds/linux/blob/master/Documentation/gpu/drm-usage-stats.rst#utilization)
+
+The evaluator already counts decomposition, packing, key upload and GPU product time. It reports these totals when the process exits. Reporting the corresponding deltas alongside each block's phase timings would attribute host work within a completed block.
+
 ### Profile the file-backed rotation cache
 
 Apply the [file-backed rotation cache patch](radeon-mapped-refresh-rotations.patch) and the [generation integration patch](radeon-mapped-refresh-generation.patch) after the streamed on-demand patch. Pass `--stream-mapped-keys --file-backed-refresh-cache` to both generation and `--verify-progress`. The heap-cache and pinned-rotation flags select the other cache profile.

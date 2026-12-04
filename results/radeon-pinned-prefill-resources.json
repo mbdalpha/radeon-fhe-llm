@@ -1,0 +1,60 @@
+{
+  "device": "AMD Radeon RX 5700 XT",
+  "scope": "Partial encrypted prefill in a single trained 24-block generation run.",
+  "configuration": {
+    "prompt_positions": 2,
+    "scheduled_prefill_block_evaluations": 48,
+    "evaluator_isolated_before_enrollment": true,
+    "stream_mapped_keys": true,
+    "lazy_refresh_keys": {
+      "mapped_received_bytes": 4536664064,
+      "rotation_cache_budget_bytes": 536870912,
+      "pinned_rotation_offsets": [
+        1,
+        2,
+        3,
+        4,
+        1024
+      ]
+    }
+  },
+  "completed_first_block": {
+    "block_index": 0,
+    "preparation_seconds": 19.886,
+    "positions": [
+      {
+        "sample": 1,
+        "refreshes": 1,
+        "refresh_seconds": 182.818,
+        "evaluation_seconds_including_refresh": 326.735
+      },
+      {
+        "sample": 2,
+        "refreshes": 1,
+        "refresh_seconds": 157.519,
+        "evaluation_seconds_including_refresh": 289.476
+      }
+    ],
+    "refresh_seconds_total": 340.337,
+    "evaluation_seconds_including_refresh_total": 616.211
+  },
+  "resource_window": {
+    "scope": "One partial window after block 1 preparation and before its first completed position.",
+    "block_index": 1,
+    "samples": 46,
+    "wall_seconds": 90.24214263,
+    "cpu_user_seconds": 88.2,
+    "cpu_system_seconds": 3.16,
+    "drm_clients": 1,
+    "drm_compute_engine_seconds": 0.252628692,
+    "process_major_faults_delta": 1798,
+    "process_storage_read_bytes_delta": 12906496,
+    "process_storage_write_bytes_delta": 0,
+    "process_rss_kib_start": 15670700,
+    "process_rss_kib_end": 14932744,
+    "process_swap_kib_start": 466440,
+    "process_swap_kib_end": 863872
+  },
+  "verified_replies_at_capture_check": 0,
+  "full_run_verified_at_capture_check": false
+}
