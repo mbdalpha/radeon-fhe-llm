@@ -601,6 +601,20 @@ A CPU check sent encrypted synthetic masks and evaluation keys to a separate pro
 
 The two-slot format encodes three radix-37 digits and a weighted squared norm. The client checks the squared distance to the rounded token. This control uses synthetic masks and preconfigured reply formats. A separate signed-mask control passed that check with zero weight on the decoded token. The check provides a concentration bound only for normalized, nonnegative masks. The autonomous selector still needs end-to-end validation on its own encrypted masks.
 
+#### Sum both reply slots with one rotation tree
+
+The interleaved layout assigns the two reply values to even and odd slots. It rotates the complementary terms once, adds them, and reduces both values together with even rotations. The original two-slot layout reduces each value independently. Both use the same compact ciphertext size and produce two complex reply slots.
+
+Four CPU trials used fresh keys and synthetic masks at ring degree 2,048. The interleaved layout used 10 rotations, compared with two 10-rotation reductions in the separate layout. The decoded values agreed within 3.85 × 10⁻⁸ and all frames occupied 16,702 bytes. For a mask with 99.7% weight on token 273 and 0.3% on token 369, radix 48 recovered token 273. The production digits and radix 37 rejected that mask. Both distance checks rejected the equal mixture of tokens 0 and 2. This test covers the encoding geometry on constructed masks at reduced degree. [CPU measurements](radeon-interleaved-reply.json)
+
+Apply the [interleaved reply test patch](radeon-interleaved-reply-test.patch) to the same evaluator source used for the autonomous generation check. With its existing OpenCL build environment, run the CPU test below. Set `RADEON_FULL_REPLY_RING=1` to exercise the larger ring profile.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-interleaved-reply-test.patch"
+env GOMAXPROCS=1 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=4 -v \
+	-modfile "$modfile" -run '^TestInterleavedCompactReply$' .
+```
+
 #### Verify the selector refresh counts
 
 For the [shorter selector](#verify-the-shorter-comparisons-on-the-radeon), require its measured 11 wide and 17 sparse refreshes on every reply.

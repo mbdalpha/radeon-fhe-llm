@@ -1,0 +1,334 @@
+diff --git a/ckks/interleaved_reply_layouts_test.go b/ckks/interleaved_reply_layouts_test.go
+new file mode 100644
+index 0000000..50d48a6
+--- /dev/null
++++ b/ckks/interleaved_reply_layouts_test.go
+@@ -0,0 +1,175 @@
++package main
++
++import (
++	"fmt"
++	"math"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type distanceCodec int
++
++var distanceCodecs = [...]distanceCodec{37, 48}
++
++func (c distanceCodec) labels(token int) (a, b complex128) {
++	radix := int(c)
++	u0 := float64(token%radix) / float64(radix)
++	u1 := float64((token/radix)%radix) / float64(radix)
++	u2 := float64(token/(radix*radix)) / float64(radix)
++	return complex(u0, u1), complex(u2, (1+u0*u0+u1*u1+u2*u2)/4)
++}
++
++const distanceTolerance = 0.45 // In units of one squared digit step.
++
++func (c distanceCodec) parse(values [2]complex128) (int, float64, error) {
++	radix := float64(c)
++	u := [3]float64{real(values[0]), imag(values[0]), real(values[1])}
++	token := 0
++	distance := (4*imag(values[1]) - 1) * radix * radix
++	for i := len(u) - 1; i >= 0; i-- {
++		digit := u[i] * radix
++		nearest := math.Round(digit)
++		if math.IsNaN(nearest) || nearest < 0 || nearest >= radix || math.Abs(digit-nearest) > 0.25 {
++			return 0, distance, fmt.Errorf("digit %d falls outside its rounding interval", i)
++		}
++		distance += nearest*nearest - 2*nearest*digit
++		token = token*int(c) + int(nearest)
++	}
++	if token >= replyVocabulary {
++		return 0, distance, fmt.Errorf("token is outside the vocabulary")
++	}
++	if !(math.Abs(distance) <= distanceTolerance) {
++		return 0, distance, fmt.Errorf("distance from the decoded token exceeds the limit")
++	}
++	return token, distance, nil
++}
++
++func (s *autonomousSelector) multiplyReplyLabels(masks [2]*rlwe.Ciphertext, weights func(int) complex128) (*rlwe.Ciphertext, error) {
++	encoder := ckks.NewEncoder(s.params)
++	var components [2]*rlwe.Ciphertext
++	for lane, mask := range masks {
++		mask = s.eval.DropLevelNew(mask, mask.Level()-1)
++		pt := ckks.NewPlaintext(s.params, 1)
++		pt.LogDimensions = mask.LogDimensions
++		pt.Scale = s.replyParams.DefaultScale().Mul(rlwe.NewScale(s.params.Q()[1])).Div(mask.Scale)
++		diagonal := make([]complex128, mask.Slots())
++		for i := range diagonal {
++			if token := lane*len(diagonal) + i; token < replyVocabulary {
++				diagonal[i] = weights(token)
++			}
++		}
++		if err := encoder.Encode(diagonal, pt); err != nil {
++			return nil, err
++		}
++		product, err := multiplyRescale(s.eval, mask, pt)
++		if err != nil {
++			return nil, err
++		}
++		components[lane] = product
++	}
++	return s.eval.AddNew(components[0], components[1])
++}
++
++func (s *autonomousSelector) sumReplyComponent(masks [2]*rlwe.Ciphertext, weights func(int) complex128) (*rlwe.Ciphertext, error) {
++	sum, err := s.multiplyReplyLabels(masks, weights)
++	if err != nil {
++		return nil, err
++	}
++	for offset := 1; offset < sum.Slots(); offset *= 2 {
++		rotated, err := s.eval.RotateNew(sum, offset)
++		if err != nil {
++			return nil, err
++		}
++		if err := s.eval.Add(sum, rotated, sum); err != nil {
++			return nil, err
++		}
++	}
++	return sum, nil
++}
++
++func (s *autonomousSelector) packTwoComplexSlots(masks [2]*rlwe.Ciphertext, labels func(int) (complex128, complex128)) (*rlwe.Ciphertext, error) {
++	common, err := s.sumReplyComponent(masks, func(token int) complex128 { a, b := labels(token); return (a + b) / 2 })
++	if err != nil {
++		return nil, err
++	}
++	differential, err := s.sumReplyComponent(masks, func(token int) complex128 {
++		a, b := labels(token)
++		return (a - b) * complex(math.Sqrt(0.5), -math.Sqrt(0.5)) / 2
++	})
++	if err != nil {
++		return nil, err
++	}
++	// X^(N/4) is exp(i*pi/4) on even slots and its negative on odd slots.
++	ringQ := s.params.RingQ().AtLevel(0)
++	for _, poly := range differential.Value {
++		ringQ.INTT(poly, poly)
++		ringQ.MultByMonomial(poly, s.params.N()/4, poly)
++		ringQ.NTT(poly, poly)
++	}
++	if err := s.eval.Add(common, differential, common); err != nil {
++		return nil, err
++	}
++	common.LogDimensions.Cols = 1
++	if !common.Scale.InDelta(s.replyParams.DefaultScale(), 30) {
++		return nil, fmt.Errorf("packed reply scale mismatch")
++	}
++	common.Scale = s.replyParams.DefaultScale()
++	compact := ckks.NewCiphertext(s.replyParams, 1, 0)
++	if err := s.eval.ApplyEvaluationKey(common, s.switchReply, compact); err != nil {
++		return nil, err
++	}
++	return compact, nil
++}
++
++// packInterleavedReply accumulates both reply values in even and odd slots.
++func (s *autonomousSelector) packInterleavedReply(masks [2]*rlwe.Ciphertext, codec distanceCodec) (*rlwe.Ciphertext, int, error) {
++	even, err := s.multiplyReplyLabels(masks, func(token int) complex128 {
++		a, b := codec.labels(token)
++		if token%2 == 0 {
++			return a
++		}
++		return b
++	})
++	if err != nil {
++		return nil, 0, err
++	}
++	odd, err := s.multiplyReplyLabels(masks, func(token int) complex128 {
++		a, b := codec.labels(token)
++		if token%2 == 0 {
++			return b
++		}
++		return a
++	})
++	if err != nil {
++		return nil, 0, err
++	}
++	rotations := 1
++	shifted, err := s.eval.RotateNew(odd, 1)
++	if err != nil {
++		return nil, rotations, err
++	}
++	if err := s.eval.Add(even, shifted, even); err != nil {
++		return nil, rotations, err
++	}
++	for offset := 2; offset < even.Slots(); offset *= 2 {
++		rotated, err := s.eval.RotateNew(even, offset)
++		if err != nil {
++			return nil, rotations, err
++		}
++		rotations++
++		if err := s.eval.Add(even, rotated, even); err != nil {
++			return nil, rotations, err
++		}
++	}
++	even.LogDimensions.Cols = 1
++	if !even.Scale.InDelta(s.replyParams.DefaultScale(), 30) {
++		return nil, rotations, fmt.Errorf("interleaved reply scale mismatch")
++	}
++	even.Scale = s.replyParams.DefaultScale()
++	compact := ckks.NewCiphertext(s.replyParams, 1, 0)
++	if err := s.eval.ApplyEvaluationKey(even, s.switchReply, compact); err != nil {
++		return nil, rotations, err
++	}
++	return compact, rotations, nil
++}
+diff --git a/ckks/interleaved_reply_test.go b/ckks/interleaved_reply_test.go
+new file mode 100644
+index 0000000..8202ae6
+--- /dev/null
++++ b/ckks/interleaved_reply_test.go
+@@ -0,0 +1,147 @@
++package main
++
++import (
++	"math"
++	"math/cmplx"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestInterleavedCompactReply(t *testing.T) {
++	// The full-ring run uses the production shape. The default keeps this
++	// an inexpensive independent check while the Radeon is busy.
++	modelLogN, replyLogN := 11, 10
++	if os.Getenv("RADEON_FULL_REPLY_RING") == "1" {
++		modelLogN, replyLogN = 16, 13
++	}
++	model, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: modelLogN, Q: []uint64{8796090007553, 1125899908022273},
++		P: []uint64{2251799813554177}, LogDefaultScale: 35, Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	replyParams := func(logScale int) ckks.Parameters {
++		t.Helper()
++		p, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++			LogN: replyLogN, Q: model.Q()[:1], LogDefaultScale: logScale, Xs: ring.Ternary{H: 192},
++		})
++		if err != nil {
++			t.Fatal(err)
++		}
++		return p
++	}
++	candidateParams, legacyParams := replyParams(40), replyParams(35)
++	modelKeygen := rlwe.NewKeyGenerator(model)
++	modelKey := modelKeygen.GenSecretKeyNew()
++	replyKey := rlwe.NewKeyGenerator(legacyParams).GenSecretKeyNew()
++	level := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	rotations := make([]uint64, model.LogMaxSlots())
++	for i := range rotations {
++		rotations[i] = model.GaloisElement(1 << i)
++	}
++	keys := modelKeygen.GenGaloisKeysNew(rotations, modelKey, level)
++	selector := autonomousSelector{
++		params: model, replyParams: candidateParams, eval: ckks.NewEvaluator(model, rlwe.NewMemEvaluationKeySet(nil, keys...)),
++		switchReply: modelKeygen.GenEvaluationKeyNew(modelKey, replyKey, level),
++	}
++	modelEncoder, modelEncryptor := ckks.NewEncoder(model), rlwe.NewEncryptor(model, modelKey)
++	decode := func(frame *rlwe.Ciphertext, p ckks.Parameters) [2]complex128 {
++		t.Helper()
++		var values [2]complex128
++		if err := ckks.NewEncoder(p).Decode(rlwe.NewDecryptor(p, replyKey).DecryptNew(frame), values[:frame.Slots()]); err != nil {
++			t.Fatal(err)
++		}
++		return values
++	}
++	width := model.MaxSlots()
++	type entry struct {
++		token  int
++		weight float64
++	}
++	cases := []struct {
++		name       string
++		entries    []entry
++		legacy     int
++		candidates [2]int
++	}{
++		{"clean-left-even", []entry{{274, 1}}, 274, [2]int{274, 274}},
++		{"clean-right-odd", []entry{{width + 41, 1}}, width + 41, [2]int{width + 41, width + 41}},
++		{"public-runner-up-mixture", []entry{{273, .997}, {369, .003}}, -1, [2]int{-1, 273}},
++		{"earlier-contamination-control", []entry{{273, .9988}, {255, .0012}}, -1, [2]int{273, 273}},
++		{"midpoint", []entry{{0, .5}, {2, .5}}, 1, [2]int{-1, -1}},
++	}
++	maxDifference := 0.0
++	for _, c := range cases {
++		t.Run(c.name, func(t *testing.T) {
++			var masks [2]*rlwe.Ciphertext
++			for lane := range masks {
++				values := make([]float64, width)
++				for _, e := range c.entries {
++					if e.token/width == lane {
++						values[e.token%width] = e.weight
++					}
++				}
++				pt := ckks.NewPlaintext(model, 1)
++				pt.Scale = rlwe.NewScale(1 << 51)
++				if err := modelEncoder.Encode(values, pt); err != nil {
++					t.Fatal(err)
++				}
++				masks[lane], err = modelEncryptor.EncryptNew(pt)
++				if err != nil {
++					t.Fatal(err)
++				}
++			}
++			legacy := selector
++			legacy.replyParams = legacyParams
++			old, err := legacy.compactReply(masks)
++			if err != nil {
++				t.Fatal(err)
++			}
++			token, err := parseReplyDigits(decode(old, legacyParams)[0])
++			if err != nil {
++				token = -1
++			}
++			if token != c.legacy {
++				t.Fatalf("legacy decoded %d, want %d", token, c.legacy)
++			}
++			for i, codec := range distanceCodecs {
++				separate, err := selector.packTwoComplexSlots(masks, codec.labels)
++				if err != nil {
++					t.Fatal(err)
++				}
++				interleaved, rot, err := selector.packInterleavedReply(masks, codec)
++				if err != nil {
++					t.Fatal(err)
++				}
++				if rot != model.LogMaxSlots() || interleaved.Level() != 0 || interleaved.LogSlots() != 1 ||
++					!interleaved.Scale.Equal(candidateParams.DefaultScale()) ||
++					interleaved.BinarySize() != separate.BinarySize() || interleaved.BinarySize() != old.BinarySize() {
++					t.Fatal("reply layout, rotation count, or wire size changed")
++				}
++				a, b := decode(separate, candidateParams), decode(interleaved, candidateParams)
++				diff := math.Max(cmplx.Abs(a[0]-b[0]), cmplx.Abs(a[1]-b[1]))
++				if !(diff < 1e-6) {
++					t.Fatalf("radix %d layouts differ by %g", codec, diff)
++				}
++				maxDifference = math.Max(maxDifference, diff)
++				for _, values := range [2][2]complex128{a, b} {
++					token, _, err := codec.parse(values)
++					if err != nil {
++						token = -1
++					}
++					if token != c.candidates[i] {
++						t.Fatalf("radix %d decoded %d, want %d: %v", codec, token, c.candidates[i], err)
++					}
++				}
++				t.Logf("legacy %d, radix %d result %d, frame %d bytes, %d interleaved rotations", c.legacy, codec, c.candidates[i], old.BinarySize(), rot)
++			}
++		})
++	}
++	t.Logf("ring %d, reply ring %d, largest decoded layout difference %.9g", model.N(), candidateParams.N(), maxDifference)
++}

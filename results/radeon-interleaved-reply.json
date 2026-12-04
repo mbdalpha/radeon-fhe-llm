@@ -1,0 +1,85 @@
+{
+  "scope": "Four fresh-key CPU trials with constructed CKKS masks. Both two-slot reductions use the same raw ciphertexts and evaluation keys. No selector or model prefill is part of this test.",
+  "model_ring_degree": 2048,
+  "reply_ring_degree": 1024,
+  "fresh_key_trials": 4,
+  "frame_bytes": 16702,
+  "interleaved_rotations_observed": 10,
+  "rotations_in_two_separate_reductions": 20,
+  "max_decoded_complex_layout_difference_by_trial": [
+    3.84174331e-08,
+    2.19554357e-08,
+    2.81045666e-08,
+    2.13917186e-08
+  ],
+  "rejection_recorded_as": null,
+  "cases": [
+    {
+      "mask": [
+        [
+          274,
+          1.0
+        ]
+      ],
+      "production_token": 274,
+      "radix_37_token": 274,
+      "radix_48_token": 274
+    },
+    {
+      "mask": [
+        [
+          1065,
+          1.0
+        ]
+      ],
+      "production_token": 1065,
+      "radix_37_token": 1065,
+      "radix_48_token": 1065
+    },
+    {
+      "mask": [
+        [
+          273,
+          0.997
+        ],
+        [
+          369,
+          0.003
+        ]
+      ],
+      "production_token": null,
+      "radix_37_token": null,
+      "radix_48_token": 273
+    },
+    {
+      "mask": [
+        [
+          273,
+          0.9988
+        ],
+        [
+          255,
+          0.0012
+        ]
+      ],
+      "production_token": null,
+      "radix_37_token": 273,
+      "radix_48_token": 273
+    },
+    {
+      "mask": [
+        [
+          0,
+          0.5
+        ],
+        [
+          2,
+          0.5
+        ]
+      ],
+      "production_token": 1,
+      "radix_37_token": null,
+      "radix_48_token": null
+    }
+  ]
+}
