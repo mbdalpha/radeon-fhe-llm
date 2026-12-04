@@ -182,6 +182,23 @@ env CGO_ENABLED=0 GOMAXPROCS=1 go -C "$screen" test -p 1 -v -count=1 \
 
 Set `RADEON_QUAD_INPUTS` to a JSON file with four rows of 32 values to repeat the reduced-ring check on custom inputs. The trained check uses site 3 from positions 0 and 1 of both sequences in the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) block-15 fixture. The test patch also accepts four full 1,024-value rows through `RADEON_QUAD_FULL_INPUTS` with `-run '^TestFullWidthFourActivationRefresh$'`.
 
+### Reuse the enrolled rotation keys
+
+A CPU prototype ran the hybrid refresh using the keys for the existing 32-slot and 512-slot contexts at ring degree 1,024. The prototype used 19 Galois keys at the levels required by those contexts. The direct hybrid used the same keys plus eight. Both paths spent one bootstrap on all four outputs. The reused-key path used 29 ordinary key switches across the six DFT factors, including two switches for each of seven composed rotations.
+
+The test decrypted every physical slot with fresh keys on one synthetic trial and two trained-fixture trials. The reused-key path's largest absolute errors were 1.15 × 10⁻⁶ and 1.32 × 10⁻⁷, respectively. The prototype uses an ordinary CKKS rotation for each hop. A hoisted GPU implementation needs separate work counts and timing for its composed rotations. [Raw CPU results](radeon-four-activation-reused-keys.json)
+
+Use the four-input test directory and patched Lattigo source above. Apply the DFT hook to Lattigo and the reused-key test to the standalone test directory.
+
+```bash
+git -C "$lattigo" apply "$patches/lattigo-four-activation-dft-hook.patch"
+git -C "$screen" apply "$patches/radeon-four-activation-reused-keys-test.patch"
+env CGO_ENABLED=0 GOMAXPROCS=1 go -C "$screen" test -p 1 -v -count=1 \
+    -run '^TestReusedKeysFourActivationRefresh$' .
+```
+
+Set `RADEON_REUSE_INPUTS` to the four-row JSON fixture for the trained check. For full-width inputs, use 1,024 values per row and `-run '^TestFullWidthReusedKeysFourActivationRefresh$'`.
+
 ## Reproduce the refresh test
 
 Build the [factored evaluator](radeon-5700xt.md#measure-factored-refresh-over-the-full-adapted-checkpoint) and create the trained block-4 reference fixture from the same adapted checkpoint. Start the Radeon heartbeat from the full evaluator instructions. Set `patches` to the repository's `results` directory and `reference` to the export's reference directory.

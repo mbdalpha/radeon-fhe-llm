@@ -1,0 +1,350 @@
+diff --git a/key_reuse_test.go b/key_reuse_test.go
+new file mode 100644
+index 0000000..c765f3d
+--- /dev/null
++++ b/key_reuse_test.go
+@@ -0,0 +1,344 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"math"
++	"os"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/mod1"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/polynomial"
++	"github.com/tuneinsight/lattigo/v6/circuits/common/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++type factorPlan struct {
++	width    int
++	groups   map[int][]int
++	paths    map[int][]int
++	switches int
++	composed int
++}
++
++func availablePaths(params ckks.Parameters, keys *rlwe.MemEvaluationKeySet, level int) map[int][]int {
++	var rotations []int
++	paths := map[int][]int{0: nil}
++	for rotation := 1; rotation < params.MaxSlots(); rotation++ {
++		key := keys.GaloisKeys[params.GaloisElement(rotation)]
++		if key != nil && key.LevelQ() >= level {
++			rotations = append(rotations, rotation)
++			paths[rotation] = []int{rotation}
++		}
++	}
++	for _, a := range rotations {
++		for _, b := range rotations {
++			rotation := (a + b) % params.MaxSlots()
++			if _, available := paths[rotation]; !available {
++				paths[rotation] = []int{a, b}
++			}
++		}
++	}
++	return paths
++}
++
++func pickFactor(diagonals []int, slots int, paths map[int][]int) (factorPlan, error) {
++	best := factorPlan{switches: math.MaxInt}
++	for width := 1; width <= slots; width <<= 1 {
++		groups, giant, baby := lintrans.BSGSIndex(diagonals, slots, width)
++		switches, composed := 0, 0
++		valid := true
++		for _, rotation := range append(giant, baby...) {
++			steps, available := paths[rotation]
++			if !available {
++				valid = false
++				break
++			}
++			switches += len(steps)
++			if len(steps) > 1 {
++				composed++
++			}
++		}
++		if valid && (switches < best.switches || switches == best.switches && composed < best.composed) {
++			best = factorPlan{width, groups, paths, switches, composed}
++		}
++	}
++	if best.width == 0 {
++		return best, fmt.Errorf("no BSGS split covers every rotation")
++	}
++	return best, nil
++}
++
++func rotatePath(eval *ckks.Evaluator, input *rlwe.Ciphertext, path []int) (*rlwe.Ciphertext, error) {
++	var err error
++	for _, rotation := range path {
++		input, err = eval.RotateNew(input, rotation)
++		if err != nil {
++			return nil, err
++		}
++	}
++	return input, nil
++}
++
++type reusedDFT struct {
++	params    ckks.Parameters
++	keys      *rlwe.MemEvaluationKeySet
++	evaluator *ckks.Evaluator
++	encoder   *ckks.Encoder
++
++	factors  int
++	switches int
++	composed int
++}
++
++func (r *reusedDFT) evaluate(input *rlwe.Ciphertext, matrix dft.Matrix, index int, output *rlwe.Ciphertext) error {
++	factor := matrix.Matrices[index]
++	values := matrix.MatrixLiteral.GenMatrices(r.params.LogN(), r.params.EncodingPrecision())[index]
++	slots := 1 << factor.LogDimensions.Cols
++	paths := availablePaths(r.params, r.keys, input.Level())
++	plan, err := pickFactor(values.DiagonalsIndexList(), slots, paths)
++	if err != nil {
++		return fmt.Errorf("DFT type %d factor %d: %w", matrix.Type, index, err)
++	}
++
++	eval := r.evaluator
++	babies := map[int]*rlwe.Ciphertext{0: input}
++	plain := ckks.NewPlaintext(r.params, input.Level())
++	plain.LogDimensions, plain.Scale = factor.LogDimensions, factor.Scale
++	var sum *rlwe.Ciphertext
++	switches := 0
++	for _, giant := range utils.GetSortedKeys(plan.groups) {
++		var block *rlwe.Ciphertext
++		for _, baby := range plan.groups[giant] {
++			rotated := babies[baby]
++			if rotated == nil {
++				rotated, err = rotatePath(eval, input, plan.paths[baby])
++				if err != nil {
++					return fmt.Errorf("baby rotation %d: %w", baby, err)
++				}
++				switches += len(plan.paths[baby])
++				babies[baby] = rotated
++			}
++			diagonal, ok := values[giant+baby]
++			if !ok {
++				diagonal, ok = values[giant+baby-slots]
++			}
++			if !ok {
++				return fmt.Errorf("missing diagonal %d", giant+baby)
++			}
++			if err := r.encoder.Encode(utils.RotateSlice(diagonal, -giant&(slots-1)), plain); err != nil {
++				return err
++			}
++			if block == nil {
++				if block, err = eval.MulNew(rotated, plain); err != nil {
++					return err
++				}
++			} else if err := eval.MulThenAdd(rotated, plain, block); err != nil {
++				return err
++			}
++		}
++		block, err = rotatePath(eval, block, plan.paths[giant])
++		if err != nil {
++			return fmt.Errorf("giant rotation %d: %w", giant, err)
++		}
++		switches += len(plan.paths[giant])
++		if sum == nil {
++			sum = block
++		} else if err := eval.Add(sum, block, sum); err != nil {
++			return err
++		}
++	}
++	if switches != plan.switches {
++		return fmt.Errorf("executed %d factor rotations, planned %d", switches, plan.switches)
++	}
++	output.Resize(1, sum.Level())
++	output.Copy(sum)
++	r.factors++
++	r.switches += switches
++	r.composed += plan.composed
++	return nil
++}
++
++func fixtureFor(t *testing.T, width int) [][]float64 {
++	t.Helper()
++	rows := make([][]float64, 4)
++	for i := range rows {
++		rows[i] = make([]float64, width)
++		for j := range rows[i] {
++			rows[i][j] = 0.2*math.Sin(float64(j+5*i+1)) + float64(i)*0.07
++		}
++	}
++	fixture := os.Getenv("RADEON_REUSE_INPUTS")
++	if fixture != "" {
++		data, err := os.ReadFile(fixture)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := json.Unmarshal(data, &rows); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if len(rows) != 4 {
++		t.Fatal("expected four input rows")
++	}
++	for _, row := range rows {
++		if len(row) != width {
++			t.Fatalf("expected %d values per row", width)
++		}
++	}
++	return rows
++}
++
++func TestReusedKeysFourActivationRefresh(t *testing.T) {
++	checkReusedKeys(t, 10, 5)
++}
++
++func TestFullWidthReusedKeysFourActivationRefresh(t *testing.T) {
++	if os.Getenv("RADEON_REUSE_INPUTS") == "" {
++		t.Skip("set RADEON_REUSE_INPUTS to a four-row trained activation fixture")
++	}
++	checkReusedKeys(t, 14, 10)
++}
++
++func refreshKeyLevels(layouts ...bootstrapping.Parameters) map[uint64]int {
++	levels := map[uint64]int{}
++	for _, layout := range layouts {
++		params := layout.BootstrappingParameters
++		for _, element := range layout.SlotsToCoeffsParameters.GaloisElements(params) {
++			levels[element] = max(levels[element], layout.SlotsToCoeffsParameters.LevelQ)
++		}
++		for _, element := range layout.CoeffsToSlotsParameters.GaloisElements(params) {
++			levels[element] = params.MaxLevel()
++		}
++		for _, element := range rlwe.GaloisElementsForTrace(params, layout.CoeffsToSlotsParameters.LogSlots) {
++			levels[element] = params.MaxLevel()
++		}
++		levels[params.GaloisElementForComplexConjugation()] = params.MaxLevel()
++	}
++	return levels
++}
++
++func checkReusedKeys(t *testing.T, ringLog, slotsLog int) {
++	t.Helper()
++	residualParams, err := residual(ringLog)
++	if err != nil {
++		t.Fatal(err)
++	}
++	sparse, err := factored(residualParams, slotsLog)
++	if err != nil {
++		t.Fatal(err)
++	}
++	middle, err := factored(residualParams, slotsLog+1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wide, err := factored(residualParams, residualParams.LogMaxSlots())
++	if err != nil {
++		t.Fatal(err)
++	}
++	params := middle.BootstrappingParameters
++	if !sameChains(params, sparse.BootstrappingParameters) || !sameChains(params, wide.BootstrappingParameters) {
++		t.Fatal("the enrolled contexts use different bootstrapping moduli")
++	}
++
++	secret := rlwe.NewKeyGenerator(residualParams).GenSecretKeyNew()
++	existingKeys, expanded, err := wide.GenEvaluationKeys(secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(params)
++	relinearizationLevel := wide.Mod1ParametersLiteral.LevelQ
++	existingKeys.RelinearizationKey = keygen.GenRelinearizationKeyNew(expanded, rlwe.EvaluationKeyParameters{LevelQ: &relinearizationLevel})
++	existingLevels := refreshKeyLevels(sparse, wide)
++	for element, level := range existingLevels {
++		if key := existingKeys.GaloisKeys[element]; key == nil || key.LevelQ() != level {
++			existingKeys.GaloisKeys[element] = keygen.GenGaloisKeyNew(element, expanded, rlwe.EvaluationKeyParameters{LevelQ: &level})
++		}
++	}
++	for element := range existingKeys.GaloisKeys {
++		if _, enrolled := existingLevels[element]; !enrolled {
++			t.Fatalf("unexpected key %d in the two-context enrollment", element)
++		}
++	}
++	eligible := existingKeys.GetGaloisKeysList()
++	slices.Sort(eligible)
++	controlKeys := *existingKeys
++	controlKeys.MemEvaluationKeySet = rlwe.NewMemEvaluationKeySet(existingKeys.RelinearizationKey)
++	for element, key := range existingKeys.GaloisKeys {
++		controlKeys.GaloisKeys[element] = key
++	}
++	upgraded := 0
++	for element, level := range refreshKeyLevels(middle) {
++		key := controlKeys.GaloisKeys[element]
++		if key == nil || key.LevelQ() < level {
++			if key != nil {
++				upgraded++
++			}
++			controlKeys.GaloisKeys[element] = keygen.GenGaloisKeyNew(element, expanded, rlwe.EvaluationKeyParameters{LevelQ: &level})
++		}
++	}
++	standard, err := bootstrapping.NewEvaluator(middle, &controlKeys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	control := divideFinalTransform(t, standard, 4)
++	control.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
++
++	candidate := *control
++	candidate.EvaluationKeys = existingKeys
++	candidate.Evaluator = ckks.NewEvaluator(params, existingKeys)
++	candidate.DFTEvaluator = dft.NewEvaluator(params, candidate.Evaluator)
++	candidate.Mod1Evaluator = mod1.NewEvaluator(candidate.Evaluator, polynomial.NewEvaluator(params, candidate.Evaluator), candidate.Mod1Parameters)
++	candidate.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
++	trace := &reusedDFT{params: params, keys: existingKeys.MemEvaluationKeySet, evaluator: candidate.Evaluator, encoder: ckks.NewEncoder(params)}
++	candidate.DFTEvaluator.EvaluateFactor = trace.evaluate
++
++	rows := fixtureFor(t, 1<<slotsLog)
++	encrypt := rlwe.NewEncryptor(residualParams, secret)
++	encoder := ckks.NewEncoder(residualParams)
++	inputs := make([]rlwe.Ciphertext, 4)
++	for i, row := range rows {
++		plain := ckks.NewPlaintext(residualParams, 0)
++		plain.LogDimensions.Cols = slotsLog
++		if err := encoder.Encode(row, plain); err != nil {
++			t.Fatal(err)
++		}
++		ct, err := encrypt.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		inputs[i] = *ct
++	}
++	for _, arm := range []struct {
++		name string
++		boot *bootstrapping.Evaluator
++	}{{"direct", control}, {"existing", &candidate}} {
++		t.Run(arm.name, func(t *testing.T) {
++			pairs := mergeComplex(t, arm.boot.Evaluator, inputs)
++			refreshed, err := arm.boot.BootstrapMany(pairs)
++			if err != nil {
++				t.Fatal(err)
++			}
++			spatial, switches := splitSpatial(t, arm.boot, &refreshed[0], 1)
++			results := splitComplex(t, arm.boot.Evaluator, spatial)
++			peak := maximumError(t, residualParams, secret, results, rows, 1)
++			t.Logf("keys=%d refreshes=%d slots_checked=%d spatial_switches=%d max_abs_error=%.9g",
++				len(arm.boot.GaloisKeys), arm.boot.ModUpMeasurement.Calls, len(results)*residualParams.MaxSlots(), switches, peak)
++			if arm.boot.ModUpMeasurement.Calls != 1 || switches != 1 || !(peak <= 2e-5) {
++				t.Fatal("one-refresh outputs failed the all-slot gate")
++			}
++		})
++	}
++	current := candidate.GetGaloisKeysList()
++	slices.Sort(current)
++	t.Logf("source_key_count=%d direct_extra_keys=%d direct_upgraded_keys=%d candidate_extra_keys=%d dft_factors=%d switches=%d composed_rotations=%d",
++		len(eligible), len(controlKeys.GaloisKeys)-len(eligible), upgraded, len(current)-len(eligible), trace.factors, trace.switches, trace.composed)
++	if !slices.Equal(eligible, current) || trace.factors != 6 || trace.composed == 0 {
++		t.Fatal("the candidate did not run all six factors using only the two existing key sets")
++	}
++}

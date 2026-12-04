@@ -1,0 +1,35 @@
+diff --git a/circuits/ckks/dft/dft.go b/circuits/ckks/dft/dft.go
+index 236b36e..a10bb47 100644
+--- a/circuits/ckks/dft/dft.go
++++ b/circuits/ckks/dft/dft.go
+@@ -142,9 +142,10 @@ func (d *MatrixLiteral) UnmarshalBinary(data []byte) error {
+ // All fields of this struct are public, enabling custom instantiations.
+ type Evaluator struct {
+ 	*ckks.Evaluator
+-	LTEvaluator *ltcommon.Evaluator
+-	parameters  ckks.Parameters
+-	pool        *rlwe.BufferPool
++	LTEvaluator    *ltcommon.Evaluator
++	EvaluateFactor func(*rlwe.Ciphertext, Matrix, int, *rlwe.Ciphertext) error
++	parameters     ckks.Parameters
++	pool           *rlwe.BufferPool
+ }
+ 
+ // NewEvaluator instantiates a new [Evaluator] from a [ckks.Evaluator].
+@@ -348,7 +349,15 @@ func (eval *Evaluator) dft(ctIn *rlwe.Ciphertext, mat Matrix, opOut *rlwe.Cipher
+ 
+ 	for _, lvl := range mat.Levels {
+ 		for range lvl {
+-			if matrixIdx == 0 {
++			if eval.EvaluateFactor != nil {
++				input := opOut
++				if matrixIdx == 0 {
++					input = ctIn
++				}
++				if err = eval.EvaluateFactor(input, mat, matrixIdx, opOut); err != nil {
++					return
++				}
++			} else if matrixIdx == 0 {
+ 				if err = eval.LTEvaluator.Evaluate(ctIn, mat.Matrices[matrixIdx], opOut); err != nil {
+ 					return
+ 				}

@@ -1,0 +1,123 @@
+{
+  "scope": "CPU CKKS bootstrap and extracted output accuracy at reduced ring degree",
+  "ring_degree": 1024,
+  "activation_count": 4,
+  "values_per_activation": 32,
+  "output_level": 13,
+  "output_log2_scale": 35,
+  "maximum_error_gate": 2e-05,
+  "existing_context_slots": [
+    32,
+    512
+  ],
+  "packed_context_slots": 64,
+  "fresh_keys_per_trial": true,
+  "training_input_metadata": {
+    "activation_suffix_sha256": "ad726e13b3182f746d233643551ab74995ef5a433a0ba29a92315f946ce21bb8",
+    "block": 15,
+    "positions": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "site": 3,
+    "width": 32,
+    "max_abs": 0.01482037438513394
+  },
+  "source_sha256": {
+    "lattigo-four-activation-dft-hook.patch": "e1533a42e8e82acc1e3131976f408677f08d572b901715604292d1bc8bcef0a3",
+    "radeon-four-activation-refresh-test.patch": "1e74a0013e6629fc68317a63bfe81cbe5e928c4129803bde6b69dfb3cf40bf4e",
+    "radeon-four-activation-reused-keys-test.patch": "01ef815aacf7e82ad3994f9812f9e529ed506f0e17c524643c2b894cc5bada20"
+  },
+  "uses_trimmed_key_levels": true,
+  "gpu_latency_measured": false,
+  "gpu_mappings_measured": false,
+  "trials": {
+    "synthetic": [
+      {
+        "direct": {
+          "galois_keys": 27,
+          "bootstraps": 1,
+          "output_spatial_key_switches": 1,
+          "physical_slots_checked": 2048,
+          "maximum_error": 1.13522782e-06
+        },
+        "existing": {
+          "galois_keys": 19,
+          "bootstraps": 1,
+          "output_spatial_key_switches": 1,
+          "physical_slots_checked": 2048,
+          "maximum_error": 1.15113786e-06
+        },
+        "enrollment_keys": 19,
+        "direct_additional_keys": 8,
+        "direct_keys_with_added_levels": 0,
+        "candidate_additional_keys": 0,
+        "candidate_dft_factors": 6,
+        "candidate_dft_ordinary_key_switches": 29,
+        "candidate_dft_two_step_rotations": 7
+      }
+    ],
+    "trained": [
+      {
+        "direct": {
+          "galois_keys": 27,
+          "bootstraps": 1,
+          "output_spatial_key_switches": 1,
+          "physical_slots_checked": 2048,
+          "maximum_error": 1.07309357e-07
+        },
+        "existing": {
+          "galois_keys": 19,
+          "bootstraps": 1,
+          "output_spatial_key_switches": 1,
+          "physical_slots_checked": 2048,
+          "maximum_error": 1.04503361e-07
+        },
+        "enrollment_keys": 19,
+        "direct_additional_keys": 8,
+        "direct_keys_with_added_levels": 0,
+        "candidate_additional_keys": 0,
+        "candidate_dft_factors": 6,
+        "candidate_dft_ordinary_key_switches": 29,
+        "candidate_dft_two_step_rotations": 7
+      },
+      {
+        "direct": {
+          "galois_keys": 27,
+          "bootstraps": 1,
+          "output_spatial_key_switches": 1,
+          "physical_slots_checked": 2048,
+          "maximum_error": 1.0644395e-07
+        },
+        "existing": {
+          "galois_keys": 19,
+          "bootstraps": 1,
+          "output_spatial_key_switches": 1,
+          "physical_slots_checked": 2048,
+          "maximum_error": 1.32445419e-07
+        },
+        "enrollment_keys": 19,
+        "direct_additional_keys": 8,
+        "direct_keys_with_added_levels": 0,
+        "candidate_additional_keys": 0,
+        "candidate_dft_factors": 6,
+        "candidate_dft_ordinary_key_switches": 29,
+        "candidate_dft_two_step_rotations": 7
+      }
+    ]
+  }
+}
