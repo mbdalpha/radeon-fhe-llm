@@ -84,3 +84,16 @@ env RADEON_ROUTER_SCORE_FIXTURE="$run/router-vectors.json" \
 	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$run/evaluator.mod" -run '^TestRoutedRealScoreMasks$' .
 ```
+
+## Calculate the Radeon refresh budget
+
+The level replay reproduces the mask level, reply level, and refresh counts of all 20 reduced-ring cases. At 256 groups of 256 scores, the factored layout with two boost polynomials per fold predicts one full-width refresh and 33 sparse refreshes. The sparse count includes one refresh to restore the group mask before broadcast. [Level replay and budget](radeon-routed-refresh-budget.json)
+
+The earlier Radeon selector run used the same archived activation planned for the device comparison. It recorded 545.4 seconds across 11 full-width and 17 sparse refreshes. At that run's mean refresh times, one full-width refresh and 32 sparse refreshes use roughly the same refresh budget. The conservative 33-sparse schedule estimates 555.9 seconds for refresh alone. The comparison excludes score projection, polynomial work outside refresh, mask broadcast, reply, and feedback. The routed schedule still needs a device measurement. [Measured Radeon baseline](radeon-short-comparisons-device.json)
+
+```bash
+python results/plan-radeon-routed-refreshes.py \
+	--reduced results/radeon-routed-selector.json \
+	--radeon results/radeon-short-comparisons-device.json \
+	--out "$run/router-refresh-budget.json"
+```

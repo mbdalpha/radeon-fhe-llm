@@ -1,0 +1,45 @@
+{
+  "scope": "Level replay and refresh-only calculation. The routed circuit has no measured Radeon timings.",
+  "verified_reduced_ring_cases": 20,
+  "reference_radeon_runs": 1,
+  "reference_full_context_refreshes": 11,
+  "reference_sparse_context_refreshes": 17,
+  "reference_full_context_mean_seconds": 24.703459805999998,
+  "reference_sparse_context_mean_seconds": 16.097883789941175,
+  "reference_refresh_wall_seconds": 545.4020822949999,
+  "reference_nonrefresh_wall_seconds": 112.89258634900006,
+  "candidate_two_boosts_every_fold": {
+    "group_mask_level_before_broadcast": 2,
+    "local_mask_level": 2,
+    "vocabulary_mask_level": 1,
+    "reply_level": 0,
+    "group_refreshes_by_fold": [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "local_refreshes_by_fold": [
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "refreshes": {
+      "paired_score_refreshes": 1,
+      "group_comparison_refreshes": 16,
+      "group_mask_level_restorations": 1,
+      "local_comparison_refreshes": 16
+    }
+  },
+  "candidate_refresh_wall_seconds_at_reference_means": 555.9336248740588,
+  "max_sparse_refreshes_to_match_reference_refresh_time_with_one_wide": 32
+}
