@@ -18,7 +18,8 @@ def baby_steps(slots):
     return 1 << (slots.bit_length() // 2)
 
 
-def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish, *, progress=None):
+def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish, *,
+          ckks_to_fhew_baby_steps=None, progress=None):
     ckks_security = fhe.HEStd_NotSet if toy else fhe.HEStd_128_classic
     fhew_security = fhe.TOY if toy else fhe.STD128
     log_fhew_modulus = 20
@@ -46,10 +47,13 @@ def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish, *
     switch.SetNumSlotsCKKS(slots)
     switch.SetNumValues(slots)
     switch.SetComputeArgmin(True)
+    if ckks_to_fhew_baby_steps is not None:
+        switch.SetBStepLTrCKKStoFHEW(ckks_to_fhew_baby_steps)
+    rotation_plan = {"ckks_to_fhew_baby_steps": ckks_to_fhew_baby_steps}
     lwe_secret = context.EvalSchemeSwitchingSetup(switch)
     lwe = context.GetBinCCForSchemeSwitch()
     if progress:
-        progress("fhew_context", dimension=lwe.Getn())
+        progress("fhew_context", dimension=lwe.Getn(), **rotation_plan)
     context.EvalSchemeSwitchingKeyGen(keys, lwe_secret)
     if progress:
         progress("switching_keys")
@@ -78,6 +82,7 @@ def setup(slots, ring_degree, toy, half_range, bits, packed_embedding, polish, *
         "configured_comparison_gain": scale_sign,
         "ckks_multiplicative_depth": depth,
         "toy_profile": toy,
+        **rotation_plan,
     }
 
 
@@ -254,7 +259,12 @@ def main():
                         help="also measure x²(3−2x) on the same encrypted argmax mask")
     parser.add_argument("--phase-progress", action="store_true",
                         help="report reached phases and Linux peak RSS on standard error")
+    parser.add_argument("--ckks-to-fhew-baby-steps", type=int,
+                        help="baby steps for the CKKS-to-FHEW linear transform (default: OpenFHE chooses)")
     args = parser.parse_args()
+    steps = args.ckks_to_fhew_baby_steps
+    if steps is not None and (steps <= 0 or steps > args.slots or steps & (steps - 1)):
+        parser.error("--ckks-to-fhew-baby-steps must be a power of two no larger than --slots")
     fixture_bytes = args.fixture.read_bytes()
     fixture = json.loads(fixture_bytes)
     trials = sorted(fixture["trials"], key=lambda t: max(t["tail_scores"]) - sorted(t["tail_scores"])[-2])
@@ -266,7 +276,8 @@ def main():
     started = time.monotonic()
     context, keys, config = setup(args.slots, args.ring_degree, args.toy,
                                   fixture["signed_half_range"], fixture["signed_bits"],
-                                  args.packed_embedding, args.polish_mask, progress=progress)
+                                  args.packed_embedding, args.polish_mask,
+                                  ckks_to_fhew_baby_steps=steps, progress=progress)
     setup_seconds = time.monotonic() - started
     attempts = []
     for trial in trials[:args.cases]:

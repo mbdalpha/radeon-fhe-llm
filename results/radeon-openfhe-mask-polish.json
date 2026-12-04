@@ -257,6 +257,21 @@
     "maximum_sampled_peak_rss_kib": 10122564,
     "result_written": false
   },
+  "ckks_to_fhew_rotation_plan_smoke": {
+    "scope": "One fresh-key CPU argmax with the OpenFHE TOY profile and all 1024 trained embedding values checked after mask correction.",
+    "probe_sha256": "b8fad58b9830e91b9ef66a446fa17f2979e09e1226401b232a5382485bec1bf2",
+    "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+    "openfhe_python_version": "1.6.1.0.24.4",
+    "slots": 8,
+    "ckks_ring_degree": 2048,
+    "fhew_dimension": 32,
+    "ckks_to_fhew_baby_steps": 2,
+    "cases": 1,
+    "winner_matches": true,
+    "corrected_mask_l1_error": 3.0541945508589104e-10,
+    "embedding_slice_values_checked": 1024,
+    "embedding_slice_max_error": 9.260825439838527e-11
+  },
   "streamed_projection": {
     "scope": "Matched CKKS projections of the same freshly encrypted constructed masks using trained embeddings. The 256-slot check did not run scheme switching or argmax.",
     "probe_sha256": "2fbb0245541251f550e6589464967cdc21a2f4ef112ac2402a0cd0bcb98e2d55",

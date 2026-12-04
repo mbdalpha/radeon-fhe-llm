@@ -257,6 +257,8 @@ Two fresh-key runs with the CPU TOY profile used the same encrypted argmax mask 
 
 The corrected eight-score run with OpenFHE's standard profiles also passed. On the same encrypted mask, the cubic reduced L1 error from 2.16 × 10⁻³ to 4.78 × 10⁻⁶ and the largest error across the 1,024 embedding values from 3.37 × 10⁻⁴ to 4.50 × 10⁻⁷. This is one CPU case. At 256 scores, the instrumented run hit `std::bad_alloc` in `EvalSchemeSwitchingKeyGen` under the 10 GiB address-space cap. The process reached a sampled peak of 9.79 GiB of virtual memory before it aborted. Encrypted selection and embedding projection require successful setup. [Standard-profile result](radeon-openfhe-mask-polish.json)
 
+`--ckks-to-fhew-baby-steps` lets the CPU probe choose the rotation plan for the CKKS-to-FHEW linear transform. At eight scores with the TOY profile, a two-step plan selected the expected winner and recovered all 1,024 feedback values within 9.27 × 10⁻¹¹ after mask correction. The 256-score memory effect still needs a standard-profile run. [Smoke test](radeon-openfhe-mask-polish.json) [OpenFHE rotation planning](https://github.com/openfheorg/openfhe-development/blob/v1.6.1/src/pke/lib/scheme/ckksrns/ckksrns-utils.cpp#L677-L691)
+
 The packed embedding projection now encodes and consumes one diagonal at a time. At ring degree 2,048, the original and streamed paths returned byte-identical ciphertexts for both eight and 256 slots. The 256-slot projection retained one encoded diagonal at a time, down from 256. The check starts with an encrypted mask and ends with all 1,024 trained embedding values. The full 256-score selector and Radeon performance remain unverified. [Matched projection results](radeon-openfhe-mask-polish.json)
 
 ```bash
