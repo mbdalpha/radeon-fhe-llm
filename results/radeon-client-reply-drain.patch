@@ -1,0 +1,139 @@
+diff --git a/ckks/autonomous_token_output.go b/ckks/autonomous_token_output.go
+--- a/ckks/autonomous_token_output.go
++++ b/ckks/autonomous_token_output.go
+@@ -33,22 +33,32 @@
+ func streamAutonomousReplyTokens(r *bufio.Reader, replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey,
+ 	count int, format autonomousReplyFormat, reap func() error,
+ ) error {
++	// Reserve room for the entire bounded request so local output cannot delay the pipe reader.
++	frames := make(chan *rlwe.Ciphertext, maxEncryptedReplies)
++	transportDone := make(chan error, 1)
++	go func() {
++		defer close(frames)
++		transportDone <- readEncryptedReplies(r, params, count, format.logSlots, reap,
++			func(_ int, frame *rlwe.Ciphertext) { frames <- frame })
++	}()
++
+ 	decode := newAutonomousReplyDecoder(params, secret, format)
+ 	output := json.NewEncoder(replies)
+ 	var outputErr error
+-	err := readEncryptedReplies(r, params, count, format.logSlots, reap, func(step int, frame *rlwe.Ciphertext) {
++	step := 0
++	for frame := range frames {
++		step++
+ 		token, err := decode(step, frame)
+ 		if outputErr != nil {
+-			return
++			continue
+ 		}
+ 		if err != nil {
+ 			outputErr = err
+ 		} else {
+ 			outputErr = output.Encode(autonomousTokenRecord{TokenID: token})
+ 		}
+-		// Finish the transport even after a local decode or output error.
+-	})
+-	if err != nil {
++	}
++	if err := <-transportDone; err != nil {
+ 		return err
+ 	}
+ 	return outputErr
+diff --git a/ckks/autonomous_reply_drain_test.go b/ckks/autonomous_reply_drain_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/autonomous_reply_drain_test.go
+@@ -0,0 +1,93 @@
++package main
++
++import (
++	"bufio"
++	"errors"
++	"io"
++	"testing"
++	"time"
++)
++
++type blockedAutonomousOutput struct {
++	writes  chan string
++	release <-chan struct{}
++}
++
++func (output blockedAutonomousOutput) Write(data []byte) (int, error) {
++	output.writes <- string(data)
++	<-output.release
++	return len(data), nil
++}
++
++func TestAutonomousDrainsEncryptedRepliesWhileOutputIsBlocked(t *testing.T) {
++	format := signedBitAutonomousReply
++	params, secret, frames := encryptedTokenOutputFixture(t, format, []int{273, 50276})
++	read, write := io.Pipe()
++	defer read.Close()
++	defer write.Close()
++	permission := make(chan struct{})
++	defer func() {
++		if permission != nil {
++			close(permission)
++		}
++	}()
++	output := blockedAutonomousOutput{writes: make(chan string, maxEncryptedReplies), release: permission}
++	transportFinished := make(chan struct{})
++	clientDone := make(chan error, 1)
++	go func() {
++		clientDone <- streamAutonomousReplyTokens(bufio.NewReader(read), output, params, secret,
++			maxEncryptedReplies, format, func() error { close(transportFinished); return nil })
++	}()
++
++	if _, err := write.Write(frames[0]); err != nil {
++		t.Fatal(err)
++	}
++	select {
++	case record := <-output.writes:
++		if record != "{\"token_id\":273}\n" {
++			t.Fatalf("first attempted output was %q", record)
++		}
++	case <-time.After(2 * time.Second):
++		t.Fatal("the first token was not available while the evaluator remained live")
++	}
++
++	serverDone := make(chan error, 1)
++	go func() {
++		for i := 1; i < maxEncryptedReplies; i++ {
++			if _, err := write.Write(frames[i%len(frames)]); err != nil {
++				serverDone <- errors.Join(err, write.Close())
++				return
++			}
++		}
++		serverDone <- write.Close()
++	}()
++	select {
++	case <-transportFinished:
++	case <-time.After(2 * time.Second):
++		t.Fatal("blocked local output stalled the encrypted transport")
++	}
++	if err := <-serverDone; err != nil {
++		t.Fatal(err)
++	}
++	close(permission)
++	permission = nil
++	select {
++	case err := <-clientDone:
++		if err != nil {
++			t.Fatal(err)
++		}
++	case <-time.After(2 * time.Second):
++		t.Fatal("client did not flush pending output")
++	}
++	wants := []string{"{\"token_id\":273}\n", "{\"token_id\":50276}\n"}
++	for i := 1; i < maxEncryptedReplies; i++ {
++		select {
++		case record := <-output.writes:
++			if record != wants[i%len(wants)] {
++				t.Fatalf("output %d was %q", i+1, record)
++			}
++		default:
++			t.Fatalf("the client dropped output %d", i+1)
++		}
++	}
++}

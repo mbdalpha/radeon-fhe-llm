@@ -57,6 +57,16 @@ go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
 	-run '^Test(AutonomousStreamsBeforeEvaluatorFinishes|AutonomousStreamControls|AutonomousStreamFlag)$' .
 ```
 
+Apply the [reply drain patch](radeon-client-reply-drain.patch) after the client patch to keep local output from blocking the encrypted pipe. The reader can buffer all 32 replies allowed by the request. The client decrypts and writes each JSON record in order as local output becomes available.
+
+In three degree-1,024 CPU runs, the evaluator delivered all 32 encrypted replies and the client reaped it while the first JSON write was blocked. After the write resumed, all token IDs arrived in order. The existing streaming and error controls passed in the same runs. The full evaluator check is queued.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-client-reply-drain.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
+	-run '^Test(AutonomousDrainsEncryptedRepliesWhileOutputIsBlocked|AutonomousStreamsBeforeEvaluatorFinishes|AutonomousStreamControls)$' .
+```
+
 ## Verify and profile two streamed replies on the Radeon
 
 Build the signed-bit streaming evaluator with the [shared gadget workspace](radeon-modup.md#share-the-gadget-workspace-between-the-model-and-selector). Use the same public prompt, trained export, and packed selector as the four-reply run. This check covers 72 model-block evaluations, both locally decrypted tokens, and the ciphertext handoff into the second model pass. The four-reply run exercises paired checkpoint renewal separately.
