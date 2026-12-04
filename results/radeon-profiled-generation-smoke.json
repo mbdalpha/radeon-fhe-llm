@@ -14,7 +14,7 @@
     "missing memory samples"
   ],
   "integrated_radeon_measurement_available": false,
-  "runner_sha256": "0d672d26ffeb21f7ff5f6f80c804d1bf594c13a39a76ecb20730344f19438244",
+  "runner_sha256": "3cfbf4563a5530777ff398b750ebaf486a954003bb90614f6eb415d9ee6f4a4e",
   "progress_verifier": {
     "first_reply_verified_after_synthetic_client_exit_code": 3,
     "first_reply_archived_block_records": 48,
@@ -58,5 +58,20 @@
     "trained_radeon_measurement_available": false,
     "evaluator_patch_sha256": "a90f7ee83ec9b0c0fb327b43ea7d4d5b3767e34a80a65da3c129c413bf32983a",
     "lattigo_patch_sha256": "96296d45cece07ce079b66b5ceb59c2727c1fddb325dc5005b933442f8c05c32"
+  },
+  "streamed_key_mapping_replay": {
+    "tested_configurations": [
+      "default",
+      "eager direct mapping",
+      "direct mapping with pinned lazy rotations"
+    ],
+    "synthetic_mode_records": true,
+    "rejected_mode_controls": [
+      "missing stream evidence",
+      "duplicate stream evidence",
+      "duplicate pin evidence",
+      "missing pin evidence",
+      "wrong pin evidence"
+    ]
   }
 }

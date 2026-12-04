@@ -1,0 +1,70 @@
+{
+  "scope": "Degree-256 CPU refresh-key enrollment. Timed scope is represented by total Go allocations during reader and mapping calls. The six pairs replay one seeded key set. One ciphertext pair checks the complete refresh after both enrollment paths.",
+  "ring_degree": 256,
+  "seeded_key_sets": 1,
+  "seeded_refresh_wire_bytes_per_arm": 2561205,
+  "received_refresh_mapping_bytes_per_arm": 2170880,
+  "identical_seeded_wire_after_receiving": true,
+  "all_received_seeded_coefficient_rows_inside_mapping": true,
+  "matched_ciphertext_refresh_pairs": 1,
+  "decoded_plaintext_slots_checked": 4,
+  "truncated_refresh_wires_rejected": 2,
+  "eager_streamed_key_regression_passed": true,
+  "existing_post_decode_mapping_regression_passed": true,
+  "allocation_pairs": [
+    {
+      "first_arm": "decode_then_map",
+      "decode_then_map_allocated_bytes": 2617472,
+      "direct_map_allocated_bytes": 421192
+    },
+    {
+      "first_arm": "direct_map",
+      "decode_then_map_allocated_bytes": 2617472,
+      "direct_map_allocated_bytes": 421032
+    },
+    {
+      "first_arm": "decode_then_map",
+      "decode_then_map_allocated_bytes": 2617520,
+      "direct_map_allocated_bytes": 421032
+    },
+    {
+      "first_arm": "direct_map",
+      "decode_then_map_allocated_bytes": 2617584,
+      "direct_map_allocated_bytes": 421032
+    },
+    {
+      "first_arm": "decode_then_map",
+      "decode_then_map_allocated_bytes": 2617584,
+      "direct_map_allocated_bytes": 421032
+    },
+    {
+      "first_arm": "direct_map",
+      "decode_then_map_allocated_bytes": 2617472,
+      "direct_map_allocated_bytes": 421032
+    }
+  ],
+  "median_paired_go_allocation_reduction": 0.8391470321118364,
+  "profiled_runner_replay": {
+    "tested_configurations": [
+      "default",
+      "eager direct mapping",
+      "direct mapping with pinned lazy rotations"
+    ],
+    "synthetic_mode_records": true,
+    "rejected_mode_controls": [
+      "missing stream evidence",
+      "duplicate stream evidence",
+      "duplicate pin evidence",
+      "missing pin evidence",
+      "wrong pin evidence"
+    ]
+  },
+  "full_radeon_generation_verified": false,
+  "peak_memory_or_latency_measured": false,
+  "footprint_unit": "runtime.MemStats.TotalAlloc bytes, excludes the memory-mapped pages",
+  "source_sha256": {
+    "radeon-streamed-lazy-refresh.patch": "9965ff749c07df834dbcf654ced47bfdb43a1677373911e48c326ecb7f7fb63f",
+    "radeon-pinned-refresh-keys.patch": "71d3ec4025f17880db34a77202b0e55dbe0692a40b31dc7ced2e0b3ff8a9d33c",
+    "run-radeon-profiled-generation.py": "3cfbf4563a5530777ff398b750ebaf486a954003bb90614f6eb415d9ee6f4a4e"
+  }
+}

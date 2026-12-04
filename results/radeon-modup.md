@@ -209,6 +209,14 @@ go -C "$evaluator/ckks" test -p 1 -v -count=1 -modfile "$modfile" \
 python3 "$patches/plan-radeon-refresh-key-cache.py" --reference "$run/key-access.log"
 ```
 
+### Receive on-demand refresh keys directly into the mapping
+
+The streamed evaluator reads the seeded refresh coefficients from the pipe into their file-backed rows. The rotation cache generates the companion rows as needed. The residual keys are expanded in their mapping during receipt. The client uses the existing seeded wire format.
+
+A degree-256 CPU test measured total Go allocations during key receipt and mapping. In six alternating pairs the medians were 2.62 MB for decode-then-map and 0.42 MB for direct mapping. The measurement excludes mapped pages and does not give peak memory. Both paths preserved the seeded wire bytes and mapped the same 2,170,880 coefficient bytes. The paired CKKS refresh matched every ciphertext coefficient and its metadata. [Allocation pairs and correctness checks](radeon-streamed-lazy-refresh.json)
+
+Apply the [streamed on-demand patch](radeon-streamed-lazy-refresh.patch) after the pinned-rotation patch and run `TestStreamedLazyRefreshWire` and `TestStreamMappedKeyWire`. Set `RADEON_STREAM_MAPPED_KEYS=1` with `RADEON_MAPPED_KEY_COMPONENTS=all` in the evaluator environment. With `RADEON_LAZY_REFRESH_CACHE_MIB=512`, the refresh map holds the received component. Pass `--stream-mapped-keys --lazy-refresh-cache-mib 512 --pin-refresh-rotations 1,2,3,4,1024` to the [profiled generation runner](radeon-signed-bit-live-stages.md#verify-and-profile-two-streamed-replies-on-the-radeon) to verify the combined mode. Pass the same options to `--verify-progress`. The timed full-model Radeon run remains queued.
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)
