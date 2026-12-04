@@ -1,0 +1,182 @@
+{
+  "experiment": "CKKS cubic correction of an approximate argmax mask before tied-embedding feedback",
+  "hardware_scope": "CPU",
+  "gates": {
+    "mask_l1_error_lt": 0.00002,
+    "embedding_max_error_lt": 0.000002
+  },
+  "polynomial": {
+    "form": "x^2 (3 - 2x)",
+    "ciphertext_multiplications": 2,
+    "consumed_ckks_levels": 2,
+    "extra_configured_levels": 2
+  },
+  "historical_standard_eight": {
+    "scope": "OpenFHE CPU encrypted argmax beginning with fresh encryption of score data after an ideal CKKS prefix.",
+    "openfhe_python_version": "1.6.1.0.24.4",
+    "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+    "source_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+    "slots": 8,
+    "comparisons_per_case": 7,
+    "config": {
+      "ckks_ring_degree": 65536,
+      "fhew_dimension": 1305,
+      "fhew_ciphertext_modulus_log2": 20,
+      "fhew_nominal_plaintext_modulus": 4096,
+      "configured_comparison_plaintext_modulus": 2048,
+      "configured_comparison_gain": 65536.0,
+      "toy_profile": false
+    },
+    "setup_seconds": 18.745201229990926,
+    "cases": [
+      {
+        "split": "calibration",
+        "case_index": 5,
+        "input_error_shift": 0.000006,
+        "seconds": 18.201670100999763,
+        "winner_matches": true,
+        "embedding_slice_seconds": 0.3372422259999439,
+        "embedding_slice_values_checked": 8,
+        "embedding_slice_max_error": 0.00000643574185416225,
+        "score_error": 1.1618595713563246E-8,
+        "mask_l1_error": 0.0005936004597414469,
+        "mask_max_absolute_error": 0.0002880870968422776,
+        "winner_runner_up_gap": 0.000010971780615756307
+      }
+    ],
+    "gate_passed": false,
+    "packed_embedding": false
+  },
+  "toy_matched": {
+    "openfhe_python_version": "1.6.1.0.24.4",
+    "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+    "source_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+    "settings": {
+      "ckks_ring_degree": 2048,
+      "fhew_dimension": 32,
+      "fhew_ciphertext_modulus_log2": 20,
+      "fhew_nominal_plaintext_modulus": 4096,
+      "configured_comparison_plaintext_modulus": 2048,
+      "configured_comparison_gain": 65536.0,
+      "ckks_multiplicative_depth": 19,
+      "toy_profile": true
+    },
+    "probe_sha256": "78f2641575e44ef675955c31d9d84ca76a0b163ba0659582eec88505f25fda66",
+    "reference": {
+      "split": "calibration",
+      "case_index": 5
+    },
+    "switching": {
+      "seconds": 1.148214183995151,
+      "score_error": 2.3760957611196343E-10,
+      "winner_runner_up_gap": 0.000010971780615756307,
+      "embedding_slice_seconds": 0.0058935639972332865,
+      "embedding_output_ciphertexts": 1,
+      "packed_embedding_rotations": 4,
+      "embedding_output_level": 16,
+      "winner_matches": true,
+      "embedding_slice_values_checked": 1024,
+      "embedding_slice_max_error": 6.096353473428184E-7,
+      "embedding_vs_weighted_mask_max_error": 2.9128736141886824E-10,
+      "mask_l1_error": 0.0000037379074629356885,
+      "mask_max_absolute_error": 0.00000186727494444483,
+      "mask_polish": {
+        "seconds": 0.0029199520067777485,
+        "levels_consumed": 2,
+        "embedding_slice_seconds": 0.004439137002918869,
+        "embedding_output_ciphertexts": 1,
+        "packed_embedding_rotations": 4,
+        "embedding_output_level": 18,
+        "winner_matches": true,
+        "embedding_slice_values_checked": 1024,
+        "embedding_slice_max_error": 9.278042223392902E-11,
+        "embedding_vs_weighted_mask_max_error": 6.641155680942035E-11,
+        "mask_l1_error": 2.9884710762382557E-10,
+        "mask_max_absolute_error": 2.951299205022906E-10
+      }
+    },
+    "constructed_residual": {
+      "weight_moved": 0.0002880870968422776,
+      "raw": {
+        "embedding_slice_seconds": 0.024711279998882674,
+        "embedding_output_ciphertexts": 1,
+        "packed_embedding_rotations": 4,
+        "embedding_output_level": 1,
+        "winner_matches": true,
+        "embedding_slice_values_checked": 1024,
+        "embedding_slice_max_error": 0.00013502891453151013,
+        "embedding_vs_weighted_mask_max_error": 8.754746927408519E-12,
+        "mask_l1_error": 0.0005761741949194934,
+        "mask_max_absolute_error": 0.0002880870969096185
+      },
+      "polished": {
+        "embedding_slice_seconds": 0.022581655997782946,
+        "embedding_output_ciphertexts": 1,
+        "packed_embedding_rotations": 4,
+        "embedding_output_level": 3,
+        "winner_matches": true,
+        "embedding_slice_values_checked": 1024,
+        "embedding_slice_max_error": 1.1667579366287512E-7,
+        "embedding_vs_weighted_mask_max_error": 1.059764775934724E-11,
+        "mask_l1_error": 4.979496033157613E-7,
+        "mask_max_absolute_error": 2.490146877587307E-7
+      }
+    }
+  },
+  "toy_cli_fresh_key": {
+    "scope": "OpenFHE CPU encrypted argmax beginning with fresh encryption of score data after an ideal CKKS prefix.",
+    "openfhe_python_version": "1.6.1.0.24.4",
+    "fixture_sha256": "84f941bcc378ec546f045467d6b05cb0eae0cab2840fdaf190a53b5aaa48630d",
+    "source_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+    "slots": 8,
+    "comparisons_per_case": 7,
+    "config": {
+      "ckks_ring_degree": 2048,
+      "fhew_dimension": 32,
+      "fhew_ciphertext_modulus_log2": 20,
+      "fhew_nominal_plaintext_modulus": 4096,
+      "configured_comparison_plaintext_modulus": 2048,
+      "configured_comparison_gain": 65536.0,
+      "ckks_multiplicative_depth": 19,
+      "toy_profile": true
+    },
+    "setup_seconds": 0.831044660997577,
+    "cases": [
+      {
+        "split": "calibration",
+        "case_index": 5,
+        "input_error_shift": 0.000006,
+        "seconds": 1.229606048000278,
+        "score_error": 5.152169342201307E-10,
+        "winner_runner_up_gap": 0.000010971780615756307,
+        "embedding_slice_seconds": 0.01082263900025282,
+        "embedding_output_ciphertexts": 1,
+        "packed_embedding_rotations": 4,
+        "embedding_output_level": 16,
+        "winner_matches": true,
+        "embedding_slice_values_checked": 1024,
+        "embedding_slice_max_error": 0.0000011681514137116059,
+        "embedding_vs_weighted_mask_max_error": 6.107973848923365E-11,
+        "mask_l1_error": 0.000005895507795117272,
+        "mask_max_absolute_error": 0.000002947444865175619,
+        "mask_polish": {
+          "seconds": 0.004859766006120481,
+          "levels_consumed": 2,
+          "embedding_slice_seconds": 0.007118039997294545,
+          "embedding_output_ciphertexts": 1,
+          "packed_embedding_rotations": 4,
+          "embedding_output_level": 18,
+          "winner_matches": true,
+          "embedding_slice_values_checked": 1024,
+          "embedding_slice_max_error": 8.901054893151183E-11,
+          "embedding_vs_weighted_mask_max_error": 6.63008398182896E-11,
+          "mask_l1_error": 2.9733993507745094E-10,
+          "mask_max_absolute_error": 2.7954460968260264E-10
+        }
+      }
+    ]
+  },
+  "corrected_standard_eight_measured": false,
+  "corrected_standard_256_measured": false,
+  "radeon_integration_measured": false
+}

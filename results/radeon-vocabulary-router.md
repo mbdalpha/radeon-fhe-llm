@@ -247,6 +247,19 @@ for session in 0 1; do
 done
 ```
 
+### Correct small deviations from an encrypted one-hot mask
+
+The eight-candidate CPU run with OpenFHE's standard profiles selected the expected token at a CKKS ring degree of 65,536. Its mask L1 error was 5.94 × 10⁻⁴ and its eight-value embedding check missed the 2 × 10⁻⁶ gate at 6.44 × 10⁻⁶. The runner stopped before the 256-candidate test.
+
+The optional correction applies the cubic x²(3 − 2x) to the encrypted mask before the tied-embedding projection. Its derivative vanishes at zero and one, so small residual weights shrink quadratically. The circuit uses two extra CKKS levels and cannot recover a winner that the comparison already flipped.
+
+Two fresh-key runs with the CPU TOY profile used the same encrypted argmax mask for both arms. Both preserved the winner and checked all 1,024 feedback values. The maximum absolute embedding errors fell from 6.10 × 10⁻⁷ and 1.17 × 10⁻⁶ to below 10⁻¹⁰ in each run. A separate constructed mask moved 2.88 × 10⁻⁴ of the winning weight to the candidate with the most different embedding of the eight. Correcting that mask reduced the maximum embedding error from 1.35 × 10⁻⁴ to 1.17 × 10⁻⁷. The constructed mask tests feedback around a correct winner. It uses the measured residual magnitude from the standard run, with an intentionally chosen error direction. The standard-profile correction, full tail and Radeon latency remain unmeasured. [Matched masks and standard control](radeon-openfhe-mask-polish.json)
+
+```bash
+OMP_NUM_THREADS=1 python3 results/bench-radeon-openfhe-tail.py "$run/tail-fixture.json" \
+	--head "$head" --toy --ring-degree 2048 --packed-embedding --polish-mask
+```
+
 ### Check a single native blind rotation per sign
 
 Lattigo can extract a coefficient and apply a sign lookup with one blind rotation. It first switches the coefficient modulus to twice the rotation ring degree. Its implementation rounds each mask coefficient and moves nonzero even residues to the next odd residue. With the Radeon profile's weight-192 secret, the conservative bound is 288.5 rotation cells per comparison. Choosing the nearest odd residue would lower that bound to 192.5 cells. [Lattigo v6.2.0 blind rotation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rgsw/blindrot/evaluator.go)
