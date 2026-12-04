@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import runpy
 import selectors
 import subprocess
@@ -53,14 +54,14 @@ def prepare(binary, export, oracle_path, gpu, release_cache):
     return command, oracle, fits, fits_sha256
 
 
-def evaluator_environment(fits, out):
+def evaluator_environment(fits, out, lazy_refresh_cache_mib=None):
     mapping = out / "key-mapping"
     mapping.mkdir(mode=0o700)
     env = os.environ.copy()
     for name in ("RADEON_CKKS_MAIN", "RADEON_TEST_AUTONOMOUS_STAGE_FILE", "RADEON_TEST_AUTONOMOUS_SHADOW_FILE",
                  "RADEON_PREFETCH_PROJECTIONS", "RADEON_PROJECTION_CACHE_DIR", "RADEON_SELECTOR_REFRESH_PLAN",
                  "RADEON_STREAM_MAPPED_KEYS", "RADEON_PACK_SEEDED_COEFFICIENTS", "RADEON_PAIR_CHECKPOINTS",
-                 "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER"):
+                 "RADEON_SCAN_WINDOW", "RADEON_SCAN_STAGGER", "RADEON_LAZY_REFRESH_CACHE_MIB"):
         env.pop(name, None)
     env.update(RADEON_GPU_REFRESH="1", RADEON_GPU_MODDOWN="fused", RADEON_MODUP_MODE="combined",
                RADEON_SEEDED_SESSION="packed", RADEON_MAPPED_KEY_COMPONENTS="all",
@@ -68,6 +69,8 @@ def evaluator_environment(fits, out):
                RADEON_TEST_FACTORED_BOOTSTRAP="1", RADEON_COMPACT_TIME_BRANCH="1",
                RADEON_VARIANCE_BIAS_FITS=str(fits),
                RADEON_TRACE_ENCRYPTED_FEEDBACK="1", RADEON_SELECTOR_TAIL=TAIL, RADEON_SELECTOR_REFRESH_PROFILE="1")
+    if lazy_refresh_cache_mib is not None:
+        env["RADEON_LAZY_REFRESH_CACHE_MIB"] = str(lazy_refresh_cache_mib)
     return env
 
 
@@ -193,6 +196,34 @@ def verify_selector_profiles(trace, count):
     return profiles["completed_selectors"]
 
 
+def verify_refresh_key_storage(trace, lazy_refresh_cache_mib, *, complete):
+    lines = trace.splitlines()
+    mapping = [line for line in lines if line.startswith("Radeon mapped received refresh keys:")]
+    rotations = [line for line in lines if line.startswith("Radeon seeded refresh rotations:")]
+    if lazy_refresh_cache_mib is None:
+        if mapping or rotations:
+            raise ValueError("unexpected lazy refresh key storage")
+        return {}
+    eager_bytes = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())[
+        "autonomous"]["refresh_coefficient_mapping_bytes"]
+    budget = lazy_refresh_cache_mib << 20
+    expected_mapping = (f"Radeon mapped received refresh keys: {eager_bytes // 2} bytes; "
+                        f"rotation cache budget {budget} bytes")
+    if mapping != [expected_mapping] or any(line.startswith("Radeon mapped refresh keys:") for line in lines):
+        raise ValueError("the evaluator did not map only the received refresh-key coefficients at the requested budget")
+    storage = {"mapped_received_bytes": eager_bytes // 2, "rotation_cache_budget_bytes": budget}
+    if complete:
+        counts = re.fullmatch(r"Radeon seeded refresh rotations: (\d+) expansions, (\d+) hits, (\d+) retained bytes",
+                              rotations[0]) if len(rotations) == 1 else None
+        if counts is None:
+            raise ValueError("the evaluator did not report final lazy rotation counters")
+        expansions, hits, retained = map(int, counts.groups())
+        if expansions == 0 or retained > budget or (budget == 0 and hits):
+            raise ValueError("the evaluator reported invalid lazy rotation counters")
+        storage.update(rotation_expansions=expansions, rotation_cache_hits=hits, retained_rotation_bytes=retained)
+    return {"lazy_refresh_keys": storage}
+
+
 def complete_lines(path):
     try:
         data = path.read_bytes()
@@ -202,7 +233,7 @@ def complete_lines(path):
     return (complete + separator).decode().splitlines()
 
 
-def verify_progress(out, oracle, fits_sha256):
+def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
     renewal = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))
     baseline = json.loads((RESULTS / "tuned-radeon-fused-moddown.json").read_text())
@@ -260,11 +291,12 @@ def verify_progress(out, oracle, fits_sha256):
     if trace["encrypted_client_request_bytes"] != [budget["total_request_bytes"]]:
         raise ValueError("the encrypted request size differs from the enrolled wire profile")
     profiles = verify_selector_profiles(prefix, count)
+    key_storage = verify_refresh_key_storage(prefix, lazy_refresh_cache_mib, complete=False)
     return {**status, **trace, **schedule, "arrival_seconds": [row["seconds_from_launch"] for row in arrivals],
-            "selector_refresh_profiles": profiles}
+            "selector_refresh_profiles": profiles, **key_storage}
 
 
-def verify_capture(out, capture_report, oracle, fits_sha256):
+def verify_capture(out, capture_report, oracle, fits_sha256, lazy_refresh_cache_mib=None):
     if capture_report["client_exit_code"] != 0 or capture_report["trailing_reply_bytes"]:
         raise ValueError("the streamed client failed or left an incomplete reply")
     arrivals = capture_report["arrivals"]
@@ -280,10 +312,11 @@ def verify_capture(out, capture_report, oracle, fits_sha256):
     verify_run = runpy.run_path(str(RESULTS / "verify-radeon-autonomous-renewal.py"))["verify_run"]
     report = verify_run(oracle, fits_sha256, trace, replies, REPLIES, paired=False, selector_tail=TAIL)
     profiles = verify_selector_profiles(trace, REPLIES)
+    key_storage = verify_refresh_key_storage(trace, lazy_refresh_cache_mib, complete=True)
     return {**report, "reply_format": "RCB1", "delivery": "streamed", "wall_seconds_including_setup": wall,
             "time_to_first_reply_seconds": first, "time_between_replies_seconds": second - first,
             "selector_refresh_profiles": profiles,
-            "sampled_memory": summarize_memory(capture_report["samples"])}
+            "sampled_memory": summarize_memory(capture_report["samples"]), **key_storage}
 
 
 def main():
@@ -296,13 +329,18 @@ def main():
     parser.add_argument("--gpu", default="RX 5700 XT")
     parser.add_argument("--gpu-memory-counter", type=Path, help="optional AMDGPU mem_info_vram_used sysfs file")
     parser.add_argument("--release-verified-weights", action="store_true", help="drop clean model pages after checksum reads")
+    parser.add_argument("--lazy-refresh-cache-mib", type=int,
+                        help="map received refresh-key coefficients and cap retained generated rotations in MiB")
     args = parser.parse_args()
+    if args.lazy_refresh_cache_mib is not None and not 0 <= args.lazy_refresh_cache_mib < 2**32:
+        parser.error("--lazy-refresh-cache-mib requires a nonnegative 32-bit MiB count")
     export, oracle, out = (path.resolve() for path in (args.export, args.oracle, args.out))
     try:
         if args.verify_progress:
             if not out.is_dir():
                 raise ValueError("the capture directory does not exist")
-            progress = verify_progress(out, json.loads(oracle.read_text()), digest(export / "fits.json"))
+            progress = verify_progress(out, json.loads(oracle.read_text()), digest(export / "fits.json"),
+                                       args.lazy_refresh_cache_mib)
             print(json.dumps(progress, indent=2, allow_nan=False))
             return
         binary = args.binary.resolve()
@@ -311,9 +349,9 @@ def main():
         if args.gpu_memory_counter is not None:
             int(args.gpu_memory_counter.read_text())
         binary_sha256 = digest(binary)
-        capture_report = capture(command, plan["prompt_token_ids"], evaluator_environment(fits, out), out,
-                                 args.gpu_memory_counter)
-        result = verify_capture(out, capture_report, plan, fits_sha256)
+        env = evaluator_environment(fits, out, args.lazy_refresh_cache_mib)
+        capture_report = capture(command, plan["prompt_token_ids"], env, out, args.gpu_memory_counter)
+        result = verify_capture(out, capture_report, plan, fits_sha256, args.lazy_refresh_cache_mib)
         if args.gpu_memory_counter is not None and "board_vram" not in result["sampled_memory"]:
             raise ValueError("no board VRAM samples were recorded")
         result.update(device=args.gpu, ring_degree=65536, binary_sha256=binary_sha256,

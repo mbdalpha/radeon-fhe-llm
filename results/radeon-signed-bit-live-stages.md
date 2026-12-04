@@ -73,6 +73,12 @@ python3 "$patches/run-radeon-profiled-generation.py" \
 	--out "$run/profiled"
 ```
 
+### Profile on-demand refresh keys
+
+Build the same evaluator with the [on-demand refresh-key patches](radeon-modup.md#expand-seeded-rotation-keys-on-demand). Add `--lazy-refresh-cache-mib 512` to the launch command and use a separate output directory. Pass the same budget to `--verify-progress` for that capture.
+
+The verifier expects a 4,536,664,064-byte mapping from the enrolled key sizes. For a completed capture, it checks that the evaluator regenerated rotations and stayed within the cache budget. The report includes expansion and cache-hit counts. These checks cover mapped coefficients and retained rotation bytes. The memory samples also capture the client and evaluator resident memory and swap. A subprocess replay passed with simulated on-demand storage records at zero and 512 MiB. The trained Radeon run is queued behind the matched refresh check. [Replay scope](radeon-profiled-generation-smoke.json)
+
 ## Reuse evaluation keys across prompts
 
 Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.

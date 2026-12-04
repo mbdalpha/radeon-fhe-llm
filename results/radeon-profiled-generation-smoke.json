@@ -14,7 +14,7 @@
     "missing memory samples"
   ],
   "integrated_radeon_measurement_available": false,
-  "runner_sha256": "b55854734170d648031dbaba0e372c059cb910e10b376107322ad06d8af6d2ed",
+  "runner_sha256": "0d672d26ffeb21f7ff5f6f80c804d1bf594c13a39a76ecb20730344f19438244",
   "progress_verifier": {
     "first_reply_verified_after_synthetic_client_exit_code": 3,
     "first_reply_archived_block_records": 48,
@@ -31,5 +31,32 @@
       "wrong model refresh schedule"
     ]
   },
-  "trace_verifier_sha256": "82c59edab201fd082acd0e346a7af53f1326f9cd441797c2d00641216ee20c58"
+  "trace_verifier_sha256": "82c59edab201fd082acd0e346a7af53f1326f9cd441797c2d00641216ee20c58",
+  "lazy_storage_replay": {
+    "scope": "Archived model-block trace and synthetic subprocess replies, selector profiles, and lazy storage records. No GPU inference ran for this check.",
+    "cache_budgets_mib": [
+      0,
+      512
+    ],
+    "replies_per_budget": 2,
+    "expected_mapped_received_bytes_at_degree_65536": 4536664064,
+    "default_capture_regression_passed": true,
+    "explicit_option_takes_precedence_over_inherited_environment": true,
+    "full_and_incremental_verification_passed": true,
+    "rejected_controls": [
+      "unexpected lazy storage on an eager capture",
+      "eager fallback in lazy mode",
+      "eager and lazy mappings in one capture",
+      "duplicate lazy mapping",
+      "incorrect mapped coefficient count",
+      "wrong configured cache budget",
+      "missing or duplicate terminal rotation counters",
+      "zero key expansions",
+      "retained bytes above the cache budget",
+      "cache hit with zero budget"
+    ],
+    "trained_radeon_measurement_available": false,
+    "evaluator_patch_sha256": "a90f7ee83ec9b0c0fb327b43ea7d4d5b3767e34a80a65da3c129c413bf32983a",
+    "lattigo_patch_sha256": "96296d45cece07ce079b66b5ceb59c2727c1fddb325dc5005b933442f8c05c32"
+  }
 }
