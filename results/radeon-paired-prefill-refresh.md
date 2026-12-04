@@ -117,6 +117,20 @@ python "$patches/verify-radeon-input-checkpoint-pairing.py" \
 	"$run/control.log" "$run/candidate.log"
 ```
 
+### Verify paired renewal during full autonomous generation
+
+Prepare the lookahead evaluator and apply the pairing patch as above. Use the [full autonomous command and wider normalization export](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Enable `RADEON_PAIR_CHECKPOINTS=input` and `RADEON_TRACE_ENCRYPTED_FEEDBACK=1`. Unset `RADEON_PREFETCH_PROJECTIONS` and both single-batch diagnostics. Request four replies with `-generate 4` so the final reply consumes the saved recurrent state.
+
+The verifier requires the four decoded tokens, all three encrypted feedback handoffs, and a paired refresh at every eligible block in the renewal frame. It reconciles the GPU counts with block, feedback, and sparse-selector refreshes. The wide selector uses a separate context. [Verifier](verify-radeon-autonomous-renewal.py)
+
+```bash
+python "$patches/verify-radeon-autonomous-renewal.py" --paired \
+	--oracle "$oracle" --fits "$fits" \
+	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl"
+```
+
+The verifier passed on the recorded two-reply autonomous run in separate-refresh mode with `--reply-count 2`. The recorded four-reply model trace passed the checkpoint schedule check. Synthetic four-reply controls passed with the expected pairings and rejected a missing pairing, a changed feedback ciphertext, a GPU fallback, and a wrong final token. The full autonomous paired run remains pending.
+
 ### Reproduce the original-layout measurement
 
 Use the [pinned evaluator recipe](https://github.com/mbdalpha/radeon-fhe-llm/blob/cb31059081e9fe65f4950d2d422f9bb165632730/results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation) to prepare evaluator revision `8318ba6` and Lattigo v6.2.0 with the listed patches. Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) and set `reference` to its reference directory. Check the block-15 fixture digest against `fixture_sha256` in the [timed result](radeon-complex-paired-refresh-device.json). Use the same OpenCL environment and Radeon heartbeat as the evaluator recipe. Set `modfile` to the prepared module file and use an empty key directory on a local filesystem.
