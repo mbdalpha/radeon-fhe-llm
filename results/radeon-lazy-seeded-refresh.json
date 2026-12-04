@@ -35,8 +35,57 @@
   "both_eager_mapping_modes_passed_regression": true,
   "full_ring_radeon_comparison": {
     "passed": false,
-    "scope": "Queued. Six alternating same-input pairs on the degree-65536 factored sparse model refresh, with GPU work and exact ciphertext residue checks.",
-    "lazy_rotation_cache_budget_bytes": 536870912
+    "scope": "Matched same-input pairs on the degree-65536 factored sparse model refresh. The six-pair test timed out after the warm-up and two checked timed pairs.",
+    "lazy_rotation_cache_budget_bytes": 536870912,
+    "device": "RX 5700 XT",
+    "ring_degree": 65536,
+    "fixture_sha256": "a73c21be2ca7f39a6c67d6e775a6e813225cbeb6771b7434990bcd72cd1a3bb0",
+    "planned_timed_pairs": 6,
+    "timing_report_written": false,
+    "checked_pairs_matched_output_rns_residues": true,
+    "gpu_key_switches_per_arm": 22,
+    "probe_sha256": "d0c1e61fa796547e416bb3f2c8de8004f3cc56bd28e67470176a46420db5df2b",
+    "timeout_seconds": 1080,
+    "exit_status": 1,
+    "warmup": {
+      "round": 0,
+      "first_arm": "expanded",
+      "expanded_refresh_seconds": 87.812,
+      "lazy_refresh_seconds": 190.459,
+      "modulus_downs_per_arm": 34,
+      "lazy_rotation_key_expansions": 47,
+      "lazy_rotation_key_cache_hits": 0
+    },
+    "timed_pairs": [
+      {
+        "round": 1,
+        "first_arm": "lazy",
+        "expanded_refresh_seconds": 96.35,
+        "lazy_refresh_seconds": 174.993,
+        "modulus_downs_per_arm": 34,
+        "lazy_rotation_key_expansions": 47,
+        "lazy_rotation_key_cache_hits": 0
+      },
+      {
+        "round": 2,
+        "first_arm": "expanded",
+        "expanded_refresh_seconds": 81.648,
+        "lazy_refresh_seconds": 182.643,
+        "modulus_downs_per_arm": 34,
+        "lazy_rotation_key_expansions": 47,
+        "lazy_rotation_key_cache_hits": 0
+      }
+    ],
+    "sampled_process": {
+      "samples": 70,
+      "end_samples_without_drm_client": 3,
+      "wall_time_ns": 138268445711,
+      "cpu_ticks": 14198,
+      "clock_ticks_per_second": 100,
+      "drm_compute_engine_time_ns": 211362022,
+      "checked_rounds_at_start": 2,
+      "checked_rounds_at_end": 3
+    }
   },
   "full_autonomous_latency_measured": false,
   "evaluator_patch_sha256": "a90f7ee83ec9b0c0fb327b43ea7d4d5b3767e34a80a65da3c129c413bf32983a",

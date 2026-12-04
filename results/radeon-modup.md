@@ -204,7 +204,11 @@ At ring degree 1,024, the mapped key file shrank from 47,251,456 bytes to 23,625
 
 Apply the [Lattigo key-provider patch](lattigo-refresh-key-provider.patch) after the existing modulus-up patches. Apply the [lazy refresh patch](radeon-lazy-seeded-refresh.patch) after the device-capacity patch above. Run `TestLazySeededRefresh` and `TestMappedBootstrapKeys` for the CPU checks.
 
-For a seeded evaluation session, set `RADEON_BOOTSTRAP_KEY_DIR` and `RADEON_LAZY_REFRESH_CACHE_MIB=512` on the evaluator to try on-demand expansion. Set the cache budget to zero to regenerate rotation keys without retaining them. Run `TestRadeonLazySeededRefresh` with `RADEON_LAZY_REFRESH_REPORT` and the Radeon fixture and driver settings from the refresh comparison above. The queued full-ring test compares six alternating pairs with exact residue checks, CPU time, storage reads, and cache counts. Refresh latency on the Radeon remains unmeasured.
+For a seeded evaluation session, set `RADEON_BOOTSTRAP_KEY_DIR` and `RADEON_LAZY_REFRESH_CACHE_MIB=512` on the evaluator to try on-demand expansion. Set the cache budget to zero to regenerate rotation keys without retaining them. Run `TestRadeonLazySeededRefresh` with `RADEON_LAZY_REFRESH_REPORT` and the Radeon fixture and driver settings from the refresh comparison above.
+
+The RX 5700 XT test reached its 18-minute limit after a warm-up and two alternating timed pairs. All three pairs matched the output ciphertext residues. Each arm completed 22 GPU key-switch products and 34 GPU modulus-down conversions per refresh. With keys expanded before timing, the two refreshes took 96.35 and 81.65 seconds. The 512 MiB on-demand cache took 174.99 and 182.64 seconds and regenerated 47 rotation keys in each refresh with zero cache hits. These timings cover two individual refresh pairs. Full-session latency with pinned rotations remains to be measured. [Checked pairs and timeout](radeon-lazy-seeded-refresh.json)
+
+Over a 138.27-second observation window late in that run, Linux accounted 141.98 seconds of CPU time to the test process and the AMD DRM client reported 0.21 seconds of compute-engine activity. The window crosses both refresh arms and includes work outside the GPU kernels. Per-stage counters are needed to attribute the host time. [Sample totals](radeon-lazy-seeded-refresh.json) [Linux DRM usage counters](https://github.com/torvalds/linux/blob/master/Documentation/gpu/drm-usage-stats.rst)
 
 ### Keep frequently reused rotations in the cache
 
