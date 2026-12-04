@@ -48,3 +48,21 @@ Apply the patch to the [signed-bit evaluator build](radeon-signed-bit-live-stage
 To repeat the isolated CPU check, build the test binary from the same source and run the [namespace test launcher](radeon-local-evaluator-isolation.md#reproduce-the-cpu-transport-check) with `signed-bit-small-channel` as its third argument.
 
 The [combined cache recipe](radeon-modup.md#use-compact-archives-with-the-smaller-channel-ring) prepares separate channel archives for the two ring configurations and reuses the time-mix archives.
+
+## Use fixed time projections with smaller channels
+
+The model ring still owns the time recurrence and residual. Both channel layouts can reuse the fixed time projection archives. Changing the channel ring opens separate channel archives. The final block retains its position-dependent time input and reuses its fixed readout archive. An isolated CPU check compared 3,194,880 projection residues against fresh encodings in eight cold, warm, and final-block cases. Every comparison matched. The test used the production ring degrees and synthetic projections with 64 model channels. [CPU evidence and patch digests](radeon-static-mixed-channel.json)
+
+Start from the smaller-ring evaluator with compact archives. Apply the fixed scan and its archive support with the overlapping files excluded, then apply the integration patch.
+
+```bash
+git -C "$evaluator" apply --exclude=ckks/block.go --exclude=ckks/compact_time_mix.go \
+	--exclude=ckks/split.go "$patches/radeon-static-balanced-scan.patch"
+git -C "$evaluator" apply --include=ckks/scaled_scan_static_radeon_test.go \
+	--include=ckks/static_scan_archive_test.go "$patches/radeon-static-scan-projection-cache.patch"
+git -C "$evaluator" apply "$patches/radeon-static-mixed-channel.patch"
+go -C "$evaluator/ckks" test -p 1 -v -count=1 -modfile "$modfile" \
+	-run '^TestCompactArchiveWithSmallerRing$' .
+```
+
+For generation, set `RADEON_SCAN_WINDOW=32`, `RADEON_SCAN_STATIC_PROJECTION=1`, and `RADEON_COMPACT_PROJECTION_CACHE_DIR` on the evaluator. Use `-small-channel-ring -signed-bit-reply` on the autonomous client. The queued `TestRadeonStaticScanWithSmallerChannels` compares two trained blocks at both channel ring degrees. Each arm carries its own encrypted recurrent state and residuals. Full-model latency for the combined circuit remains unmeasured. Use public inputs for the bridge-key experiment. [Integration and trained comparison source](radeon-static-mixed-channel.patch)

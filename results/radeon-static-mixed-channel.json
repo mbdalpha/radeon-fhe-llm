@@ -1,0 +1,100 @@
+{
+  "scope": "Isolated CPU preparation using the evaluator constructors and coefficient encoder. Synthetic 64-wide time projections and 256-wide packed channels with the production ring degrees. The test does not run encrypted inference.",
+  "projection_cases": [
+    {
+      "case": "cold_model_ring",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 65536,
+      "archive_hits": 0,
+      "archive_writes": 4,
+      "time_readout_projection_input_level": 2,
+      "exact_residue_comparisons": 409600
+    },
+    {
+      "case": "cold_smaller_channel",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 32768,
+      "archive_hits": 2,
+      "archive_writes": 2,
+      "time_readout_projection_input_level": 2,
+      "exact_residue_comparisons": 409600
+    },
+    {
+      "case": "warm_smaller_channel",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 32768,
+      "archive_hits": 4,
+      "archive_writes": 0,
+      "time_readout_projection_input_level": 2,
+      "exact_residue_comparisons": 409600
+    },
+    {
+      "case": "warm_model_ring",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 65536,
+      "archive_hits": 4,
+      "archive_writes": 0,
+      "time_readout_projection_input_level": 2,
+      "exact_residue_comparisons": 409600
+    },
+    {
+      "case": "first_fixed_scan_with_smaller_channel",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 32768,
+      "archive_hits": 3,
+      "archive_writes": 1,
+      "time_readout_projection_input_level": 1,
+      "exact_residue_comparisons": 401408
+    },
+    {
+      "case": "warm_fixed_scan_with_smaller_channel",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 32768,
+      "archive_hits": 4,
+      "archive_writes": 0,
+      "time_readout_projection_input_level": 1,
+      "exact_residue_comparisons": 401408
+    },
+    {
+      "case": "warm_fixed_scan_with_model_ring",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 65536,
+      "archive_hits": 4,
+      "archive_writes": 0,
+      "time_readout_projection_input_level": 1,
+      "exact_residue_comparisons": 401408
+    },
+    {
+      "case": "dynamic_final_block_with_smaller_channel",
+      "model_ring_degree": 65536,
+      "channel_ring_degree": 32768,
+      "archive_hits": 3,
+      "archive_writes": 0,
+      "time_readout_projection_input_level": 2,
+      "exact_residue_comparisons": 352256
+    }
+  ],
+  "total_exact_residue_comparisons": 3194880,
+  "shared_time_archive_files": 3,
+  "ring_specific_channel_archive_files": 4,
+  "separate_reduced_ring_trained_time_archive_check_passed": true,
+  "complete_package_build_verified": false,
+  "trained_gpu_comparison": {
+    "blocks": [
+      15,
+      16
+    ],
+    "consecutive_positions": 2,
+    "passed": false,
+    "timings_available": false
+  },
+  "full_generation_measured": false,
+  "patch_sha256": {
+    "radeon-signed-bit-small-channel.patch": "152495eecaa0f77cd8f94a51c564c0bb9266e72a10e81760f202e19bc7036e11",
+    "radeon-compact-projection-cache.patch": "d79340a9ba65048d1a2355a9c3d94b7e1a1dabced95a443cfcccca192a4a8f1a",
+    "radeon-mixed-ring-projection-cache.patch": "fc7709c5a73e53202a7584419d90348655cf8388b32cf5d2bde95a1270d175aa",
+    "radeon-static-balanced-scan.patch": "a1f4aac8d08814796f42ae13a11e5e67442dffc162b518eddd1a849d06fa6688",
+    "radeon-static-scan-projection-cache.patch": "ec8294a3c986d0e3272a7d19689b8cdaf99c996d623132afa9493eadae1f8f33",
+    "radeon-static-mixed-channel.patch": "ff5f2e4fce9f36526114694ff3968235ca7dd65111fc319661f6ad9445585353"
+  }
+}

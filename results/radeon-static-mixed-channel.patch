@@ -1,0 +1,710 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index 38a24ff..915768b 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -177,7 +177,7 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 			return out, fmt.Errorf("compact time normalization: %w", err)
+ 		}
+ 		timeBranch, out.state, err = b.compactTime.step(b.eval, out.timeNorm, state, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+-			return b.refreshTo(ct, timeOutputLevel+balancedGateDepth+1)
++			return b.refreshTo(ct, b.compactTime.wout.level+balancedGateDepth+1)
+ 		})
+ 		if err != nil {
+ 			return out, fmt.Errorf("compact time branch: %w", err)
+@@ -228,10 +228,11 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ }
+ 
+ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
+-	return prepareBlockWithCompactCache(params, f, gpus, compactFit, packed, nil)
++	return prepareBlockWithScan(params, f, gpus, compactFit, packed, fourPositionScan, nil)
+ }
+ 
+-func prepareBlockWithCompactCache(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices, cache *compactProjectionCache) (blockEvaluator, error) {
++func prepareBlockWithScan(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit,
++	packed *packedChannelDevices, scan compactScanMode, cache *compactProjectionCache) (blockEvaluator, error) {
+ 	var b blockEvaluator
+ 	if f.parallelBranches {
+ 		if compactFit == nil || packed == nil {
+@@ -245,7 +246,12 @@ func prepareBlockWithCompactCache(params ckks.Parameters, f blockWeights, gpus m
+ 		b.parallelBranches = true
+ 	}
+ 	if compactFit != nil {
+-		compact, err := newCompactTimeMixWithCache(params, f.time, f.width, blockBaby, gpus[compactTimeInputLevel], gpus[timeOutputLevel], cache)
++		outputLevel := timeOutputLevel
++		if scan == staticProjectionScan {
++			outputLevel = staticTimeOutputLevel
++		}
++		compact, err := newCompactTimeMixWithArchive(params, f.time, f.width, blockBaby,
++			gpus[compactTimeInputLevel], gpus[outputLevel], scan, cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+diff --git a/ckks/compact_time_mix.go b/ckks/compact_time_mix.go
+index 7fcf9bd..d9cefd4 100644
+--- a/ckks/compact_time_mix.go
++++ b/ckks/compact_time_mix.go
+@@ -2,6 +2,7 @@ package main
+ 
+ import (
+ 	"fmt"
++	"time"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+@@ -11,34 +12,68 @@ const compactTimeInputLevel = 6
+ const balancedGateDepth = 2
+ 
+ type compactTimeMix struct {
+-	win, wout       *projection
+-	winGPU, woutGPU *gpuProjection
+-	weights         timeMixWeights
+-	window          scanPlan
+-	fit             varianceBiasFit
++	win, wout        *projection
++	winGPU, woutGPU  *gpuProjection
++	weights          timeMixWeights
++	window           scanPlan
++	scaled           *scaledScanPlan
++	fit              varianceBiasFit
++	mode             compactScanMode
++	positionEncodes  int
++	positionEncoding time.Duration
+ }
+ 
++type compactScanMode uint8
++
++const (
++	fourPositionScan compactScanMode = iota
++	balancedScan
++	staticProjectionScan
++)
++
++const balancedScanWindow = 32
++const staticTimeOutputLevel = timeOutputLevel - 1
++
+ func newCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection) (compactTimeMix, error) {
+-	return newCompactTimeMixWithCache(params, weights, width, baby, winGPU, woutGPU, nil)
++	return newCompactTimeMixWithScan(params, weights, width, baby, winGPU, woutGPU, fourPositionScan)
++}
++
++func newCompactTimeMixWithScan(params ckks.Parameters, weights timeMixWeights, width, baby int,
++	winGPU, woutGPU *gpuProjection, mode compactScanMode) (compactTimeMix, error) {
++	return newCompactTimeMixWithArchive(params, weights, width, baby, winGPU, woutGPU, mode, nil)
+ }
+ 
+-func newCompactTimeMixWithCache(params ckks.Parameters, weights timeMixWeights, width, baby int, winGPU, woutGPU *gpuProjection, cache *compactProjectionCache) (compactTimeMix, error) {
+-	var out compactTimeMix
++func newCompactTimeMixWithArchive(params ckks.Parameters, weights timeMixWeights, width, baby int,
++	winGPU, woutGPU *gpuProjection, mode compactScanMode, cache *compactProjectionCache) (compactTimeMix, error) {
++	outputLevel := timeOutputLevel
++	if mode == staticProjectionScan {
++		outputLevel = staticTimeOutputLevel
++	}
++	wout, err := preparePairedProjectionWith(params, weights.wout, nil, width, baby, outputLevel, cache.packer("time-output"))
++	if err != nil {
++		return compactTimeMix{}, err
++	}
++	out := compactTimeMix{wout: wout, winGPU: winGPU, woutGPU: woutGPU, weights: weights, mode: mode}
++	if mode != fourPositionScan {
++		plan := newScaledScanPlan(weights.decay, weights.c, weights.direct, balancedScanWindow, 0, true, true)
++		out.scaled = &plan
++	}
++	if mode == balancedScan {
++		return out, nil
++	}
+ 	real, imaginary := make([]float64, len(weights.win)), make([]float64, len(weights.win))
+ 	for i, value := range weights.win {
+ 		current := weights.mix[i%width]
+ 		real[i], imaginary[i] = value*current, -value*(1-current)
+ 	}
+-	win, err := preparePairedProjectionWith(params, real, imaginary, width, baby, compactTimeInputLevel, cache.packer("time-input"))
++	out.win, err = preparePairedProjectionWith(params, real, imaginary, width, baby, compactTimeInputLevel, cache.packer("time-input"))
+ 	if err != nil {
+-		return out, err
++		return compactTimeMix{}, err
+ 	}
+-	wout, err := preparePairedProjectionWith(params, weights.wout, nil, width, baby, timeOutputLevel, cache.packer("time-output"))
+-	if err != nil {
+-		return out, err
++	if mode == fourPositionScan {
++		out.window = newScanPlan(weights.decay, weights.c, weights.direct, 4)
+ 	}
+-	return compactTimeMix{win: win, wout: wout, winGPU: winGPU, woutGPU: woutGPU, weights: weights,
+-		window: newScanPlan(weights.decay, weights.c, weights.direct, 4)}, nil
++	return out, nil
+ }
+ 
+ func compactTimeNormalization(eval *ckks.Evaluator, input *rlwe.Ciphertext, gain []float64, spec normPolynomial, fit varianceBiasFit) (*rlwe.Ciphertext, error) {
+@@ -66,7 +101,7 @@ func compactTimeNormalization(eval *ckks.Evaluator, input *rlwe.Ciphertext, gain
+ 	return out, nil
+ }
+ 
+-func (tm *compactTimeMix) startProjection(eval *ckks.Evaluator, current, previous *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++func (tm *compactTimeMix) startProjection(eval *ckks.Evaluator, current, previous *rlwe.Ciphertext, position int) (*rlwe.Ciphertext, error) {
+ 	input := current
+ 	if previous != nil {
+ 		imaginary, err := eval.MulNew(previous, complex(0, 1))
+@@ -78,7 +113,28 @@ func (tm *compactTimeMix) startProjection(eval *ckks.Evaluator, current, previou
+ 			return nil, err
+ 		}
+ 	}
+-	projected, _, err := tm.win.apply(input, eval, tm.winGPU, false)
++	win := tm.win
++	if tm.mode == balancedScan {
++		started := time.Now()
++		var err error
++		width, baby, params := tm.wout.slots, tm.wout.baby, tm.wout.params
++		layout := &projection{params: params, slots: width, inputs: width, stride: 1, baby: baby,
++			level: compactTimeInputLevel, diagonals: make([][]uint64, width/baby),
++			weightScale: rlwe.NewScale(params.Q()[compactTimeInputLevel])}
++		gain := tm.scaled.steps[position].projectionGain
++		win, err = packProjectionDiagonals(layout, func(row, shift int) complex128 {
++			col := (row + shift) & (width - 1)
++			weight := 0.5 * gain[row] * tm.weights.win[row*width+col]
++			mix := tm.weights.mix[col]
++			return complex(weight*mix, -weight*(1-mix))
++		})
++		if err != nil {
++			return nil, err
++		}
++		tm.positionEncoding += time.Since(started)
++		tm.positionEncodes++
++	}
++	projected, _, err := win.apply(input, eval, tm.winGPU, false)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -90,17 +146,34 @@ func (tm *compactTimeMix) startProjection(eval *ckks.Evaluator, current, previou
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	real.Scale = projected.Scale.Mul(rlwe.NewScale(2))
++	if tm.mode == balancedScan {
++		if err := setVerifiedGateScale(real, eval.GetParameters().DefaultScale()); err != nil {
++			return nil, err
++		}
++	} else {
++		real.Scale = projected.Scale.Mul(rlwe.NewScale(2))
++		if tm.mode == staticProjectionScan {
++			return vectorProductAtScale(eval, real, tm.scaled.steps[position].projectionGain,
++				eval.GetParameters().DefaultScale())
++		}
++	}
+ 	return real, nil
+ }
+ 
+ func (tm *compactTimeMix) step(eval *ckks.Evaluator, norm *rlwe.Ciphertext, state timeMixState, refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (*rlwe.Ciphertext, timeMixState, error) {
+-	x, err := tm.startProjection(eval, norm, state.previous)
++	x, err := tm.startProjection(eval, norm, state.previous, state.scaled.position)
+ 	if err != nil {
+ 		return nil, state, err
+ 	}
+-	next := timeMixState{previous: norm, scan: state.scan}
+-	advance, err := next.scan.step(eval, tm.window, x, tm.wout.level+balancedGateDepth, refresh)
++	next := state
++	next.previous = norm
++	required := tm.wout.level + balancedGateDepth
++	var advance scanAdvance
++	if tm.scaled != nil {
++		advance, err = next.scaled.step(eval, *tm.scaled, x, required, refresh)
++	} else {
++		advance, err = next.scan.step(eval, tm.window, x, required, refresh)
++	}
+ 	if err != nil {
+ 		return nil, state, err
+ 	}
+diff --git a/ckks/mixed_ring_projection_cache_test.go b/ckks/mixed_ring_projection_cache_test.go
+index 056ff79..97dc082 100644
+--- a/ckks/mixed_ring_projection_cache_test.go
++++ b/ckks/mixed_ring_projection_cache_test.go
+@@ -48,31 +48,40 @@ func TestCompactArchiveWithSmallerRing(t *testing.T) {
+ 		name         string
+ 		ring         ckks.Parameters
+ 		bridge       *channelRingSwitch
++		scan         compactScanMode
+ 		hits, writes int
+ 	}{
+-		{"cold model ring", model, nil, 0, 4},
+-		{"cold smaller channel", small, smallBridge, 2, 2},
+-		{"warm smaller channel", small, smallBridge, 4, 0},
+-		{"warm model ring", model, nil, 4, 0},
++		{"cold model ring", model, nil, fourPositionScan, 0, 4},
++		{"cold smaller channel", small, smallBridge, fourPositionScan, 2, 2},
++		{"warm smaller channel", small, smallBridge, fourPositionScan, 4, 0},
++		{"warm model ring", model, nil, fourPositionScan, 4, 0},
++		{"first fixed scan with smaller channel", small, smallBridge, staticProjectionScan, 3, 1},
++		{"warm fixed scan with smaller channel", small, smallBridge, staticProjectionScan, 4, 0},
++		{"warm fixed scan with model ring", model, nil, staticProjectionScan, 4, 0},
++		{"dynamic final block with smaller channel", small, smallBridge, balancedScan, 3, 0},
+ 	} {
+ 		t.Run(trial.name, func(t *testing.T) {
+ 			devices := &packedChannelDevices{params: trial.ring, bridge: trial.bridge}
+ 			cache := &compactProjectionCache{dir: dir, modelDigest: block.weightDigest}
+-			cached, err := prepareBlockWithCompactCache(model, block, nil, fit, devices, cache)
++			cached, err := prepareBlockWithScan(model, block, nil, fit, devices, trial.scan, cache)
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
+ 			if cache.hits != trial.hits || cache.created != trial.writes {
+ 				t.Fatalf("reused %d and wrote %d archives, want %d and %d", cache.hits, cache.created, trial.hits, trial.writes)
+ 			}
+-			if !cached.compactTime.win.params.Equal(&model) || !cached.compactTime.wout.params.Equal(&model) ||
++			if (cached.compactTime.win == nil) != (trial.scan == balancedScan) {
++				t.Fatal("position-dependent input was admitted to the archive")
++			}
++			if !cached.compactTime.wout.params.Equal(&model) ||
++				cached.compactTime.win != nil && !cached.compactTime.win.params.Equal(&model) ||
+ 				!cached.packedChannel.pair.params.Equal(&trial.ring) || !cached.packedChannel.readout.params.Equal(&trial.ring) {
+ 				t.Fatal("projection prepared at the wrong ring parameters")
+ 			}
+ 			if (cached.channelRing != nil) != (trial.bridge != nil) {
+ 				t.Fatal("channel bridge does not match the prepared channel ring")
+ 			}
+-			timeControl, err := newCompactTimeMix(model, block.time, width, blockBaby, nil, nil)
++			timeControl, err := newCompactTimeMixWithScan(model, block.time, width, blockBaby, nil, nil, trial.scan)
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
+@@ -80,6 +89,7 @@ func TestCompactArchiveWithSmallerRing(t *testing.T) {
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
++			compared := 0
+ 			for _, projection := range []struct {
+ 				name      string
+ 				got, want *projection
+@@ -89,6 +99,13 @@ func TestCompactArchiveWithSmallerRing(t *testing.T) {
+ 				{"channel pair", cached.packedChannel.pair, channelControl.pair},
+ 				{"channel readout", cached.packedChannel.readout, channelControl.readout},
+ 			} {
++				if projection.got == nil && projection.want == nil {
++					continue
++				}
++				if projection.got == nil || projection.want == nil || projection.got.level != projection.want.level ||
++					!projection.got.diagonalScale().Equal(projection.want.diagonalScale()) {
++					t.Fatalf("%s archive has unexpected projection metadata", projection.name)
++				}
+ 				restore, err := projection.got.deferredDiagonalEncoder()
+ 				if err != nil || restore == nil {
+ 					t.Fatalf("%s archive reader: %v", projection.name, err)
+@@ -98,18 +115,21 @@ func TestCompactArchiveWithSmallerRing(t *testing.T) {
+ 					if err := restore(i, got); err != nil {
+ 						t.Fatalf("%s archive group %d: %v", projection.name, i, err)
+ 					}
++					compared += len(want)
+ 					if !slices.Equal(got, want) {
+ 						t.Fatalf("%s archive group %d changed projection coefficients", projection.name, i)
+ 					}
+ 				}
+ 			}
++			t.Logf("model_ring=%d channel_ring=%d hits=%d writes=%d time_readout_level=%d residues=%d",
++				model.N(), trial.ring.N(), cache.hits, cache.created, cached.compactTime.wout.level, compared)
+ 		})
+ 	}
+ 	files, err := os.ReadDir(dir)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if len(files) != 6 {
+-		t.Fatalf("got %d files for two shared time projections and four channel variants", len(files))
++	if len(files) != 7 {
++		t.Fatalf("got %d files for three shared time projections and four channel variants", len(files))
+ 	}
+ }
+diff --git a/ckks/split.go b/ckks/split.go
+index c6eb644..c111f90 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -215,8 +215,12 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		return fmt.Errorf("autonomous generation requires factored refresh, combined modulus-up, and fused GPU modulus-down")
+ 	}
+ 	scanMode := os.Getenv("RADEON_SCAN_WINDOW")
+-	if scanMode != "" && (scanMode != "4" || profile != 16) {
+-		return fmt.Errorf("RADEON_SCAN_WINDOW requires 4 and the experimental degree-65,536 profile")
++	if scanMode != "" && (scanMode != "4" && scanMode != "32" || profile != 16) {
++		return fmt.Errorf("RADEON_SCAN_WINDOW requires 4 or 32 and the experimental degree-65,536 profile")
++	}
++	staticScan := os.Getenv("RADEON_SCAN_STATIC_PROJECTION")
++	if staticScan != "" && (staticScan != "1" || scanMode != "32") {
++		return fmt.Errorf("RADEON_SCAN_STATIC_PROJECTION requires 1 and RADEON_SCAN_WINDOW=32")
+ 	}
+ 	fitsPath := os.Getenv("RADEON_VARIANCE_BIAS_FITS")
+ 	compactMode := os.Getenv("RADEON_COMPACT_TIME_BRANCH")
+@@ -224,6 +228,9 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		return fmt.Errorf("RADEON_COMPACT_TIME_BRANCH requires 1, degree 65,536, and the normalization fits")
+ 	}
+ 	pairCheckpoints := os.Getenv("RADEON_PAIR_CHECKPOINTS")
++	if scanMode == "32" && (compactMode != "1" || pairCheckpoints != "") {
++		return fmt.Errorf("RADEON_SCAN_WINDOW=32 requires compact time mixing with checkpoint pairing unset")
++	}
+ 	if pairCheckpoints != "" && (pairCheckpoints != "1" && pairCheckpoints != "input" ||
+ 		compactMode != "1" || os.Getenv("RADEON_TEST_FACTORED_BOOTSTRAP") != "1") {
+ 		return fmt.Errorf("RADEON_PAIR_CHECKPOINTS requires 1 or input, compact time mixing, and factored refresh")
+@@ -413,6 +420,20 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		return err
+ 	}
+ 	defer closeGPUs()
++	if staticScan == "1" && len(models) > 1 {
++		projectionGPU, err := openGPU(device, params.N(), staticTimeOutputLevel+1, blockBaby, 2*blockWidth)
++		if err != nil {
++			return fmt.Errorf("open level-one scan readout: %w", err)
++		}
++		defer projectionGPU.close()
++		gpus[staticTimeOutputLevel] = projectionGPU
++	}
++	if scanMode == "32" {
++		fmt.Fprintf(os.Stderr, "Compact scan window: %d positions\n", balancedScanWindow)
++		if staticScan == "1" {
++			fmt.Fprintf(os.Stderr, "Compact scan static projection: %d blocks\n", len(models)-1)
++		}
++	}
+ 	var packed *packedChannelDevices
+ 	if request.Tag == packedChannelSessionTag || autonomous {
+ 		packed, err = openPackedChannelDevices(packedParams, device)
+@@ -442,6 +463,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
++		balancedScan: scanMode == "32", staticScan: staticScan == "1",
+ 		prefetchProjections: os.Getenv("RADEON_PREFETCH_PROJECTIONS") == "1",
+ 		projectionCacheDir:  projectionCacheDir,
+ 		pairCheckpoints:     pairCheckpoints,
+@@ -473,21 +495,22 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ }
+ 
+ type splitModel struct {
+-	paths               []string
+-	params              ckks.Parameters
+-	eval                *ckks.Evaluator
+-	boot                *bootstrapping.Evaluator
+-	gpus                map[int]*gpuProjection
+-	packed              *packedChannelDevices
+-	states              []timeMixState
+-	biases              []varianceBiasFit
+-	timeBiases          []varianceBiasFit
+-	windowedScan        bool
+-	moddown             *gpuModDown
+-	prefetchProjections bool
+-	projectionCacheDir  string
+-	pairCheckpoints     string
+-	checkpointBoot      *bootstrapping.Evaluator
++	paths                    []string
++	params                   ckks.Parameters
++	eval                     *ckks.Evaluator
++	boot                     *bootstrapping.Evaluator
++	gpus                     map[int]*gpuProjection
++	packed                   *packedChannelDevices
++	states                   []timeMixState
++	biases                   []varianceBiasFit
++	timeBiases               []varianceBiasFit
++	windowedScan             bool
++	balancedScan, staticScan bool
++	moddown                  *gpuModDown
++	prefetchProjections      bool
++	projectionCacheDir       string
++	pairCheckpoints          string
++	checkpointBoot           *bootstrapping.Evaluator
+ }
+ 
+ type preparedSplitBlock struct {
+@@ -578,11 +601,18 @@ func (m *splitModel) prepareSplitBlock(i int, firstWeights *blockWeights) (prepa
+ 	if m.timeBiases != nil {
+ 		compactFit = &m.timeBiases[i]
+ 	}
++	scan := fourPositionScan
++	if m.balancedScan {
++		scan = balancedScan
++		if m.staticScan && i < len(m.paths)-1 {
++			scan = staticProjectionScan
++		}
++	}
+ 	var cache *compactProjectionCache
+ 	if m.projectionCacheDir != "" {
+ 		cache = &compactProjectionCache{dir: m.projectionCacheDir, modelDigest: weights.weightDigest}
+ 	}
+-	block, err := prepareBlockWithCompactCache(m.params, weights, m.gpus, compactFit, m.packed, cache)
++	block, err := prepareBlockWithScan(m.params, weights, m.gpus, compactFit, m.packed, scan, cache)
+ 	if err != nil {
+ 		return preparedSplitBlock{}, fmt.Errorf("prepare model block %d: %w", i, err)
+ 	}
+@@ -647,14 +677,22 @@ func (m *splitModel) applyPreparedSplitBlock(i int, item preparedSplitBlock, inp
+ 		evaluation := time.Since(evaluationStarted)
+ 		state, inputs[j] = result.state, result.output
+ 		fmt.Printf("Evaluated encrypted block %d for sample %d/%d (%d refreshes)\n", i, j+1, len(inputs), block.refreshCount-previous)
+-		if (block.compactTime != nil || m.windowedScan) && len(state.scan.pending) == 0 {
++		checkpoint := state.scan.checkpoint
++		if m.balancedScan {
++			checkpoint = state.scaled.checkpoint
++		}
++		if checkpoint != nil && (m.balancedScan || (block.compactTime != nil || m.windowedScan) && len(state.scan.pending) == 0) {
+ 			fmt.Fprintf(os.Stderr, "Saved windowed scan checkpoint in block %d for sample %d/%d at level %d\n",
+-				i, j+1, len(inputs), state.scan.checkpoint.Level())
++				i, j+1, len(inputs), checkpoint.Level())
+ 		}
+ 		fmt.Fprintf(os.Stderr, "Block %d sample %d phases %s preparation, %s refresh, %s evaluation\n", i, j+1,
+ 			wait.Round(time.Millisecond), (block.refreshTime - previousRefreshTime).Round(time.Millisecond),
+ 			evaluation.Round(time.Millisecond))
+ 	}
++	if m.balancedScan {
++		fmt.Fprintf(os.Stderr, "Compact scan encoded %d position projections in block %d\n",
++			block.compactTime.positionEncodes, i)
++	}
+ 	m.states[i] = state
+ 	return nil
+ }
+diff --git a/ckks/static_mixed_channel_radeon_test.go b/ckks/static_mixed_channel_radeon_test.go
+new file mode 100644
+index 0000000..7e8cf55
+--- /dev/null
++++ b/ckks/static_mixed_channel_radeon_test.go
+@@ -0,0 +1,250 @@
++package main
++
++import (
++	"fmt"
++	"math/bits"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonStaticScanWithSmallerChannels(t *testing.T) {
++	report := os.Getenv("RADEON_STATIC_MIXED_CHANNEL_REPORT")
++	if report == "" {
++		t.Skip("set RADEON_STATIC_MIXED_CHANNEL_REPORT for the fixed-scan two-block comparison")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	device := os.Getenv("RADEON_TEST_GPU")
++	root := os.Getenv("RADEON_SMALL_CHANNEL_EXPORT")
++	fitsPath := os.Getenv("RADEON_VARIANCE_BIAS_FITS")
++	const layers = 2
++	const frames = 2
++	const firstBlock = 15
++	fits, err := readTimeBiases(fitsPath, layers)
++	if err != nil {
++		t.Fatal(err)
++	}
++	channelFits, err := readChannelBiases(fitsPath, layers)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	small, err := channelRingParameters(params, 15)
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keyDir := filepath.Dir(report)
++	plan := sessionResidualPlan(params, packedChannelSessionTag)
++	keys := seededKeySet(params, secret, plan)
++	residualMapping, err := mapSeededKeyExpansion(keyDir, keys, params, plan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := residualMapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	bootPlan := bootstrapSeededKeyPlan(settings, true)
++	bootKeys, err := seededBootstrapKeys(settings, secret, bootPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refreshMapping, err := mapSeededKeyExpansion(keyDir, bootKeys.MemEvaluationKeySet, settings.BootstrappingParameters, bootPlan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() {
++		if err := refreshMapping.close(); err != nil {
++			t.Error(err)
++		}
++	}()
++	boot, err := bootstrapping.NewEvaluator(settings, bootKeys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++	gadget := &gadgetGPUEvaluator{Evaluator: boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	moddown, err := openModDown(device, settings.BootstrappingParameters, false)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer moddown.close()
++	boot.DFTEvaluator.LTEvaluator = lintrans.NewEvaluator(&modulusDownEvaluator{
++		gadgetGPUEvaluator: gadget, moddown: moddown,
++	})
++	eval := ckks.NewEvaluator(params, keys)
++	encoder := ckks.NewEncoder(params)
++	client := rlwe.NewDecryptor(params, secret)
++	encrypter := rlwe.NewEncryptor(params, secret)
++	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer closeGPUs()
++	staticOutput, err := openGPU(device, params.N(), staticTimeOutputLevel+1, blockBaby, 2*blockWidth)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer staticOutput.close()
++	gpus[staticTimeOutputLevel] = staticOutput
++
++	largePacked, err := openPackedChannelDevices(params, device)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer largePacked.close()
++	smallPacked, err := openPackedChannelDevices(small, device)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer smallPacked.close()
++	smallSecret := rlwe.NewKeyGenerator(small).GenSecretKeyNew()
++	smallPlan := smallChannelKeyPlan(small, blockWidth, blockBaby)
++	smallKeys := seededKeySet(small, smallSecret, smallPlan)
++	smallMapping, err := mapSeededKeyExpansion(keyDir, smallKeys, small, smallPlan, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer smallMapping.releaseSessionKeys("channel")
++	bridge := newChannelRingSwitch(params, small, secret, smallSecret, false)
++	smallPacked.bridge, smallPacked.eval = &bridge, ckks.NewEvaluator(small, smallKeys)
++	devices := [2]*packedChannelDevices{largePacked, smallPacked}
++
++	type blockCheck struct {
++		Block         int        `json:"block"`
++		Frame         int        `json:"frame"`
++		ChannelDegree int        `json:"channel_degree"`
++		OutputLevel   int        `json:"output_level"`
++		ChannelGroups int        `json:"channel_groups"`
++		Refreshes     int        `json:"refreshes"`
++		Seconds       float64    `json:"block_seconds"`
++		Error         valueError `json:"block_output_error"`
++	}
++	cacheDir := filepath.Join(keyDir, "compact-projections")
++	if err := os.Mkdir(cacheDir, 0700); err != nil {
++		t.Fatal(err)
++	}
++	var input [2][frames]*rlwe.Ciphertext
++	var checks []blockCheck
++	var fixtureDigests []string
++	var refreshes int
++	for i, fit := range fits {
++		index := firstBlock + i
++		name := fmt.Sprintf("pbd430a-block-%02d.bin", index)
++		fixture, err := readBlockFixture(filepath.Join(root, "reference", name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		weights, err := readBlockWeights(filepath.Join(root, "model", name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if fixture.steps < frames || !fit.Fits || !fit.matches(weights.norms[0], weights.width) ||
++			!channelFits[i].matches(weights.norms[1], weights.width) {
++			t.Fatalf("block %d needs its trained normalization fits and %d consecutive positions", index, frames)
++		}
++		fixtureDigests = append(fixtureDigests, fixture.digest)
++		if i == 0 {
++			for j := range input[0] {
++				input[0][j], err = encryptBlockInput(params, encoder, encrypter, fixture.samples[j].input)
++				if err != nil {
++					t.Fatal(err)
++				}
++				input[1][j] = input[0][j].CopyNew()
++			}
++		}
++		mode, timeArchives, outputLevel := staticProjectionScan, 2, staticTimeOutputLevel-1
++		if i == layers-1 {
++			mode, timeArchives, outputLevel = balancedScan, 1, timeOutputLevel-1
++		}
++		var blocks [2]blockEvaluator
++		for arm, packed := range devices {
++			cache := &compactProjectionCache{dir: cacheDir, modelDigest: weights.weightDigest}
++			block, err := prepareBlockWithScan(params, weights, gpus, &fit, packed, mode, cache)
++			if err != nil {
++				t.Fatal(err)
++			}
++			wantHits := arm * timeArchives
++			if cache.hits != wantHits || cache.created != timeArchives+2-wantHits {
++				t.Fatalf("block %d ring %d archive counts %d/%d", index, packed.params.N(), cache.hits, cache.created)
++			}
++			originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
++			if params.MaxLevel()-originalDepth < channelProjectionLevel {
++				block.channelBias = &channelFits[i]
++			}
++			block.eval, block.timeMix.eval, block.boot = eval, eval, boot
++			blocks[arm] = block
++		}
++		var state [2]timeMixState
++		for frame := range frames {
++			for offset := range devices {
++				arm := (offset + i + frame) % len(devices)
++				block, packed := &blocks[arm], devices[arm]
++				groups := packed.pair.groupsExecuted + packed.readout.groupsExecuted
++				priorRefreshes := block.refreshCount
++				start := time.Now()
++				out, err := block.step(input[arm][frame], state[arm])
++				elapsed := time.Since(start)
++				if err != nil {
++					t.Fatalf("block %d frame %d ring %d: %v", index, frame+1, packed.params.N(), err)
++				}
++				if out.output.Level() != outputLevel || out.output.Slots() != blockWidth ||
++					!out.output.Scale.Equal(params.DefaultScale()) {
++					t.Fatalf("block %d frame %d ring %d returned the wrong residual layout", index, frame+1, packed.params.N())
++				}
++				gap, err := checkBlockValues(encoder, client, out.output, fixture.samples[frame].output, 5e-5, 0.002)
++				if err != nil {
++					t.Fatalf("block %d frame %d ring %d: %v", index, frame+1, packed.params.N(), err)
++				}
++				groups = packed.pair.groupsExecuted + packed.readout.groupsExecuted - groups
++				if groups != 64 {
++					t.Fatalf("block %d frame %d ring %d executed %d packed channel groups", index, frame+1, packed.params.N(), groups)
++				}
++				count := block.refreshCount - priorRefreshes
++				checks = append(checks, blockCheck{index, frame + 1, packed.params.N(), outputLevel, groups, count, elapsed.Seconds(), gap})
++				refreshes += count
++				state[arm], input[arm][frame] = out.state, out.output
++				t.Logf("block %d frame %d ring %d matched the trained residual", index, frame+1, packed.params.N())
++			}
++		}
++		if blocks[0].compactTime.positionEncodes != blocks[1].compactTime.positionEncodes ||
++			blocks[0].compactTime.positionEncodes != (2-timeArchives)*frames {
++			t.Fatalf("block %d unexpected position-dependent encoding count", index)
++		}
++		debug.FreeOSMemory()
++	}
++	if refreshes == 0 || gadget.calls != 22*refreshes || moddown.calls != 34*refreshes ||
++		boot.ModUpMeasurement.CombinedCalls != refreshes || moddown.fallbacks != 0 || moddown.failure != nil {
++		t.Fatalf("incomplete Radeon refresh work: refreshes %d, products %d, conversions %d, fallback %d, failure %v",
++			refreshes, gadget.calls, moddown.calls, moddown.fallbacks, moddown.failure)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"scope":  "Two trained blocks with two positions. Both channel layouts use the fixed scan in the nonfinal block and the dynamic final readout. Each arm carries its own encrypted state and residuals.",
++		"device": device, "fixture_sha256": fixtureDigests, "hidden_values_per_check": blockWidth,
++		"gpu_key_switches": gadget.calls, "gpu_modulus_downs": moddown.calls, "refreshes": refreshes,
++		"gpu_modulus_down_fallbacks": moddown.fallbacks, "checks": checks,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
