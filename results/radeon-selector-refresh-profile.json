@@ -1,0 +1,21 @@
+{
+  "profile_writer_test_passed": true,
+  "linux_process_counters_checked": true,
+  "complete_record_accepted": true,
+  "unfinished_record_reduced_without_claiming_completion": true,
+  "rejected_controls": [
+    "missing profile",
+    "duplicate index",
+    "incorrect summary count",
+    "out of order context",
+    "failure in completed selector",
+    "invalid process group",
+    "overlapping wall time"
+  ],
+  "existing_prefill_and_two_reply_reports_unchanged": true,
+  "full_evaluator_build_verified": false,
+  "radeon_profile_measured": false,
+  "scope": "Reduced Go and Python check of the record contract with constructed GPU counters. Linux process counters were read on the test process.",
+  "workspace_release_test_verified": false,
+  "patch_sha256": "e57b434914a48be658cf286295a2e7db7c2191f32c1c933aebb15479dd0000b9"
+}

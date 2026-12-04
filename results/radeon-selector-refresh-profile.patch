@@ -1,0 +1,390 @@
+diff --git a/ckks/autonomous_selector.go b/ckks/autonomous_selector.go
+index debff1b..11a8067 100644
+--- a/ckks/autonomous_selector.go
++++ b/ckks/autonomous_selector.go
+@@ -95,13 +95,14 @@ type autonomousSelector struct {
+ 	replyFormat       autonomousReplyFormat
+ 	eval              *ckks.Evaluator
+ 	full, sparse      *bootstrapping.Evaluator
+-	sparseModDown     *gpuModDown
++	sparseGPU         *modulusDownEvaluator
+ 	switchReply       *rlwe.EvaluationKey
+ 	scores, embedding *projection
++	profileRefresh    bool
+ }
+ 
+ func prepareAutonomousSelector(device string, params ckks.Parameters, head clientHead,
+-	eval *ckks.Evaluator, sparse *bootstrapping.Evaluator, sparseModDown *gpuModDown,
++	eval *ckks.Evaluator, sparse *bootstrapping.Evaluator, sparseGPU *modulusDownEvaluator,
+ 	plan autonomousKeyPlan, keys *bootstrapping.EvaluationKeys, switchReply *rlwe.EvaluationKey,
+ ) (*autonomousSelector, error) {
+ 	scores, err := preparePairedScores(params, head, 64)
+@@ -120,10 +121,14 @@ func prepareAutonomousSelector(device string, params ckks.Parameters, head clien
+ 	if err := full.CombineSparseSwitchKey(); err != nil {
+ 		return nil, err
+ 	}
++	profile := os.Getenv("RADEON_SELECTOR_REFRESH_PROFILE") == "1"
++	if profile {
++		full.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
++	}
+ 	return &autonomousSelector{
+ 		device: device, params: params, replyParams: plan.reply, replyFormat: plan.replyFormat, eval: eval,
+-		full: full, sparse: sparse, sparseModDown: sparseModDown, switchReply: switchReply,
+-		scores: scores, embedding: embedding,
++		full: full, sparse: sparse, sparseGPU: sparseGPU, switchReply: switchReply,
++		scores: scores, embedding: embedding, profileRefresh: profile,
+ 	}, nil
+ }
+ 
+@@ -147,45 +152,64 @@ func (s *autonomousSelector) selectToken(hidden *rlwe.Ciphertext, more bool) (en
+ 		}
+ 	}
+ 	narrowWidth, wideWidth := blockLogSlots, s.params.LogN()-1
+-	resident := &gadgetGPUEvaluator{Evaluator: s.full.Evaluator, device: s.device,
+-		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
+ 	moddown, err := openModDown(s.device, s.full.BootstrappingParameters, false)
+ 	if err != nil {
+ 		return out, err
+ 	}
+-	s.full.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(&modulusDownEvaluator{
+-		gadgetGPUEvaluator: resident, moddown: moddown,
+-	})
+-	wideClosed := false
++	wide := &modulusDownEvaluator{
++		gadgetGPUEvaluator: &gadgetGPUEvaluator{Evaluator: s.full.Evaluator, device: s.device,
++			shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true},
++		moddown: moddown,
++	}
++	stock := s.full.DFTEvaluator.LTEvaluator
++	s.full.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(wide)
+ 	closeWide := func() {
+-		if !wideClosed {
+-			moddown.close()
+-			resident.close()
+-			wideClosed = true
++		if wide != nil {
++			s.full.DFTEvaluator.LTEvaluator = stock
++			wide.closeSelectorWorkspace()
++			wide = nil
+ 		}
+ 	}
+ 	defer closeWide()
+ 	wideCalls, narrowCalls := 0, 0
+ 	refresh := func(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+-		width, boot, checker := wideWidth, s.full, moddown
++		context, width, boot, backend := "wide", wideWidth, s.full, wide
+ 		if input.LogDimensions.Cols <= narrowWidth {
+ 			closeWide()
+-			width, boot, checker = narrowWidth, s.sparse, s.sparseModDown
++			context, width, boot, backend = "sparse", narrowWidth, s.sparse, s.sparseGPU
+ 			narrowCalls++
+ 		} else {
+-			if wideClosed {
++			if backend == nil {
+ 				return nil, fmt.Errorf("selector expanded after entering the sparse refresh context")
+ 			}
+ 			wideCalls++
+ 		}
+ 		periodic := input.CopyNew()
+ 		periodic.LogDimensions.Cols = width
++		var profile selectorRefreshProfile
++		var before selectorRefreshResources
++		var start time.Time
++		if s.profileRefresh {
++			profile = selectorRefreshProfile{
++				Index: wideCalls + narrowCalls, Context: context, Slots: input.Slots(), InputLevel: input.Level(),
++				Work: backend.selectorRefreshWork(boot.ModUpMeasurement),
++			}
++			before = readSelectorRefreshResources()
++			start = time.Now()
++		}
+ 		fresh, err := refreshCiphertext(s.eval, boot, periodic)
++		if s.profileRefresh {
++			profile.Elapsed = time.Since(start)
++			profile.Completed = err == nil && backend.moddown.failure == nil
++			profile.Work = backend.selectorRefreshWork(boot.ModUpMeasurement).since(profile.Work)
++			profile.Process = readSelectorRefreshResources().since(before)
++			profile.writeTo(os.Stderr)
++		}
+ 		if err != nil {
+ 			return nil, err
+ 		}
+-		if checker.failure != nil {
+-			return nil, checker.failure
++		if backend.moddown.failure != nil {
++			return nil, backend.moddown.failure
+ 		}
+ 		fresh.LogDimensions = input.LogDimensions
+ 		return fresh, nil
+diff --git a/ckks/opencl_moddown.go b/ckks/opencl_moddown.go
+index c7865c0..c1c6447 100644
+--- a/ckks/opencl_moddown.go
++++ b/ckks/opencl_moddown.go
+@@ -12,6 +12,7 @@ import (
+ 	"time"
+ 	"unsafe"
+ 
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	"github.com/tuneinsight/lattigo/v6/ring"
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+@@ -130,6 +131,23 @@ type modulusDownEvaluator struct {
+ 	moddown *gpuModDown
+ }
+ 
++func (e *modulusDownEvaluator) closeSelectorWorkspace() {
++	e.moddown.close()
++	e.gadgetGPUEvaluator.close()
++	// Drop the Go buffers too. OpenCL close only releases device allocations.
++	e.moddown = nil
++	e.gadgetGPUEvaluator = nil
++}
++
++func (e *modulusDownEvaluator) selectorRefreshWork(modUp *bootstrapping.ModUpMeasurement) selectorRefreshWork {
++	return selectorRefreshWork{
++		Products: e.calls, Decomposition: e.decomposition, Packing: e.pack,
++		KeyUpload: e.keyUpload, ProductGroup: e.groupTime,
++		ModDowns: e.moddown.calls, ModDownFallbacks: e.moddown.fallbacks, ModDown: e.moddown.elapsed,
++		ModUp: modUp.Total,
++	}
++}
++
+ func (e *modulusDownEvaluator) ModDownQPtoQNTT(levelQ, levelP int, inputQ, inputP, output ring.Poly) {
+ 	d := e.moddown
+ 	if d.failure == nil {
+diff --git a/ckks/selector_refresh_profile.go b/ckks/selector_refresh_profile.go
+new file mode 100644
+index 0000000..8be5096
+--- /dev/null
++++ b/ckks/selector_refresh_profile.go
+@@ -0,0 +1,124 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"io"
++	"os"
++	"strconv"
++	"strings"
++	"time"
++
++	"golang.org/x/sys/unix"
++)
++
++const selectorRefreshProfilePrefix = "Radeon selector refresh "
++
++type selectorRefreshProfile struct {
++	Index      int                    `json:"index"`
++	Context    string                 `json:"context"`
++	Slots      int                    `json:"slots"`
++	InputLevel int                    `json:"input_level"`
++	Elapsed    time.Duration          `json:"elapsed_ns"`
++	Completed  bool                   `json:"completed"`
++	Work       selectorRefreshWork    `json:"work"`
++	Process    selectorRefreshProcess `json:"process"`
++}
++
++type selectorRefreshWork struct {
++	Products         int           `json:"gpu_products"`
++	Decomposition    time.Duration `json:"decomposition_ns"`
++	Packing          time.Duration `json:"packing_ns"`
++	KeyUpload        time.Duration `json:"key_upload_ns"`
++	ProductGroup     time.Duration `json:"product_transfer_kernel_readback_ns"`
++	ModDowns         int           `json:"gpu_mod_downs"`
++	ModDownFallbacks int           `json:"mod_down_fallbacks"`
++	ModDown          time.Duration `json:"mod_down_ns"`
++	ModUp            time.Duration `json:"mod_up_ns"`
++}
++
++func (work selectorRefreshWork) since(before selectorRefreshWork) selectorRefreshWork {
++	return selectorRefreshWork{
++		Products:         work.Products - before.Products,
++		Decomposition:    work.Decomposition - before.Decomposition,
++		Packing:          work.Packing - before.Packing,
++		KeyUpload:        work.KeyUpload - before.KeyUpload,
++		ProductGroup:     work.ProductGroup - before.ProductGroup,
++		ModDowns:         work.ModDowns - before.ModDowns,
++		ModDownFallbacks: work.ModDownFallbacks - before.ModDownFallbacks,
++		ModDown:          work.ModDown - before.ModDown,
++		ModUp:            work.ModUp - before.ModUp,
++	}
++}
++
++type selectorRefreshResources struct {
++	rusage    *unix.Rusage
++	readBytes *uint64
++	swapBytes *uint64
++}
++
++type selectorRefreshProcess struct {
++	CPUElapsed  *time.Duration `json:"cpu_ns,omitempty"`
++	MajorFaults *int64         `json:"major_faults,omitempty"`
++	StorageRead *uint64        `json:"storage_read_bytes,omitempty"`
++	SwapAfter   *uint64        `json:"swap_bytes_after,omitempty"`
++}
++
++func readSelectorRefreshResources() selectorRefreshResources {
++	sample := selectorRefreshResources{
++		readBytes: selectorProcByteField("/proc/self/io", "read_bytes:"),
++		swapBytes: selectorProcByteField("/proc/self/status", "VmSwap:"),
++	}
++	var usage unix.Rusage
++	if unix.Getrusage(unix.RUSAGE_SELF, &usage) == nil {
++		sample.rusage = &usage
++	}
++	return sample
++}
++
++func selectorProcByteField(path, field string) *uint64 {
++	content, err := os.ReadFile(path)
++	if err != nil {
++		return nil
++	}
++	for line := range strings.SplitSeq(string(content), "\n") {
++		value, found := strings.CutPrefix(line, field)
++		if !found {
++			continue
++		}
++		columns := strings.Fields(value)
++		if len(columns) != 1 && (len(columns) != 2 || columns[1] != "kB") {
++			return nil
++		}
++		bytes, err := strconv.ParseUint(columns[0], 10, 64)
++		if err != nil {
++			return nil
++		}
++		if len(columns) == 2 {
++			bytes *= 1024
++		}
++		return &bytes
++	}
++	return nil
++}
++
++func (sample selectorRefreshResources) since(before selectorRefreshResources) selectorRefreshProcess {
++	process := selectorRefreshProcess{SwapAfter: sample.swapBytes}
++	if after, prior := sample.rusage, before.rusage; after != nil && prior != nil {
++		cpu := time.Duration(after.Utime.Nano() + after.Stime.Nano() - prior.Utime.Nano() - prior.Stime.Nano())
++		faults := after.Majflt - prior.Majflt
++		process.CPUElapsed, process.MajorFaults = &cpu, &faults
++	}
++	if after, prior := sample.readBytes, before.readBytes; after != nil && prior != nil && *after >= *prior {
++		bytes := *after - *prior
++		process.StorageRead = &bytes
++	}
++	return process
++}
++
++func (profile selectorRefreshProfile) writeTo(w io.Writer) {
++	data, err := json.Marshal(profile)
++	if err == nil {
++		fmt.Fprintf(w, "%s%s\n", selectorRefreshProfilePrefix, data)
++	}
++}
+diff --git a/ckks/selector_refresh_profile_test.go b/ckks/selector_refresh_profile_test.go
+new file mode 100644
+index 0000000..6041eeb
+--- /dev/null
++++ b/ckks/selector_refresh_profile_test.go
+@@ -0,0 +1,47 @@
++package main
++
++import (
++	"bytes"
++	"encoding/json"
++	"os"
++	"testing"
++	"time"
++)
++
++func TestSelectorRefreshProfile(t *testing.T) {
++	before := readSelectorRefreshResources()
++	work := selectorRefreshWork{Products: 74, KeyUpload: 2 * time.Second, ModDowns: 91}
++	after := work
++	after.Products += 22
++	after.KeyUpload += 15 * time.Millisecond
++	after.ModDowns += 34
++	process := readSelectorRefreshResources().since(before)
++	if process.CPUElapsed == nil || *process.CPUElapsed < 0 || process.MajorFaults == nil || *process.MajorFaults < 0 {
++		t.Fatalf("could not measure CPU time and faults: %+v", process)
++	}
++	trace := selectorRefreshProfile{
++		Index: 1, Context: "sparse", Slots: 128, InputLevel: 3,
++		Elapsed: 45 * time.Millisecond, Completed: true, Work: after.since(work), Process: process,
++	}
++	var output bytes.Buffer
++	trace.writeTo(&output)
++	record, found := bytes.CutPrefix(output.Bytes(), []byte(selectorRefreshProfilePrefix))
++	if !found {
++		t.Fatalf("missing refresh profile: %q", output.String())
++	}
++	var decoded selectorRefreshProfile
++	if err := json.Unmarshal(record, &decoded); err != nil {
++		t.Fatal(err)
++	}
++	if decoded.Work.Products != 22 || decoded.Work.ModDowns != 34 || decoded.Work.KeyUpload != 15*time.Millisecond {
++		t.Fatalf("incorrect refresh deltas: %+v", decoded.Work)
++	}
++	if decoded.Elapsed != 45*time.Millisecond || !decoded.Completed || decoded.Context != "sparse" {
++		t.Fatalf("incorrect refresh record: %+v", decoded)
++	}
++	if path := os.Getenv("RADEON_TEST_SELECTOR_PROFILE_REPORT"); path != "" {
++		if err := os.WriteFile(path, output.Bytes(), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
+diff --git a/ckks/selector_refresh_workspace_test.go b/ckks/selector_refresh_workspace_test.go
+new file mode 100644
+index 0000000..f231b54
+--- /dev/null
++++ b/ckks/selector_refresh_workspace_test.go
+@@ -0,0 +1,16 @@
++package main
++
++import "testing"
++
++func TestSelectorRefreshWorkspaceRelease(t *testing.T) {
++	workspace := &modulusDownEvaluator{
++		gadgetGPUEvaluator: &gadgetGPUEvaluator{shapes: map[[2]int]*gadgetGPUState{
++			{1, 1}: {gpu: new(gpuProjection), keys: make([]uint64, 4096)},
++		}},
++		moddown: &gpuModDown{qInput: make([]uint64, 4096)},
++	}
++	workspace.closeSelectorWorkspace()
++	if workspace.gadgetGPUEvaluator != nil || workspace.moddown != nil {
++		t.Fatal("the closed workspace retained gadget or modulus-down buffers")
++	}
++}
+diff --git a/ckks/split.go b/ckks/split.go
+index 191406b..2fd8c89 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -360,6 +360,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		}()
+ 	}
+ 	var moddown *gpuModDown
++	var refreshGPU *modulusDownEvaluator
+ 	if gpuRefresh {
+ 		refresh := &gadgetGPUEvaluator{
+ 			Evaluator: boot.Evaluator, device: device, shapes: make(map[[2]int]*gadgetGPUState),
+@@ -372,7 +373,8 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 				refresh.close()
+ 				return fmt.Errorf("open Radeon modulus-down: %w", err)
+ 			}
+-			linear = &modulusDownEvaluator{gadgetGPUEvaluator: refresh, moddown: moddown}
++			refreshGPU = &modulusDownEvaluator{gadgetGPUEvaluator: refresh, moddown: moddown}
++			linear = refreshGPU
+ 			defer func() {
+ 				moddown.close()
+ 				fmt.Fprintf(os.Stderr, "Radeon modulus-down: %s, %d conversions, %d fallbacks, %d transfer bytes, %s elapsed\n",
+@@ -421,7 +423,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		if err != nil {
+ 			return fmt.Errorf("read evaluator vocabulary: %w", err)
+ 		}
+-		selector, err := prepareAutonomousSelector(device, params, head, eval, boot, moddown, selectionPlan, &bootstrapKeys, compactSwitch)
++		selector, err := prepareAutonomousSelector(device, params, head, eval, boot, refreshGPU, selectionPlan, &bootstrapKeys, compactSwitch)
+ 		if err != nil {
+ 			return err
+ 		}

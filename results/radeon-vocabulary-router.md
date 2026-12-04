@@ -385,6 +385,19 @@ go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
 	-run '^TestEarlierPackedPrefixRefresh$' .
 ```
 
+### Profile each selector refresh
+
+Apply the [selector workspace and profiling patch](radeon-selector-refresh-profile.patch) after the [earlier-refresh patch](radeon-packed-tail-early.patch). The selector releases the wide OpenCL context and its host buffers when it enters sparse refreshes. The full bootstrap evaluator restores its original transform backend at that boundary, so it can start the next reply with a fresh GPU context.
+
+Set `RADEON_SELECTOR_REFRESH_PROFILE=1` in the evaluator environment and capture its standard error. Each record includes refresh wall time, decomposition, packing, key upload, GPU product transfer and readback, both modulus conversions, and GPU work counts. The Linux process counters cover CPU time, major faults, storage reads, and swap occupancy. Bootstrap subphase timers describe nested work. The product window includes OpenCL transfers and the kernel.
+
+Use the reducer to reconcile the refresh counts for each completed selection. It reports an unfinished selection separately. The record writer and reducer passed a CPU check with constructed GPU counters and sampled Linux process counters. The complete evaluator build and a profiled Radeon run remain pending. [Verification scope](radeon-selector-refresh-profile.json)
+
+```bash
+python3 results/summarize-radeon-autonomous.py \
+	--selector-refresh-profile --trace "$run/evaluator.log"
+```
+
 ### Reuse and scope refresh rotation keys
 
 The [middle-width planner](plan-radeon-middle-refresh.py) checks selectors with 2,048 to 16,384 active slots against the rotation keys enrolled for the current full and sparse contexts. It allows a missing DFT rotation to use two existing rotations at the required level. Each composed rotation adds an ordinary CPU key switch. The model also counts the extra Trace and repacking rotations required by a sparse context. Only the 2,048-slot context had a candidate with no increase in the modeled operation counts. Those candidates all used configured DFT factor scales below the 18-bit floor used in this screen. The floor is a constraint on the search. Encrypted precision and device latency require separate checks.

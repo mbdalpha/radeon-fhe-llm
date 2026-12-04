@@ -15,7 +15,13 @@ BLOCK_PHASE = (
 )
 BLOCK_COMPLETION = r"Evaluated encrypted block (\d+) for sample (\d+)/(\d+) \((\d+) refreshes\)"
 PROJECTION_PHASE = r"Encrypted vocabulary: \d+ projection groups in (\S+)"
-SELECTION_PHASE = r"Encrypted selection: \d+ wide refreshes, \d+ sparse refreshes in (\S+)"
+SELECTION_PHASE = r"Encrypted selection: (\d+) wide refreshes, (\d+) sparse refreshes in (\S+)"
+SELECTOR_PROFILE_PREFIX = "Radeon selector refresh "
+SELECTOR_WORK_FIELDS = (
+    "gpu_products", "decomposition_ns", "packing_ns", "key_upload_ns",
+    "product_transfer_kernel_readback_ns", "gpu_mod_downs", "mod_down_fallbacks", "mod_down_ns", "mod_up_ns",
+)
+SELECTOR_PROCESS_TOTALS = "cpu_ns", "major_faults", "storage_read_bytes"
 
 
 def parse_block_phase(line, records, seconds):
@@ -97,7 +103,7 @@ def phase_times(log, model_blocks, prefix_count, reply_count):
             (duration,) = next(records(line, "Encrypted vocabulary: ", PROJECTION_PHASE))
             projection = seconds(duration)
         elif line.startswith("Encrypted selection: "):
-            (duration,) = next(records(line, "Encrypted selection: ", SELECTION_PHASE))
+            _, _, duration = next(records(line, "Encrypted selection: ", SELECTION_PHASE))
             positions = prefix_count if not replies else 1
             expected = [(i, s) for i in range(model_blocks) for s in range(1, positions + 1)]
             if projection is None or [row[:2] for row in blocks] != expected:
@@ -115,15 +121,86 @@ def phase_times(log, model_blocks, prefix_count, reply_count):
     return replies
 
 
+def selector_profile_totals(rows):
+    result = {}
+    for context in ("wide", "sparse"):
+        group = [row for row in rows if row["context"] == context]
+        if not group:
+            continue
+        processes = [row["process"] for row in group]
+        result[context] = {
+            "completed": sum(row["completed"] for row in group),
+            "failed": sum(not row["completed"] for row in group),
+            "wall_ns": sum(row["elapsed_ns"] for row in group),
+            "max_refresh_ns": max(row["elapsed_ns"] for row in group),
+            "work": {key: sum(row["work"][key] for row in group) for key in SELECTOR_WORK_FIELDS},
+            "process": {
+                **{key: sum(item[key] for item in processes)
+                   for key in SELECTOR_PROCESS_TOTALS if all(key in item for item in processes)},
+                "max_swap_bytes_after": max((item["swap_bytes_after"] for item in processes
+                                             if "swap_bytes_after" in item), default=None),
+            },
+        }
+    return result
+
+
+def summarize_selector_refreshes(log):
+    full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
+    replies, active = [], []
+    for line in log.splitlines():
+        if line.startswith(SELECTOR_PROFILE_PREFIX):
+            row = json.loads(line[len(SELECTOR_PROFILE_PREFIX):])
+            if not isinstance(row, dict) or not isinstance(row["work"], dict) or not isinstance(row["process"], dict):
+                raise ValueError("refresh profile and counter groups must be objects")
+            if (type(row["index"]) is not int or row["index"] != len(active) + 1
+                    or row["context"] not in ("wide", "sparse")
+                    or (active and active[-1]["context"] == "sparse" and row["context"] == "wide")
+                    or type(row["completed"]) is not bool):
+                raise ValueError("refresh profile has an invalid index, context or completion status")
+            counts = [row["elapsed_ns"], row["input_level"], row["slots"],
+                      *(row["work"][key] for key in SELECTOR_WORK_FIELDS), *row["process"].values()]
+            if any(type(value) is not int or value < 0 for value in counts) or row["elapsed_ns"] == 0 or row["slots"] == 0:
+                raise ValueError("refresh profile counters must be nonnegative and carry a duration and slot count")
+            active.append(row)
+        elif line.startswith("Encrypted selection: "):
+            wide, sparse, duration = next(full["records"](line, "Encrypted selection: ", SELECTION_PHASE))
+            totals = selector_profile_totals(active)
+            completed = [totals.get(context, {}).get("completed", 0) for context in ("wide", "sparse")]
+            if not active or completed != [int(wide), int(sparse)] or not all(row["completed"] for row in active):
+                raise ValueError("refresh profile counts disagree with the completed selector")
+            elapsed = full["seconds"](duration)
+            refresh = sum(row["elapsed_ns"] for row in active) / 1e9
+            if refresh > elapsed + 0.0005:
+                raise ValueError("profiled refreshes exceed the selector wall time")
+            replies.append({
+                "selector_seconds": elapsed,
+                "outside_refresh_seconds": round(max(0.0, elapsed - refresh), 6),
+                "refreshes": totals,
+            })
+            active = []
+    if not replies and not active:
+        raise ValueError("the trace contains no selector refresh profiles")
+    return {"completed_selectors": replies, "unfinished_selector": selector_profile_totals(active)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trace", type=Path, required=True)
     for name in ("oracle", "fits", "replies"):
         parser.add_argument(f"--{name}", type=Path)
     parser.add_argument("--wall-seconds", type=float, help="optional wall time including startup and teardown")
-    parser.add_argument("--prefill-positions", type=int,
-                        help="report model prefill for this prompt length without reading client replies")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prefill-positions", type=int,
+                      help="report model prefill for this prompt length without reading client replies")
+    mode.add_argument("--selector-refresh-profile", action="store_true", help="summarize opt-in per-refresh counters")
     args = parser.parse_args()
+    if args.selector_refresh_profile:
+        try:
+            report = summarize_selector_refreshes(args.trace.read_text())
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            parser.exit(1, f"Radeon selector profile validation failed. {error}\n")
+        print(json.dumps(report, indent=2, allow_nan=False))
+        return
     if args.prefill_positions is not None:
         if args.prefill_positions < 1:
             parser.error("--prefill-positions must be positive")
