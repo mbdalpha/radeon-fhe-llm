@@ -193,6 +193,8 @@ Run the screen from the repository root with the pinned Lattigo version in `ckks
 go -C ckks run ../results/screen-radeon-mod1.go
 ```
 
+For projection work at a smaller ring degree, see the [packed-channel benchmark](radeon-packed-channel-ring.md).
+
 ## Share modulus conversion across projection rotations
 
 The evaluator can accumulate rotated giant-step outputs in the extended RNS basis. It converts the sum back to the ciphertext basis once per component. The Radeon still computes the projection groups. The host performs the rotations and the final two conversions.

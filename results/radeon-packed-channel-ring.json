@@ -1,0 +1,160 @@
+{
+  "expanded_slots_per_arm": 32768,
+  "fixture_sha256": "bbe3e05a168b0b1b62d5c21e2c8b283e73432f0b09911a0a9007f5f63de4fbc8",
+  "passed": true,
+  "scope": "Packed trained channel branch with equal weights and modulus primes. The smaller arm includes both ring switches.",
+  "timed_pairs": [
+    [
+      {
+        "Degree": 65536,
+        "Groups": 64,
+        "Seconds": 5.523903225,
+        "Down": 0,
+        "Up": 0,
+        "MaxError": 3.629397338749795e-07
+      },
+      {
+        "Degree": 32768,
+        "Groups": 64,
+        "Seconds": 2.9714455319999997,
+        "Down": 0.070601932,
+        "Up": 0.029835398,
+        "MaxError": 3.050360674894132e-07
+      }
+    ],
+    [
+      {
+        "Degree": 65536,
+        "Groups": 64,
+        "Seconds": 5.620901475,
+        "Down": 0,
+        "Up": 0,
+        "MaxError": 3.510230393714061e-07
+      },
+      {
+        "Degree": 32768,
+        "Groups": 64,
+        "Seconds": 2.5056941029999997,
+        "Down": 0.078508371,
+        "Up": 0.021182498,
+        "MaxError": 3.28070203718233e-07
+      }
+    ],
+    [
+      {
+        "Degree": 65536,
+        "Groups": 64,
+        "Seconds": 5.541687897,
+        "Down": 0,
+        "Up": 0,
+        "MaxError": 3.3814406933481336e-07
+      },
+      {
+        "Degree": 32768,
+        "Groups": 64,
+        "Seconds": 2.886829124,
+        "Down": 0.070735046,
+        "Up": 0.021576116,
+        "MaxError": 2.6943025148895745e-07
+      }
+    ],
+    [
+      {
+        "Degree": 65536,
+        "Groups": 64,
+        "Seconds": 5.471215692,
+        "Down": 0,
+        "Up": 0,
+        "MaxError": 3.842953962675342e-07
+      },
+      {
+        "Degree": 32768,
+        "Groups": 64,
+        "Seconds": 2.828521804,
+        "Down": 0.091179203,
+        "Up": 0.019763568,
+        "MaxError": 2.7403947795148417e-07
+      }
+    ],
+    [
+      {
+        "Degree": 65536,
+        "Groups": 64,
+        "Seconds": 5.985562282,
+        "Down": 0,
+        "Up": 0,
+        "MaxError": 3.2449023365326533e-07
+      },
+      {
+        "Degree": 32768,
+        "Groups": 64,
+        "Seconds": 3.084175598,
+        "Down": 0.094237095,
+        "Up": 0.037934516,
+        "MaxError": 2.744941432182915e-07
+      }
+    ],
+    [
+      {
+        "Degree": 65536,
+        "Groups": 64,
+        "Seconds": 6.440376215,
+        "Down": 0,
+        "Up": 0,
+        "MaxError": 3.377073537901183e-07
+      },
+      {
+        "Degree": 32768,
+        "Groups": 64,
+        "Seconds": 2.558920977,
+        "Down": 0.071768006,
+        "Up": 0.021573219,
+        "MaxError": 2.7710007772380196e-07
+      }
+    ]
+  ],
+  "warmup": [
+    {
+      "Degree": 65536,
+      "Groups": 64,
+      "Seconds": 6.573550718,
+      "Down": 0,
+      "Up": 0,
+      "MaxError": 4.2357519790736306e-07
+    },
+    {
+      "Degree": 32768,
+      "Groups": 64,
+      "Seconds": 2.959088779,
+      "Down": 0.070904861,
+      "Up": 0.021194978,
+      "MaxError": 2.4340141871069445e-07
+    }
+  ],
+  "device": "RX 5700 XT",
+  "trained_block": 15,
+  "timed_activations": 6,
+  "warmup_pairs_excluded": 1,
+  "candidate_extended_modulus_bit_length": 472,
+  "activation_source": "Fresh encryption of the stored trained channel-normalization output.",
+  "timing_scope": "Complete packed channel from normalized input through return to the large ring. Key generation, weight preparation, and client validation ran outside the timer.",
+  "large_ring": {
+    "median_seconds": 5.581294686,
+    "range_seconds": [
+      5.471215692,
+      6.440376215
+    ]
+  },
+  "small_ring_with_switches": {
+    "median_seconds": 2.857675464,
+    "range_seconds": [
+      2.5056941029999997,
+      3.084175598
+    ]
+  },
+  "paired_median_reduction_percent": 48.38742622341434,
+  "small_ring_wins": 6,
+  "candidate_switches_median_seconds": 0.1000640995,
+  "maximum_timed_output_error": 3.842953962675342e-07,
+  "host_io_pressure_some_avg10_percent_at_setup": 63.83
+}

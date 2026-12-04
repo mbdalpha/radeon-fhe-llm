@@ -1,0 +1,272 @@
+diff --git a/ckks/packed_channel_ring_test.go b/ckks/packed_channel_ring_test.go
+new file mode 100644
+index 0000000..6513bd0
+--- /dev/null
++++ b/ckks/packed_channel_ring_test.go
+@@ -0,0 +1,266 @@
++package main
++
++import (
++	"fmt"
++	"math/big"
++	"math/bits"
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func channelRingParameters(large ckks.Parameters, logN int) (ckks.Parameters, error) {
++	return ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logN, Q: large.Q()[:channelProjectionLevel+1], P: large.P(),
++		LogDefaultScale: large.LogDefaultScale(), Xs: large.Xs(), Xe: large.Xe(),
++	})
++}
++
++type channelRingSwitch struct {
++	large, small ckks.Parameters
++	down, up     *rlwe.EvaluationKey
++}
++
++func newChannelRingSwitch(large, small ckks.Parameters, largeSecret, smallSecret *rlwe.SecretKey) channelRingSwitch {
++	keygen := rlwe.NewKeyGenerator(large)
++	return channelRingSwitch{
++		large: large, small: small,
++		down: keygen.GenEvaluationKeyNew(largeSecret, smallSecret, rlwe.EvaluationKeyParameters{
++			LevelQ: utils.Pointy(channelProjectionLevel), LevelP: utils.Pointy(small.MaxLevelP()),
++		}),
++		up: keygen.GenEvaluationKeyNew(smallSecret, largeSecret, rlwe.EvaluationKeyParameters{
++			LevelQ: utils.Pointy(channelOutputLevel - 1), LevelP: utils.Pointy(small.MaxLevelP()),
++		}),
++	}
++}
++
++func (bridge channelRingSwitch) enter(eval *ckks.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	output := ckks.NewCiphertext(bridge.small, 1, channelProjectionLevel)
++	return output, eval.ApplyEvaluationKey(input, bridge.down, output)
++}
++
++func (bridge channelRingSwitch) leave(eval *ckks.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	output := ckks.NewCiphertext(bridge.large, 1, channelOutputLevel-1)
++	return output, eval.ApplyEvaluationKey(input, bridge.up, output)
++}
++
++func TestChannelRingBridgeCPU(t *testing.T) {
++	full, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	small, err := channelRingParameters(full, 15)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if small.N()*2 != full.N() || !slices.Equal(small.Q(), full.Q()[:channelProjectionLevel+1]) ||
++		!slices.Equal(small.P(), full.P()) || small.MaxSlots() < blockHidden {
++		t.Fatal("smaller ring changed the projection modulus or cannot fit the packed tiles")
++	}
++	product := big.NewInt(1)
++	for _, prime := range append(small.Q(), small.P()...) {
++		product.Mul(product, new(big.Int).SetUint64(prime))
++	}
++	t.Logf("smaller projection QP product has bit length %d", product.BitLen())
++
++	// Use a small copy of the exact modulus chain for the arithmetic check.
++	large, err := channelRingParameters(full, 10)
++	if err != nil {
++		t.Fatal(err)
++	}
++	narrow, err := channelRingParameters(large, 9)
++	if err != nil {
++		t.Fatal(err)
++	}
++	largeSecret := rlwe.NewKeyGenerator(large).GenSecretKeyNew()
++	smallSecret := rlwe.NewKeyGenerator(narrow).GenSecretKeyNew()
++	bridge := newChannelRingSwitch(large, narrow, largeSecret, smallSecret)
++	encoder := ckks.NewEncoder(large)
++	eval := ckks.NewEvaluator(large, nil)
++	values := make([]float64, 128)
++	for i := range values {
++		values[i] = float64((i%19)-9) / 18
++	}
++	input, err := encryptBlockInput(large, encoder, rlwe.NewEncryptor(large, largeSecret), values)
++	if err != nil {
++		t.Fatal(err)
++	}
++	entered, err := bridge.enter(eval, input)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wide := entered.CopyNew()
++	wide.LogDimensions.Cols = narrow.LogMaxSlots()
++	expanded := make([]float64, narrow.MaxSlots())
++	for i := range expanded {
++		expanded[i] = values[i%len(values)]
++	}
++	if _, err := checkBlockValues(ckks.NewEncoder(narrow), rlwe.NewDecryptor(narrow, smallSecret), wide, expanded, 2e-5, 0.002); err != nil {
++		t.Fatal(err)
++	}
++	smallEval := ckks.NewEvaluator(narrow, nil)
++	smallEval.DropLevel(entered, entered.Level()-(channelOutputLevel-1))
++	result, err := bridge.leave(eval, entered)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if result.Level() != channelOutputLevel-1 || result.Slots() != len(values) || !result.Scale.Equal(input.Scale) {
++		t.Fatal("return switch changed the output level, slot count, or scale")
++	}
++	if _, err := checkBlockValues(encoder, rlwe.NewDecryptor(large, largeSecret), result, values, 2e-5, 0.002); err != nil {
++		t.Fatal(err)
++	}
++}
++
++type channelRingArm struct {
++	params        ckks.Parameters
++	secret        *rlwe.SecretKey
++	eval          *ckks.Evaluator
++	branch        packedChannel
++	pair, readout *gpuProjection
++}
++
++func prepareChannelRingArm(t *testing.T, device string, params ckks.Parameters, weights blockWeights) channelRingArm {
++	t.Helper()
++	arm := channelRingArm{params: params}
++	var err error
++	arm.branch, err = preparePackedChannel(params, weights, blockBaby)
++	if err != nil {
++		t.Fatal(err)
++	}
++	levels := make(map[uint64]int)
++	for _, projection := range []*projection{arm.branch.pair, arm.branch.readout} {
++		for _, rotation := range projection.galoisElements() {
++			levels[rotation] = max(levels[rotation], projection.level)
++		}
++	}
++	levels[params.GaloisElementForComplexConjugation()] = channelProjectionLevel - 1
++	for _, offset := range []int{weights.width, 2 * weights.width} {
++		rotation := params.GaloisElement(offset)
++		levels[rotation] = max(levels[rotation], channelOutputLevel-1)
++	}
++	keygen := rlwe.NewKeyGenerator(params)
++	arm.secret = keygen.GenSecretKeyNew()
++	rotations := make([]*rlwe.GaloisKey, 0, len(levels))
++	for rotation, level := range levels {
++		rotations = append(rotations, keygen.GenGaloisKeyNew(rotation, arm.secret, rlwe.EvaluationKeyParameters{LevelQ: &level}))
++	}
++	relin := keygen.GenRelinearizationKeyNew(arm.secret, rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(channelProjectionLevel - 1)})
++	arm.eval = ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(relin, rotations...))
++	open := func(level int) *gpuProjection {
++		gpu, err := openGPU(device, params.N(), level+1, blockBaby, 2*weights.hidden)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(gpu.close)
++		return gpu
++	}
++	arm.pair, arm.readout = open(channelProjectionLevel), open(channelOutputLevel)
++	return arm
++}
++
++func TestRadeonPackedChannelSmallerRing(t *testing.T) {
++	path, device := os.Getenv("PACKING_FIXTURE"), os.Getenv("RADEON_TEST_GPU")
++	report := os.Getenv("RADEON_SMALL_CHANNEL_REPORT")
++	if path == "" || device == "" || report == "" {
++		t.Skip("set the trained fixture, device, and report path")
++	}
++	fixture, err := readBlockFixture(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const rounds = 7
++	if len(fixture.samples) < rounds {
++		t.Fatalf("need %d trained activations, found %d", rounds, len(fixture.samples))
++	}
++	largeParams, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	smallParams, err := channelRingParameters(largeParams, 15)
++	if err != nil {
++		t.Fatal(err)
++	}
++	large := prepareChannelRingArm(t, device, largeParams, fixture.blockWeights)
++	small := prepareChannelRingArm(t, device, smallParams, fixture.blockWeights)
++	bridge := newChannelRingSwitch(largeParams, smallParams, large.secret, small.secret)
++	encoder := ckks.NewEncoder(largeParams)
++	encrypt := rlwe.NewEncryptor(largeParams, large.secret)
++	decrypt := rlwe.NewDecryptor(largeParams, large.secret)
++	expected := make([]float64, largeParams.MaxSlots())
++	type timing struct {
++		Degree, Groups              int
++		Seconds, Down, Up, MaxError float64
++	}
++	var measured [rounds][2]timing
++	for round := range rounds {
++		sample := fixture.samples[round]
++		if len(sample.channelNorm) != fixture.width {
++			t.Fatalf("invalid normalization input for activation %d", round)
++		}
++		input, err := encryptBlockInput(largeParams, encoder, encrypt, sample.channelNorm)
++		if err != nil {
++			t.Fatal(err)
++		}
++		large.eval.DropLevel(input, input.Level()-channelProjectionLevel)
++		for j := range expected {
++			slot := j % fixture.width
++			expected[j] = sample.output[slot] - sample.timeResidual[slot]
++		}
++		for offset := range 2 {
++			index := (round + offset) % 2
++			arm := []*channelRingArm{&large, &small}[index]
++			stat := timing{Degree: arm.params.N()}
++			before := arm.pair.groupsExecuted + arm.readout.groupsExecuted
++			started := time.Now()
++			target := input
++			if index == 1 {
++				target, err = bridge.enter(large.eval, input)
++				if err != nil {
++					t.Fatal(err)
++				}
++				stat.Down = time.Since(started).Seconds()
++			}
++			value, err := arm.branch.apply(arm.eval, target, arm.pair, arm.readout, false)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if index == 1 {
++				up := time.Now()
++				value, err = bridge.leave(large.eval, value)
++				if err != nil {
++					t.Fatal(err)
++				}
++				stat.Up = time.Since(up).Seconds()
++			}
++			stat.Seconds = time.Since(started).Seconds()
++			stat.Groups = arm.pair.groupsExecuted + arm.readout.groupsExecuted - before
++			if stat.Groups != 2*fixture.width/blockBaby || value.Level() != channelOutputLevel-1 ||
++				value.Slots() != fixture.width || !value.Scale.Equal(largeParams.DefaultScale()) {
++				t.Fatalf("degree %d returned the wrong work count or output layout", stat.Degree)
++			}
++			expanded := value.CopyNew()
++			expanded.LogDimensions.Cols = bits.Len(uint(len(expected))) - 1
++			gap, err := checkBlockValues(encoder, decrypt, expanded, expected, 5e-5, 0.002)
++			if err != nil {
++				t.Fatal(fmt.Errorf("degree %d activation %d: %w", stat.Degree, round, err))
++			}
++			stat.MaxError = gap.MaxAbsolute
++			measured[round][index] = stat
++			t.Logf("activation=%d degree=%d groups=%d seconds=%.6f down=%.6f up=%.6f error=%.5g",
++				round, stat.Degree, stat.Groups, stat.Seconds, stat.Down, stat.Up, stat.MaxError)
++		}
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"scope":          "Packed trained channel branch with equal weights and modulus primes. The smaller arm includes both ring switches.",
++		"fixture_sha256": fixture.digest, "expanded_slots_per_arm": len(expected),
++		"warmup": measured[0], "timed_pairs": measured[1:], "passed": true,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
