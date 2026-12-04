@@ -14,7 +14,7 @@
     "missing memory samples"
   ],
   "integrated_radeon_measurement_available": false,
-  "runner_sha256": "916bd977c178a24ac187919c7a4f5bc677768f70b6bd88265142877b35dff262",
+  "runner_sha256": "72a264987ab6123a66b703cbf21732a847781e276ec3048c7059f229fb5493f7",
   "progress_verifier": {
     "first_reply_verified_after_synthetic_client_exit_code": 3,
     "first_reply_archived_block_records": 48,
@@ -29,7 +29,29 @@
       "malformed arrival",
       "wrong selector GPU work",
       "wrong model refresh schedule"
-    ]
+    ],
+    "before_first_reply": {
+      "archived_prefill_block_evaluations": 48,
+      "archived_prefill_refreshes": 70,
+      "no_client_reply_records": true,
+      "accepted_completion_before_timing": true,
+      "accepted_known_isolated_worker_record": true,
+      "complete_prefill_summary_reproduced": true,
+      "two_reply_progress_reproduced": true,
+      "rejected_controls": [
+        "wrong wire size",
+        "missing key expansion",
+        "invalid expansion timing",
+        "duplicate enrollment",
+        "wrong refresh count",
+        "unordered block",
+        "early projection",
+        "missing earlier block timing",
+        "missing namespace proof",
+        "late namespace proof",
+        "unexpected pinned rotations"
+      ]
+    }
   },
   "trace_verifier_sha256": "82c59edab201fd082acd0e346a7af53f1326f9cd441797c2d00641216ee20c58",
   "lazy_storage_replay": {
@@ -91,5 +113,6 @@
     ],
     "trained_radeon_measurement_available": false,
     "boundary_verifier_sha256": "db20fd0ad990fb18cf6540c4d168c9c8c0ceef2635c36bfc7fd962d340dcb4e0"
-  }
+  },
+  "summarizer_sha256": "65cf47a1bced44dc1c57caaf33fc74ca2a03f61a95f37fabc2aad84470cb9b70"
 }

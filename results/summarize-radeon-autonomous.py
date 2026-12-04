@@ -43,7 +43,7 @@ def block_totals(blocks):
     }
 
 
-def prefill_times(log, model_blocks, prefix_count):
+def prefill_times(log, model_blocks, prefix_count, *, complete=True):
     full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
     records, seconds = full["records"], full["seconds"]
     blocks, completed = [], []
@@ -60,17 +60,24 @@ def prefill_times(log, model_blocks, prefix_count):
             break
     expected = [(i, s) for i in range(model_blocks) for s in range(1, prefix_count + 1)]
     expected_completed = [(block, sample, prefix_count) for block, sample in expected]
-    if [row[:2] for row in blocks] != expected or [row[:3] for row in completed] != expected_completed:
+    if not complete and projection is None:
+        expected = expected[:len(blocks)]
+        expected_completed = expected_completed[:len(completed)]
+    if ([row[:2] for row in blocks] != expected
+            or [row[:3] for row in completed] != expected_completed
+            or len(completed) - len(blocks) not in (0, 1)):
         raise ValueError("prefill timings or completion records are missing or unordered")
 
     refresh_groups = {}
-    for (_, _, _, count), (_, _, _, refresh, _) in zip(completed, blocks, strict=True):
+    for (_, _, _, count), (_, _, _, refresh, _) in zip(completed[:len(blocks)], blocks, strict=True):
         refresh_groups.setdefault(count, []).append(refresh)
     return {
-        "scope": "Completed encrypted model prefill. Selection, client reply verification, and setup are outside this report.",
+        "scope": ("Completed encrypted model prefill. Selection, client reply verification, and setup are outside this report."
+                  if complete else "Recorded encrypted prefill block work and timing records."),
         "model_blocks": model_blocks,
         "prompt_positions": prefix_count,
         "completed_block_evaluations": len(completed),
+        **({} if complete else {"timed_block_evaluations": len(blocks)}),
         "refreshes": sum(row[3] for row in completed),
         **block_totals(blocks),
         "vocabulary_projection_seconds": projection,

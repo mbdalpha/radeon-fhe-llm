@@ -334,6 +334,45 @@ def complete_lines(path):
     return (complete + separator).decode().splitlines()
 
 
+def verify_prefill_progress(lines, oracle, renewal, lazy_refresh_cache_mib, *,
+                            stream_mapped_keys, pin_offsets, isolated):
+    full = runpy.run_path(str(RESULTS / "verify-full-radeon.py"))
+    projection = next((i for i, line in enumerate(lines) if line.startswith("Encrypted vocabulary: ")), len(lines))
+    lines = lines[:projection + 1]
+    log = "\n".join(lines)
+    requests = [i for i, line in enumerate(lines) if line.startswith("Seeded request:")]
+    expansions = [i for i, line in enumerate(lines) if line.startswith("Seeded expansion:")]
+    first_block = next((i for i, line in enumerate(lines) if line.startswith("Evaluated encrypted block ")), len(lines))
+    budget = json.loads((RESULTS / "radeon-autonomous-wire-budget.json").read_text())["autonomous"]
+    startup = {}
+    if requests:
+        expected = f"Seeded request: {budget['total_request_bytes']} bytes"
+        if len(requests) != 1 or lines[requests[0]] != expected or requests[0] >= first_block:
+            raise ValueError("prefill has an unexpected encrypted request")
+        startup.update(verify_isolation(log, isolated))
+    if expansions:
+        if len(expansions) != 1 or not requests or not requests[0] < expansions[0] < first_block:
+            raise ValueError("prefill key expansion differs from the enrolled request")
+        durations = next(full["records"](log, "Seeded expansion:",
+                                        r"Seeded expansion: residual (\S+), refresh (\S+)(?: including receive)?"))
+        for duration in durations:
+            full["seconds"](duration)
+        startup.update(verify_refresh_key_storage(log, lazy_refresh_cache_mib, complete=False,
+                                                 stream_mapped_keys=stream_mapped_keys, pin_offsets=pin_offsets))
+    if first_block < len(lines) and not expansions:
+        raise ValueError("prefill block work precedes encrypted key setup")
+
+    summarize = runpy.run_path(str(RESULTS / "summarize-radeon-autonomous.py"))
+    positions = len(oracle["prompt_token_ids"])
+    frame = next(full["evaluation_frames"](positions, REPLIES))
+    prefill = summarize["prefill_times"](log, full["LAYERS"], positions, complete=False)
+    done = prefill["completed_block_evaluations"]
+    renewal["verify_schedule"](log, [frame[:done]], oracle["parallel_blocks"], full["SCAN_WINDOW"], False)
+    return {"prefill": {**prefill, "scheduled_block_evaluations": len(frame),
+                        "encrypted_request_verified": bool(requests),
+                        "key_setup_verified": bool(expansions)}, **startup}
+
+
 def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
                     stream_mapped_keys=False, pin_offsets=None, isolated=False):
     autonomous = runpy.run_path(str(RESULTS / "verify-radeon-autonomous.py"))
@@ -372,10 +411,12 @@ def verify_progress(out, oracle, fits_sha256, lazy_refresh_cache_mib=None, *,
         "unpaired_client_records": len(replies) - count,
         "full_run_verified": False,
     }
-    if count == 0:
-        return status
-
     lines = complete_lines(out / "evaluator.log")
+    if count == 0:
+        return {**status, **verify_prefill_progress(
+            lines, oracle, renewal, lazy_refresh_cache_mib, stream_mapped_keys=stream_mapped_keys,
+            pin_offsets=pin_offsets, isolated=isolated)}
+
     selections = [index for index, line in enumerate(lines) if line.startswith("Encrypted selection: ")]
     if len(selections) < count:
         raise ValueError("a client reply has no completed selector in the evaluator trace")
