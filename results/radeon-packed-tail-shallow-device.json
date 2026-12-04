@@ -1,0 +1,136 @@
+{
+  "archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
+  "checks": [
+    {
+      "arm": "packed",
+      "case": 0,
+      "refreshes": 3,
+      "mask_l1_error": 8.270314991289049e-07,
+      "embedding_max_error": 8.683897633446079e-08,
+      "selector_seconds": 52.098080515,
+      "max_repeated_mask_error": 4.109668539141142e-07
+    },
+    {
+      "arm": "packed-shallow",
+      "case": 0,
+      "refreshes": 2,
+      "mask_l1_error": 6.047358682232712e-07,
+      "embedding_max_error": 8.282318506702325e-08,
+      "selector_seconds": 34.330632044,
+      "max_repeated_mask_error": 9.169257027237319e-08
+    },
+    {
+      "arm": "packed-shallow",
+      "case": 1,
+      "refreshes": 2,
+      "mask_l1_error": 4.560542825711476e-07,
+      "embedding_max_error": 9.386846346559637e-08,
+      "selector_seconds": 39.02825072,
+      "max_repeated_mask_error": 4.376884840621626e-08
+    },
+    {
+      "arm": "packed",
+      "case": 1,
+      "refreshes": 3,
+      "mask_l1_error": 4.434292631168548e-07,
+      "embedding_max_error": 8.494873665439147e-08,
+      "selector_seconds": 56.385752482,
+      "max_repeated_mask_error": 4.983501871992829e-08
+    },
+    {
+      "arm": "packed",
+      "case": 2,
+      "refreshes": 3,
+      "mask_l1_error": 4.6519035396805983e-07,
+      "embedding_max_error": 1.0536618045776467e-07,
+      "selector_seconds": 53.974553745,
+      "max_repeated_mask_error": 5.191242260800956e-08
+    },
+    {
+      "arm": "packed-shallow",
+      "case": 2,
+      "refreshes": 2,
+      "mask_l1_error": 5.386165847759457e-07,
+      "embedding_max_error": 8.851686087347461e-08,
+      "selector_seconds": 31.559622369,
+      "max_repeated_mask_error": 4.8434278052787316e-08
+    },
+    {
+      "arm": "packed-shallow",
+      "case": 3,
+      "refreshes": 2,
+      "mask_l1_error": 5.291937173437271e-07,
+      "embedding_max_error": 8.806953481731968e-08,
+      "selector_seconds": 34.43753198,
+      "max_repeated_mask_error": 4.2161857716513185e-08
+    },
+    {
+      "arm": "packed",
+      "case": 3,
+      "refreshes": 3,
+      "mask_l1_error": 4.19792458957179e-07,
+      "embedding_max_error": 7.758451895131556e-08,
+      "selector_seconds": 50.48355334,
+      "max_repeated_mask_error": 4.5505413377713914e-08
+    }
+  ],
+  "control": "packed",
+  "device": "RX 5700 XT",
+  "gpu_gadget_products": 550,
+  "gpu_modulus_down_calls": 850,
+  "gpu_modulus_down_fallbacks": 0,
+  "packed_mask_polynomial": "cubic smoothstep",
+  "passed": true,
+  "ring_degree": 65536,
+  "serial_final_refresh_added": false,
+  "warmup_pairs_excluded": 1,
+  "scope": "Matched Radeon selector tails only. The timer starts with the same level-one 32-candidate ciphertext for each arm. The prefix was computed in floating point. The timer covers mask computation and excludes key setup, encryption, embedding projection, and decryption.",
+  "fixture_sha256": "c335c48a8e5508cc2160d280c0e57f5bdc8b0f93b580252644f5e9c5bea6a99c",
+  "patch_sha256": "c8451e9025d638b08ad220246690e8803b273ca45a7c2c1d4c7bd9b36686420e",
+  "packed_shallow_loss_polynomial_degree": 7,
+  "timed_pairs": [
+    {
+      "case": 0,
+      "split": "calibration",
+      "row": 5,
+      "stress_per_logit": 6e-06,
+      "packed_seconds": 52.098080515,
+      "packed_shallow_seconds": 34.330632044,
+      "latency_reduction": 0.34103844700927943
+    },
+    {
+      "case": 1,
+      "split": "calibration",
+      "row": 5,
+      "stress_per_logit": 0.0,
+      "packed_seconds": 56.385752482,
+      "packed_shallow_seconds": 39.02825072,
+      "latency_reduction": 0.30783488732443587
+    },
+    {
+      "case": 2,
+      "split": "heldout",
+      "row": 3,
+      "stress_per_logit": 6e-06,
+      "packed_seconds": 53.974553745,
+      "packed_shallow_seconds": 31.559622369,
+      "latency_reduction": 0.4152870162094936
+    },
+    {
+      "case": 3,
+      "split": "heldout",
+      "row": 3,
+      "stress_per_logit": 0.0,
+      "packed_seconds": 50.48355334,
+      "packed_shallow_seconds": 34.43753198,
+      "latency_reduction": 0.3178465123469456
+    }
+  ],
+  "median_paired_latency_reduction": 0.3294424796781125,
+  "packed_shallow_pairs_faster": 4,
+  "feedback_channels_checked_per_timed_arm": 1024,
+  "mask_slots_checked_per_timed_arm": 1024,
+  "io_pressure_some_avg10_percent_before_test": 50.29,
+  "later_degree31_and_cyclic_variants_included": false,
+  "full_generation_measured": false
+}

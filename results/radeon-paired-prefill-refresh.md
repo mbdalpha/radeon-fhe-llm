@@ -133,6 +133,8 @@ The RX 5700 XT completed all 120 block evaluations and all four full-vocabulary 
 
 The client rejected digit zero in the third radix-256 reply and withheld the entire batch. The run verifies the encrypted execution schedule. The four-token client parity check failed, and the ciphertext needed to diagnose the rejected digit was unavailable. The observed work counts can be reproduced with `--trace-only` in place of `--replies`. Use `--replies` to require matching client tokens.
 
+Of the 9,840.49 recorded evaluator seconds, block preparation and evaluation accounted for 72.6%. Refreshes inside the blocks accounted for 33.9% of recorded time and are included in that 72.6%. Full-vocabulary selection accounted for 26.2%. These shares describe the rejected run with the serial selector.
+
 For the [two-refresh packed selector](radeon-vocabulary-router.md#fit-the-packed-comparison-in-two-refreshes), apply its patch stack and the [precision patch](radeon-packed-tail-precision.patch) to the same paired evaluator. Set `RADEON_SELECTOR_TAIL=packed-shallow` and add `--selector-tail packed-shallow` to the verifier command. The verifier derives the prefix from the measured serial schedule and expects eleven wide and ten sparse refreshes per reply. The ordinary serial check expects eleven wide and seventeen sparse refreshes. Both checks require the same token, recurrent checkpoint, and encrypted feedback evidence.
 
 The [signed-bit retry recipe](radeon-signed-bit-live-stages.md) captures scores, masks, and reply values on the same execution so the client can locate a mismatch after the evaluator exits.

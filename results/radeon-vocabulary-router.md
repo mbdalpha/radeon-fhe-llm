@@ -331,7 +331,11 @@ The complete float64 replay passed all 20 recorded cases, including eight held-o
 
 Three reduced-ring CKKS cases with fresh keys used two real bootstraps each and retained three levels. The largest error across the 3,072 trained feedback values was 1.59 × 10⁻⁷. The production join combined the tail with ten synthetic level-five prefix factors and an encrypted lane gate. Both output masks kept one level for a public projection. The largest error after that projection was 2.29 × 10⁻⁸. The measured scope ends before full-width score evaluation and recurrent decoding.
 
-Apply the [two-refresh patch](radeon-packed-tail-shallow.patch) after the grouped-rescale patch. Set `RADEON_SELECTOR_TAIL=packed-shallow` for the experimental autonomous evaluator. Set `RADEON_PACKED_TAIL_SHALLOW=1` when running `TestPackedTailCiphertext` or `TestPackedTailRadeon` to compare both packed circuits on the same ciphertexts. The device test requires two refreshes for the lower-depth arm and three for the grouped control. End-to-end Radeon timing is pending.
+At ring degree 65,536 on the RX 5700 XT, the two-refresh tail took a median 34.38 s, with a range of 31.56–39.03 s. The three-refresh tail took a median 53.04 s, with a range of 50.48–56.39 s. The two-refresh tail won all four timed pairs, with a median paired reduction of 32.9%. Each pair shared the same encrypted 32 scores, and the leading arm alternated after one warm-up pair. The timer covered mask construction and refreshes. The host showed 50% I/O pressure before the run. [Raw pairs and test scope](radeon-packed-tail-shallow-device.json)
+
+The test decrypted 1,024 mask slots and 1,024 embedding channels per arm and case. Every timed arm passed. The largest embedding error was 1.05 × 10⁻⁷ across both arms. The GPU counters recorded 550 key-switch products and 850 modulus-down conversions across the warm-up and timed pairs, with zero modulus-down fallbacks. Each timed input came from a floating-point selector prefix. The test stops at embedding feedback.
+
+Apply the [two-refresh patch](radeon-packed-tail-shallow.patch) after the grouped-rescale patch. Set `RADEON_SELECTOR_TAIL=packed-shallow` for the experimental autonomous evaluator. Set `RADEON_PACKED_TAIL_SHALLOW=1` when running `TestPackedTailCiphertext` or `TestPackedTailRadeon` to compare both packed circuits on the same ciphertexts. The device test requires two refreshes for the lower-depth arm and three for the grouped control.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-packed-tail-shallow.py "$scores" --head "$head"
