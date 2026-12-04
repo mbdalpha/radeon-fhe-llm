@@ -35,3 +35,25 @@ For the render-node path, set `RADEON_SANDBOX_RENDER_NODE` to the DRM render dev
 ```bash
 bash results/radeon-local-evaluator-sandbox.sh "$bundle" "$run" -- "$bash_in_store" /public/start-evaluator.sh
 ```
+
+## Verify the isolated worker during generation
+
+Copy [the worker check](radeon-isolated-worker.sh) to `worker.sh` in the bundle. Create a test file named `read-only-marker` in the bundle and a separate client marker outside it. Give the check the host PID of the client, the absolute client marker path, the client's network namespace link, and a Nix store path to `readlink`. The check records the namespace boundary on standard error before it executes the evaluator. Standard output carries the encrypted reply stream.
+
+```bash
+RADEON_SANDBOX_RENDER_NODE=/dev/dri/renderD128 \
+	bash results/radeon-local-evaluator-sandbox.sh "$bundle" "$run" -- \
+	"$bash_in_store" /public/worker.sh \
+	"$client_pid" "$client_marker" "$client_net_ns" "$readlink_in_store" -- \
+	"$bash_in_store" /public/start-evaluator.sh
+```
+
+Use the [public autonomous workload](radeon-encrypted-vocab.md#check-full-model-autonomous-generation) with two replies. Set `RADEON_TRACE_ENCRYPTED_FEEDBACK=1` inside `start-evaluator.sh`. Save the client replies and shared diagnostics, then run the verifier.
+
+```bash
+python results/verify-radeon-isolated-generation.py \
+	--oracle "$oracle" --fits "$fits" \
+	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl"
+```
+
+The worker passed in the real namespace with a substitute wire payload and rejected controls that exposed a client PID, client file, or shared network namespace. The verifier accepted the worker's boundary record attached to the archived Radeon trace as a control. It rejected missing, late, and duplicate boundary records, a wrong token, and a wrong GPU conversion count. The isolated full-model run remains pending.
