@@ -240,6 +240,23 @@
     "result_written": false,
     "last_completed_phase_known": false
   },
+  "standard_256_diagnostic": {
+    "probe_sha256": "2fbb0245541251f550e6589464967cdc21a2f4ef112ac2402a0cd0bcb98e2d55",
+    "openfhe_python_version": "1.6.1.0.24.4",
+    "slots": 256,
+    "ckks_ring_degree": 65536,
+    "ckks_multiplicative_depth": 24,
+    "fhew_dimension": 1305,
+    "address_space_limit_bytes": 10737418240,
+    "exit_status": 134,
+    "last_completed_phase": "fhew_context",
+    "failed_call": "EvalSchemeSwitchingKeyGen",
+    "exception": "std::bad_alloc",
+    "process_memory_samples": 8,
+    "maximum_sampled_peak_virtual_kib": 10266668,
+    "maximum_sampled_peak_rss_kib": 10122564,
+    "result_written": false
+  },
   "streamed_projection": {
     "scope": "Matched CKKS projections of the same freshly encrypted constructed masks using trained embeddings. The 256-slot check did not run scheme switching or argmax.",
     "probe_sha256": "2fbb0245541251f550e6589464967cdc21a2f4ef112ac2402a0cd0bcb98e2d55",
