@@ -1,0 +1,26 @@
+{
+  "scope": "Two repeats of the verified public prompt within one autonomous session, with separate encrypted feedback on each request.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "model_blocks": 24,
+  "observed_tokens_by_request": [
+    [
+      273,
+      611
+    ],
+    [
+      273,
+      611
+    ]
+  ],
+  "completed_encrypted_model_blocks": 144,
+  "matched_encrypted_feedback_handoffs": 2,
+  "evaluation_key_enrollments": 1,
+  "bytes_by_request": [
+    6640234179,
+    29361192
+  ],
+  "model_gpu_modulus_down_conversions": 9520,
+  "model_gpu_modulus_down_fallbacks": 0,
+  "session_wall_seconds_including_key_setup": 9529
+}

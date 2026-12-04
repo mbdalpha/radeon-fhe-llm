@@ -650,7 +650,7 @@ For a trace with ciphertext fingerprints, pass `--require-feedback`. The verifie
 
 Apply the [session patch](radeon-autonomous-session-reuse.patch) after the lookahead patch. With `-autonomous -autonomous-session`, send one JSON token array per line and receive one `token_ids` array per prompt. Unset both single-batch diagnostics above. Use public inputs.
 
-The evaluator enrolls keys once and clears recurrent state for each prompt. The CPU test used real CKKS and a synthetic recurrence. Three prompts returned the expected tokens. Removing the reset changed later replies. The trained Radeon run remains pending.
+The evaluator enrolls keys once and clears recurrent state for each prompt. The CPU test used real CKKS and a synthetic recurrence. Three prompts returned the expected tokens. Removing the reset changed later replies. See the [trained Radeon session](radeon-autonomous-session-reuse.md).
 
 ```bash
 git -C "$evaluator" apply "$patches/radeon-autonomous-session-reuse.patch"
@@ -659,7 +659,7 @@ go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-run '^(TestAutonomousSession(AcrossProcesses|Boundaries)|TestEncryptedGeneration(AcrossProcesses|RequestBounds))$' .
 ```
 
-A later two-position prompt is estimated at 29,361,192 bytes from the recorded wire format. [Wire byte counts](radeon-autonomous-wire-budget.json)
+A later two-position request used 29,361,192 bytes. [Measured request sizes](radeon-autonomous-session-reuse-device.json)
 
 #### Check a two-slot compact reply over a process pipe
 
