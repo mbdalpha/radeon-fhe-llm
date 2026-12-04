@@ -71,6 +71,22 @@ env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 	--output "$run/normalization-sensitivity.json"
 ```
 
+### Screen every normalization site in the trained prefill
+
+The full trained prefill screen covers all 35 pairs of normalization inputs across the 24-block checkpoint. It reproduces both positions' archived outputs within 5.33 × 10⁻¹⁵. With the existing 2 × 10⁻⁵ intermediate tolerance, the most tolerant site allows a conditional input error bound of 1.81 × 10⁻⁷. The corresponding bound across all sites is 1.80 × 10⁻⁸. Both use a Taylor bound on the normalization polynomial for complex coordinate perturbations. [Full prefill screen](radeon-prefill-paired-normalization-screen.json)
+
+Even at one thirty-second of the largest paired-device difference, the screen finds a constructed perturbation above the intermediate tolerance at each site. This is a stress test of the trained plaintext normalization. It gives precision targets for future paired-refresh tests before normalization. [Paired-device differences](radeon-complex-paired-refresh-device.json)
+
+Run the screen with the archived `block_N_wider` activations, their token report, and the matching [wider-normalization export](radeon-5700xt.md#verify-full-model-state-renewal-with-wider-normalization).
+
+```bash
+python results/screen-radeon-paired-normalization.py \
+	--export "$wider" --activations "$archive" --activation-report "$activation_report" \
+	--oracle results/tuned-radeon-factored-wider-prefill.json \
+	--paired-device results/radeon-complex-paired-refresh-device.json \
+	--out "$run/paired-normalization-screen.json"
+```
+
 ### Pair two recurrent checkpoint renewals
 
 The RX 5700 XT renewed saved encrypted state from trained blocks 16 and 17 together at position five. The test built both checkpoints with four preceding encrypted positions. The paired arm used 22 GPU key-switch products for the two renewals compared with 44 for separate refresh. The largest reference error was 3.17 × 10⁻⁶ across both arms. The largest difference between the arms was 1.02 × 10⁻⁵ across all 32,768 physical slots per output or checkpoint. Each block used its own fixture input at position five. The test ran both arms in one process with one key and reported correctness and work counts. The paired renewal path awaits integration into full generation. [Checkpoint measurements](radeon-adjacent-checkpoint.json)

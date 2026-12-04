@@ -1,0 +1,319 @@
+{
+  "scope": "Conditional float64 sensitivity bounds at the normalization input on the two-token trained public prefill. The input perturbation limit is a scenario, not a CKKS guarantee. Bounds exclude errors from encrypted evaluation and subsequent layers.",
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "fits_sha256": "10e5d0d2fed6870338e2e534146abd0fc0f8b091e702653ed26b4a0f9390b3ce",
+  "archived_activations_sha256": "ca9f213dae00244ba8987c53b5f03897a2947f3036b646840a6c9b3083eda846",
+  "paired_device_report_sha256": "b309aa7d285ad2038a081293dc7dcd9f17a9adf7707f1778253ae3009c8f2cf4",
+  "prompt_positions": 2,
+  "scheduled_normalization_pairs": 35,
+  "intermediate_gate": 2e-05,
+  "max_paired_device_difference": 9.184110993872532e-06,
+  "maximum_normalization_reference_error": 5.329070518200751e-15,
+  "input_error_limit_for_all_sites": 1.8018423209147303e-08,
+  "best_site_input_error_limit": 1.8062466291582045e-07,
+  "screen": [
+    {
+      "epsilon": 8.968858392453645e-09,
+      "sites_passing_conditional_bound": 35,
+      "sites_with_constructed_violation": 0
+    },
+    {
+      "epsilon": 1.793771678490729e-08,
+      "sites_passing_conditional_bound": 35,
+      "sites_with_constructed_violation": 0
+    },
+    {
+      "epsilon": 3.587543356981458e-08,
+      "sites_passing_conditional_bound": 19,
+      "sites_with_constructed_violation": 16
+    },
+    {
+      "epsilon": 7.175086713962916e-08,
+      "sites_passing_conditional_bound": 13,
+      "sites_with_constructed_violation": 22
+    },
+    {
+      "epsilon": 1.4350173427925832e-07,
+      "sites_passing_conditional_bound": 2,
+      "sites_with_constructed_violation": 33
+    },
+    {
+      "epsilon": 2.8700346855851663e-07,
+      "sites_passing_conditional_bound": 0,
+      "sites_with_constructed_violation": 35
+    },
+    {
+      "epsilon": 5.740069371170333e-07,
+      "sites_passing_conditional_bound": 0,
+      "sites_with_constructed_violation": 35
+    },
+    {
+      "epsilon": 1.1480138742340665e-06,
+      "sites_passing_conditional_bound": 0,
+      "sites_with_constructed_violation": 35
+    },
+    {
+      "epsilon": 2.296027748468133e-06,
+      "sites_passing_conditional_bound": 0,
+      "sites_with_constructed_violation": 35
+    },
+    {
+      "epsilon": 4.592055496936266e-06,
+      "sites_passing_conditional_bound": 0,
+      "sites_with_constructed_violation": 35
+    },
+    {
+      "epsilon": 9.184110993872532e-06,
+      "sites_passing_conditional_bound": 0,
+      "sites_with_constructed_violation": 35
+    }
+  ],
+  "sites_ordered_by_conditional_input_error_limit": [
+    {
+      "block": 11,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 1.8018423209147303e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 9.637522456529268e-06
+    },
+    {
+      "block": 16,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 1.896317772908952e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 9.200980181227792e-06
+    },
+    {
+      "block": 17,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 1.9076041566508766e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 9.126139815147761e-06
+    },
+    {
+      "block": 18,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 1.9095994440134525e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 9.083002780881146e-06
+    },
+    {
+      "block": 19,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 2.026280600300044e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 8.541021142872934e-06
+    },
+    {
+      "block": 10,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 2.1273242201198683e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 8.169321283446607e-06
+    },
+    {
+      "block": 9,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 2.1448299746182694e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 8.171166439132484e-06
+    },
+    {
+      "block": 15,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 2.1479383661322522e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 8.177457793134513e-06
+    },
+    {
+      "block": 20,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 2.1677521222036843e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 7.95189101000708e-06
+    },
+    {
+      "block": 8,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 2.192439332843317e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 8.022533216191394e-06
+    },
+    {
+      "block": 21,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 2.2888029913595634e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 7.499842261996186e-06
+    },
+    {
+      "block": 14,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 2.3725290458539263e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 7.434857787677934e-06
+    },
+    {
+      "block": 22,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 2.927011687170163e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 5.894541729068152e-06
+    },
+    {
+      "block": 5,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 3.01977005851059e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 5.880046423182801e-06
+    },
+    {
+      "block": 7,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 3.126281040814993e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 5.6656565231938754e-06
+    },
+    {
+      "block": 6,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 3.4890595603020104e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 5.0977801563977744e-06
+    },
+    {
+      "block": 4,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 3.885048426167138e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 4.585605971930812e-06
+    },
+    {
+      "block": 13,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 4.409668114155227e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 4.024740198005361e-06
+    },
+    {
+      "block": 23,
+      "site": "time",
+      "normalization": "original",
+      "conditional_input_error_limit": 4.8462318664199876e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 3.611268718228613e-06
+    },
+    {
+      "block": 3,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 5.782085333673609e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 3.0853299338735633e-06
+    },
+    {
+      "block": 12,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 5.868584275418352e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 3.036908116094139e-06
+    },
+    {
+      "block": 2,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 6.256757887115246e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.853611850817117e-06
+    },
+    {
+      "block": 11,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 7.398062813140827e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.3915031270254723e-06
+    },
+    {
+      "block": 12,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 7.917868066483579e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.2417745902425185e-06
+    },
+    {
+      "block": 10,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 7.933356620620784e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.197290835260284e-06
+    },
+    {
+      "block": 9,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 8.186175113298071e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.1454604039380874e-06
+    },
+    {
+      "block": 1,
+      "site": "time",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 8.345663901266876e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.134699455581793e-06
+    },
+    {
+      "block": 13,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 8.596315096976507e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 2.0664051100213075e-06
+    },
+    {
+      "block": 4,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 9.293803495862843e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 1.923293140304594e-06
+    },
+    {
+      "block": 3,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 9.3254577921401e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 1.9185968895829575e-06
+    },
+    {
+      "block": 6,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 9.410904293507075e-08,
+      "worst_constructed_output_difference_at_smallest_radius": 1.8961888433019622e-06
+    },
+    {
+      "block": 7,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 1.0936065703208746e-07,
+      "worst_constructed_output_difference_at_smallest_radius": 1.6224695583676733e-06
+    },
+    {
+      "block": 0,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 1.3212603855427642e-07,
+      "worst_constructed_output_difference_at_smallest_radius": 1.305410104457394e-06
+    },
+    {
+      "block": 2,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 1.6747899132819785e-07,
+      "worst_constructed_output_difference_at_smallest_radius": 1.0683640682684903e-06
+    },
+    {
+      "block": 1,
+      "site": "channel",
+      "normalization": "fitted",
+      "conditional_input_error_limit": 1.8062466291582045e-07,
+      "worst_constructed_output_difference_at_smallest_radius": 9.864040974028043e-07
+    }
+  ]
+}
