@@ -38,3 +38,28 @@ The current full-model head emits level-zero logits. For an integrated test, fir
 git apply results/radeon-router-packing-test.patch
 go -C ckks test -p 1 -parallel 1 -count=1 -v -run '^TestVocabularyRouterPacking$' .
 ```
+
+## Generate both masks and a token reply
+
+The composed CPU check begins with two level-zero ciphertexts. One contains the router scores and the other contains paired vocabulary scores. The evaluator selects both the group and the local token, reconstructs the vocabulary mask, and encodes a reply with the decoder's radix-256 digits. The test decrypts after the reply is ready. Ring switching and the recurrent block are outside this check.
+
+The degree-256 test used 16 groups of 16 scores. Each configuration received the same encrypted scores and keys within a fixture. The three ordinary fixtures use score gaps from 0.00008 to 0.00015. Every configuration failed the separate 0.000002 stress fixture. [Case results](radeon-routed-selector.json)
+
+| Group-mask transform | Boost polynomials per comparison | Ordinary fixtures passed | Refreshes per token |
+| --- | ---: | ---: | ---: |
+| Factored at level 11 | 2 | 3 / 3 | 18 |
+| Factored at level 11 | 1 | 1 / 3 | 15 |
+| Factored at level 4 | 2 | 3 / 3 | 18 |
+| Factored at level 4 with an extra reserved comparison level | 2 | 3 / 3 | 20 |
+| Direct at level 3 | 2 | 3 / 3 | 17 |
+
+Each configuration refreshed the packed vocabulary scores once. The direct broadcast accepted the level-3 group mask as produced and skipped a separate narrow refresh. The factored transform with extra reserve made three more group-comparison refreshes to eliminate that one mask refresh. These refresh counts apply to the synthetic 16-by-16 circuit.
+
+Apply the [autonomous evaluator patch stack](radeon-encrypted-vocab.md#check-full-model-autonomous-generation), including the shorter selector profile. Then apply the two routing test patches.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-router-packing-test.patch"
+git -C "$evaluator" apply "$patches/radeon-routed-selector-test.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$run/evaluator.mod" -run '^TestRoutedVocabularySelector$' .
+```
