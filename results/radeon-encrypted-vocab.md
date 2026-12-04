@@ -242,6 +242,8 @@ The [level planner](plan-radeon-selector-refresh.py) reproduces the measured ref
 
 The proposed schedule refreshes the folded scores at level three before comparison stages 7, 9, 11, and 13. Stage 0 is the vocabulary lane comparison. Earlier refreshes leave more levels for both the weight and the score that feeds the next fold. The plan retains the published gains and polynomials. It predicts 11 wide and 15 sparse refreshes, two fewer sparse refreshes than the measured shorter selector. Encrypted precision and runtime for this schedule await measurement.
 
+The planner counts the eligible 32-slot refreshes. A one-level fold keeps the same minimum refresh counts under the modeled schedule.
+
 ```bash
 python3 results/plan-radeon-selector-refresh.py
 ```

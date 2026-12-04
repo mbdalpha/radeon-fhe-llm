@@ -25,7 +25,7 @@ def compare(level, boosts, reserve, polish_depths=(POLISH_DEPTH, POLISH_DEPTH)):
     return level, refreshes
 
 
-def schedule(boosts, allow_early, polish_depths_by_stage=None):
+def schedule(boosts, allow_early, polish_depths_by_stage=None, *, fold_levels=2):
     if polish_depths_by_stage is None:
         polish_depths_by_stage = [(POLISH_DEPTH, POLISH_DEPTH)] * len(boosts)
     if len(boosts) != len(polish_depths_by_stage):
@@ -45,7 +45,7 @@ def schedule(boosts, allow_early, polish_depths_by_stage=None):
             for input_refresh in choices:
                 before = BOOTSTRAP_LEVEL - 1 if input_refresh else incoming
                 weight, comparison_refreshes = compare(before, count, 5, polish_depths_by_stage[stage])
-                remaining = min(before, weight) - 2
+                remaining = min(before, weight) - fold_levels
                 refreshes = comparison_refreshes + int(input_refresh)
                 wide, sparse = prior_counts
                 if active_slots > SPARSE_SLOTS:
@@ -81,6 +81,16 @@ def check_counts(planned, measured):
         raise ValueError("level replay differs from measured refresh counts by fold")
 
 
+def route_tail(plan, tail_slots):
+    tail_refreshes = sum(row["refreshes"] for row in plan["stages"] if row["active_slots"] <= tail_slots)
+    return {
+        "wide_context_refreshes": plan["full_context_refreshes"],
+        "sparse_context_refreshes": plan["sparse_context_refreshes"] - tail_refreshes,
+        "tail_context_slots": tail_slots,
+        "tail_context_refreshes": tail_refreshes,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     result_dir = Path(__file__).resolve().parent
@@ -105,11 +115,14 @@ def main():
             if actual != expected:
                 raise ValueError("level replay differs from the measured output levels by fold")
         planned = schedule(boosts, allow_early=True)
+        fused_fold_screen = schedule(boosts, allow_early=True, fold_levels=1)
     except (OSError, KeyError, ValueError) as error:
         parser.exit(1, f"Refresh planning failed. {error}\n")
     print(json.dumps({
-        "scope": "Count refreshes from the CKKS level budget. The proposed schedule awaits a device test.",
+        "scope": "Count refreshes from the CKKS level budget. The early, narrow-tail and one-level fold schedules are predictions.",
         "control_replay": original, "shorter_replay": measured, "early_refresh_plan": planned,
+        "shorter_profile_with_narrow_tail": route_tail(measured, 32),
+        "one_level_fold_screen": fused_fold_screen,
     }, indent=2, allow_nan=False))
 
 
