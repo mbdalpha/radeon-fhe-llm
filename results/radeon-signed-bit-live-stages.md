@@ -1,0 +1,30 @@
+# Inspect signed-bit replies on the client
+
+The paired Radeon run completed all four encrypted selections before the client rejected the third radix-256 reply. The rejected ciphertext was unavailable for diagnosis. The signed-bit retry can capture the projected scores, both mask lanes, and the reply immediately before the ring switch. The regular response carries the switched reply. [Prior execution trace](radeon-autonomous-paired-renewal-rejection.json)
+
+The evaluator writes ciphertexts to the local capture file. The client reads and decrypts the capture after it has consumed the reply stream and reaped the evaluator. For each reply it reports the projected winner and runner-up, the mask winner and weight, and the signed-bit decoding outcome reconstructed from the mask, before the ring switch, and after the ring switch. It also reports the maximum error introduced by the signed-bit projection and the ring switch. Token delivery still requires the entire batch to pass decoding.
+
+The CPU harness ran the production signed-bit packing and ring-switch functions at reduced ring degrees. The client recognized a winner with a small runner-up weight, exposed a deliberately different mask winner, and identified a substituted invalid reply at the output boundary. The last case released zero token records. The existing radix-256 stage reader passed the same test invocation. These tests use constructed scores and masks. The full Radeon retry remains queued.
+
+## Prepare the instrumented evaluator
+
+Start from the [paired evaluator with the two-refresh precision selector](radeon-paired-prefill-refresh.md#verify-paired-renewal-during-full-autonomous-generation). Include the [live stage diagnostic patch](radeon-autonomous-live-stages.patch) from the autonomous recipe. Apply the nonoverlapping signed-bit session files first. The integration patch supplies the overlapping selector, capture, and client changes.
+
+```bash
+git -C "$evaluator" apply \
+	--exclude=ckks/autonomous_selector.go \
+	--exclude=ckks/encrypted_generation.go \
+	--exclude=ckks/generate_autonomous.go \
+	"$patches/radeon-signed-bit-session.patch"
+git -C "$evaluator" apply "$patches/radeon-signed-bit-live-stages.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v -modfile "$modfile" \
+	-run '^(TestAutonomousStageSnapshots|TestSignedBitLiveStages|TestSignedBitReplyAcrossProcesses|TestSignedBitEnrollmentKeepsWireSize)$' .
+```
+
+For a local diagnostic run with public inputs, create a private capture file. Leave the legacy shadow-reply flag unset and add `-signed-bit-reply` to the autonomous client command. The client writes stage summaries to its own standard error.
+
+```bash
+unset RADEON_TEST_AUTONOMOUS_SHADOW_FILE
+export RADEON_TEST_AUTONOMOUS_STAGE_FILE="$run/encrypted-stages.bin"
+(umask 077; : > "$RADEON_TEST_AUTONOMOUS_STAGE_FILE")
+```

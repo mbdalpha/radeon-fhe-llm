@@ -135,6 +135,8 @@ The client rejected digit zero in the third radix-256 reply and withheld the ent
 
 For the [two-refresh packed selector](radeon-vocabulary-router.md#fit-the-packed-comparison-in-two-refreshes), apply its patch stack and the [precision patch](radeon-packed-tail-precision.patch) to the same paired evaluator. Set `RADEON_SELECTOR_TAIL=packed-shallow` and add `--selector-tail packed-shallow` to the verifier command. The verifier derives the prefix from the measured serial schedule and expects eleven wide and ten sparse refreshes per reply. The ordinary serial check expects eleven wide and seventeen sparse refreshes. Both checks require the same token, recurrent checkpoint, and encrypted feedback evidence.
 
+The [signed-bit retry recipe](radeon-signed-bit-live-stages.md) captures scores, masks, and reply values on the same execution so the client can locate a mismatch after the evaluator exits.
+
 ### Reproduce the original-layout measurement
 
 Use the [pinned evaluator recipe](https://github.com/mbdalpha/radeon-fhe-llm/blob/cb31059081e9fe65f4950d2d422f9bb165632730/results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation) to prepare evaluator revision `8318ba6` and Lattigo v6.2.0 with the listed patches. Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) and set `reference` to its reference directory. Check the block-15 fixture digest against `fixture_sha256` in the [timed result](radeon-complex-paired-refresh-device.json). Use the same OpenCL environment and Radeon heartbeat as the evaluator recipe. Set `modfile` to the prepared module file and use an empty key directory on a local filesystem.
