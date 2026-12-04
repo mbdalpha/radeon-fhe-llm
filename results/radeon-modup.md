@@ -204,9 +204,9 @@ Apply the [projection archive patch](radeon-projection-cache.patch) after the [r
 
 The candidate accumulates products in a 128-bit integer and applies Montgomery reduction once to the sum. The fast path requires canonical residues, at most 64 products, and a modulus below 2⁵⁸. The control reduces each product before adding it. The candidate uses the control loop outside its bounds.
 
-The RX 5700 XT produced identical residues for the two kernels at the packed-channel and bootstrap-gadget buffer shapes. Those measurements use random canonical residues. A separate comparison used six encrypted activations from trained block 15 at ring degree 65,536. Both arms used the same encrypted input, encoded weights, and keys in each pair. The arms alternated which ran first and each ran 64 device groups per activation. The six returned ciphertext pairs matched coefficient for coefficient, including their metadata. All final channel values passed the plaintext reference check. [Kernel and trained-channel measurements](radeon-delayed-montgomery.json)
+The RX 5700 XT produced identical residues for the two kernels at the packed-channel and bootstrap-gadget buffer shapes. Each shape reused the same random canonical residues across all rounds. A separate comparison used six encrypted activations from trained block 15 at ring degree 65,536. Both arms used the same encrypted input, encoded weights, and keys in each pair. The arms alternated which ran first and each ran 64 device groups per activation. The six returned ciphertext pairs matched coefficient for coefficient, including their metadata. All final channel values passed the plaintext reference check. [Kernel and trained-channel measurements](radeon-delayed-montgomery.json)
 
-The trained channel timing is inconclusive. The candidate completed four of six pairs sooner. The median wall times were 5.34 s for the control and 5.42 s for the candidate, with overlapping ranges. This experiment used one trained block under a shared host's I/O load. The production kernel still uses per-product reduction.
+The trained channel timing is inconclusive. The candidate completed four of six pairs sooner. The median wall times were 5.34 s for the control and 5.42 s for the candidate, with overlapping ranges. Applying the isolated packed-channel probe's median group difference to all 64 groups would account for about 0.086 s per activation. The trained paired differences varied by more than that. The production kernel uses per-product reduction.
 
 Prepare the source from the [autonomous evaluator recipe](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation), set `reference` to its reference directory, and use the same OpenCL environment and Radeon heartbeat. Apply the experiment patch in the prepared evaluator tree.
 
@@ -217,4 +217,27 @@ env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=11GiB \
 	RADEON_MONTGOMERY_DOT_CL="$evaluator/ckks/project_delayed_montgomery.cl" \
 	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 10m \
 	-modfile "$modfile" -run '^TestRadeonDelayedMontgomeryTrainedChannel$' .
+```
+
+To repeat the random-residue probe, create `primes.json` from the exact modulus lists in the measured report. Set `RADEON_MONTGOMERY_DOT_CL` to the same candidate kernel path.
+
+```bash
+run=$(mktemp -d)
+python3 - "$patches/radeon-delayed-montgomery.json" > "$run/primes.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as file:
+    report = json.load(file)
+projection, gadget = report["kernel_probe"]["shapes"]
+print(json.dumps({
+    "residual": [str(q) for q in projection["moduli"]],
+    "bootstrap": [str(q) for q in gadget["moduli"]],
+}))
+PY
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=2GiB \
+	RADEON_MONTGOMERY_DOT_CL="$evaluator/ckks/project_delayed_montgomery.cl" \
+	RADEON_MONTGOMERY_DOT_PRIMES="$run/primes.json" RADEON_MONTGOMERY_DOT_REPORT="$run/dot.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -v -count=1 -timeout 4m \
+	-modfile "$modfile" -run '^TestRadeonDelayedMontgomeryDot$' .
 ```

@@ -54,6 +54,23 @@ Linux reported 67.7% `some` I/O pressure over the preceding 10 seconds at setup.
 
 A follow-up ran the original-width pairing inside trained block 15 on two consecutive encrypted positions. The channel normalization inputs differed from the separate-refresh control by at most 4.82 × 10⁻⁶ across the expanded slots. The channel normalization outputs differed by up to 3.03 × 10⁻⁴ and exceeded the trace's 2 × 10⁻⁵ limit. The two final block outputs differed by at most 3.78 × 10⁻⁶ and passed the fixture check. The stage failure stopped the trace before the next block and before recurrent checkpoint renewal. This integration run counted 22 Radeon key-switch products for paired refresh and 44 for the control. [Trained-block integration trace](radeon-complex-paired-prefill-trace.json)
 
+### Measure normalization sensitivity to refresh error
+
+Keeping separate refreshes for channel normalization carried both encrypted positions through block 15. Pairing the time normalization inputs in block 16 then exceeded the intermediate error limit at that site. The block-16 time normalization input difference was at most 6.17 × 10⁻⁶, and the output difference reached 8.76 × 10⁻⁴. Both final block outputs passed the fixture check. The trace stopped before checkpoint renewal. [Rerouted block trace](radeon-complex-paired-routed-trace.json)
+
+A float64 check evaluated both fitted normalization circuits on the exact reference fixtures. The unperturbed results agreed with the stored reference within 9.73 × 10⁻⁸. The constructed input perturbations had the same maximum coordinate size as those in the encrypted traces. Those perturbations were sufficient to exceed the intermediate tolerance in all four cases. The calculation measures sensitivity to possible perturbations and leaves the actual CKKS perturbation directions unresolved. [Sensitivity results](radeon-normalization-sensitivity.json)
+
+To repeat the check, use the reference fixtures and the fitted normalization records from the [five-position shared normalization export](radeon-5700xt.md#share-input-normalization-across-both-model-branches). Use block indices zero to two in the fit file for trained blocks 15 to 17.
+
+```bash
+env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+	python results/measure-radeon-normalization-sensitivity.py \
+	--fixture-directory "$reference" --fits "$fits" \
+	--channel-trace results/radeon-complex-paired-prefill-trace.json \
+	--time-trace results/radeon-complex-paired-routed-trace.json \
+	--output "$run/normalization-sensitivity.json"
+```
+
 ### Reproduce the original-layout measurement
 
 Use the [pinned evaluator recipe](https://github.com/mbdalpha/radeon-fhe-llm/blob/cb31059081e9fe65f4950d2d422f9bb165632730/results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation) to prepare evaluator revision `8318ba6` and Lattigo v6.2.0 with the listed patches. Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) and set `reference` to its reference directory. Check the block-15 fixture digest against `fixture_sha256` in the [timed result](radeon-complex-paired-refresh-device.json). Use the same OpenCL environment and Radeon heartbeat as the evaluator recipe. Set `modfile` to the prepared module file and use an empty key directory on a local filesystem.

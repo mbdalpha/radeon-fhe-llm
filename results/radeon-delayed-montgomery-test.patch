@@ -166,3 +166,148 @@ index 0000000..a570e75
 +    }
 +    result[i] = sum;
 +}
+diff --git a/ckks/delayed_montgomery_test.go b/ckks/delayed_montgomery_test.go
+new file mode 100644
+index 0000000..bfdbe8e
+--- /dev/null
++++ b/ckks/delayed_montgomery_test.go
+@@ -0,0 +1,139 @@
++package main
++
++import (
++	"encoding/json"
++	"math/rand"
++	"os"
++	"slices"
++	"strconv"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/ring"
++)
++
++func TestRadeonDelayedMontgomeryDot(t *testing.T) {
++	stock := projectionSource
++	defer func() { projectionSource = stock }()
++	candidate, err := os.ReadFile(os.Getenv("RADEON_MONTGOMERY_DOT_CL"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	parameterData, err := os.ReadFile(os.Getenv("RADEON_MONTGOMERY_DOT_PRIMES"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	var input struct {
++		Residual  []string `json:"residual"`
++		Bootstrap []string `json:"bootstrap"`
++	}
++	if err := json.Unmarshal(parameterData, &input); err != nil {
++		t.Fatal(err)
++	}
++	const degree = 65536
++	profiles := []struct {
++		name                   string
++		primes                 []string
++		babies, diagonalDegree int
++	}{
++		{"packed_channel_projection", input.Residual, 32, 8192},
++		{"factored_bootstrap_gadget", input.Bootstrap, 6, degree},
++	}
++	type timingPair struct {
++		ControlSeconds   float64 `json:"control_seconds"`
++		CandidateSeconds float64 `json:"candidate_seconds"`
++	}
++	type shapeReport struct {
++		Name             string       `json:"name"`
++		Degree           int          `json:"ring_degree"`
++		Moduli           []uint64     `json:"moduli"`
++		Terms            int          `json:"terms"`
++		DiagonalDegree   int          `json:"diagonal_degree"`
++		ComparedResidues int          `json:"compared_residues_including_warmup"`
++		Pairs            []timingPair `json:"timed_pairs"`
++	}
++	var measured []shapeReport
++	for _, profile := range profiles {
++		t.Run(profile.name, func(t *testing.T) {
++			limbs := len(profile.primes)
++			if limbs == 0 {
++				t.Fatal("missing benchmark moduli")
++			}
++			moduli, inverses := make([]uint64, limbs), make([]uint64, limbs)
++			for i, word := range profile.primes {
++				q, err := strconv.ParseUint(word, 10, 64)
++				if err != nil || q <= 1 || q >= 1<<58 || q%2 == 0 {
++					t.Fatalf("modulus %q is outside the delayed reduction bound", word)
++				}
++				moduli[i], inverses[i] = q, ring.GenMRedConstant(q)
++			}
++			poly := limbs * degree
++			diagonalWords := limbs * profile.diagonalDegree
++			rotations := make([]uint64, 2*profile.babies*poly)
++			diagonals := make([]uint64, profile.babies*diagonalWords)
++			rng := rand.New(rand.NewSource(42))
++			for i := range rotations {
++				q := moduli[i/degree%limbs]
++				rotations[i] = uint64(rng.Int63n(int64(q)))
++			}
++			for i := range diagonals {
++				q := moduli[i/profile.diagonalDegree%limbs]
++				// Uniform random canonical residues also represent uniform Montgomery residues.
++				diagonals[i] = uint64(rng.Int63n(int64(q)))
++			}
++			var devices [2]*gpuProjection
++			for i, src := range []string{stock, string(candidate)} {
++				projectionSource = src
++				device, err := openGPU("RX 5700 XT", degree, limbs, profile.babies, profile.diagonalDegree)
++				if err != nil {
++					t.Fatal(err)
++				}
++				t.Cleanup(device.close)
++				if err := device.upload(rotations, moduli, inverses); err != nil {
++					t.Fatal(err)
++				}
++				devices[i] = device
++			}
++			outputs := [2][]uint64{make([]uint64, 2*poly), make([]uint64, 2*poly)}
++			result := shapeReport{Name: profile.name, Degree: degree, Moduli: moduli, Terms: profile.babies, DiagonalDegree: profile.diagonalDegree}
++			for round := 0; round < 7; round++ {
++				var timing [2]float64
++				for step := range devices {
++					i := (round + step) % len(devices)
++					start := time.Now()
++					if err := devices[i].group(diagonals, outputs[i]); err != nil {
++						t.Fatal(err)
++					}
++					timing[i] = time.Since(start).Seconds()
++				}
++				if !slices.Equal(outputs[0], outputs[1]) {
++					t.Fatalf("round %d returned different output residues", round)
++				}
++				if round == 0 {
++					if err := coefficientReference(rotations, diagonals, moduli, inverses, outputs[0], profile.babies, degree, profile.diagonalDegree); err != nil {
++						t.Fatal(err)
++					}
++				} else {
++					result.Pairs = append(result.Pairs, timingPair{timing[0], timing[1]})
++				}
++				result.ComparedResidues += len(outputs[0])
++			}
++			measured = append(measured, result)
++		})
++	}
++	if t.Failed() {
++		return
++	}
++	payload := struct {
++		Scope  string        `json:"scope"`
++		Device string        `json:"device"`
++		Shapes []shapeReport `json:"shapes"`
++	}{"Random canonical residues at production modulus and buffer shapes. Timer includes second-operand upload, OpenCL execution and readback. One warm-up pair and six measured pairs, alternating order.", "RX 5700 XT", measured}
++	data, err := json.MarshalIndent(payload, "", "  ")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(os.Getenv("RADEON_MONTGOMERY_DOT_REPORT"), append(data, '\n'), 0o600); err != nil {
++		t.Fatal(err)
++	}
++}

@@ -13,8 +13,6 @@
   "mask_l1_error_from_one_hot": 1.3254363545834765e-06,
   "mask_mass": 1.0000005877117448,
   "max_absolute_post_switch_error_in_digit_units": 7.539987564086914e-05,
-  "original_reply_rejected_on_replay": false,
-  "original_reply_matches_reference": true,
   "first_stage_different_from_reference": null,
   "stages": {
     "vocabulary_projection": 273,
@@ -33,5 +31,12 @@
       "reference_match": true
     }
   },
-  "full_shadow_trial_has_valid_projection_and_mask": true
+  "full_shadow_trial_has_valid_projection_and_mask": true,
+  "production_codec_reply_rejected": false,
+  "production_codec_matches_reference": true,
+  "fixture_sha256": "8319bf4f750844d3b4f1144c8ef7811fff03cb98da2a97f293664891fa9127d5",
+  "client_head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "plaintext_fixture_score_runner_up": 369,
+  "plaintext_fixture_top_two_score_gap": 0.00013012984210855182,
+  "two_token_mask_runner_up_weight_at_winner_interval_edge": 0.0026041666666666665
 }

@@ -44,7 +44,8 @@
             "control_seconds": 0.005786743,
             "candidate_seconds": 0.004550814
           }
-        ]
+        ],
+        "distinct_residue_positions": 917504
       },
       {
         "name": "factored_bootstrap_gadget",
@@ -111,7 +112,8 @@
             "control_seconds": 0.014529821,
             "candidate_seconds": 0.013774532
           }
-        ]
+        ],
+        "distinct_residue_positions": 4194304
       }
     ]
   },
@@ -119,8 +121,6 @@
     "scope": "Complete packed channel path using six distinct trained activations and one key set. Timed from packed evaluation start through the output ciphertext. Encoding setup and client checks are outside the timer.",
     "ring_degree": 65536,
     "fixture_sha256": "8d9fe40053ae39e1fa7819392ed90ecae70f20f2b322dc4d36413bdeb274f60c",
-    "groups_per_arm": 64,
-    "reference_values_per_arm": 1024,
     "ciphertexts_matched_in_all_pairs": true,
     "candidate_faster_pairs": 4,
     "latency_result": "inconclusive",
@@ -161,6 +161,8 @@
         "candidate_seconds": 4.830140702,
         "max_abs_reference_error": 7.46e-08
       }
-    ]
+    ],
+    "groups_per_activation_per_arm": 64,
+    "reference_values_per_activation_per_arm": 1024
   }
 }
