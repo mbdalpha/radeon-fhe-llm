@@ -1,0 +1,737 @@
+diff --git a/ckks/selector_routed_radeon_test.go b/ckks/selector_routed_radeon_test.go
+new file mode 100644
+index 0000000..5881dbb
+--- /dev/null
++++ b/ckks/selector_routed_radeon_test.go
+@@ -0,0 +1,711 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/json"
++	"fmt"
++	"math"
++	"os"
++	"path/filepath"
++	"runtime/debug"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++// The routed selector packs 256 token groups of 256 slots.
++const (
++	routedGroups    = 256
++	routedLogGroups = 8
++	routedBoosts    = 2
++	routedReserve   = 5
++	routedLogitGain = 32
++)
++
++type routedRadeonProfile struct {
++	GroupGains   []int   `json:"group_gains"`
++	LocalGains   []int   `json:"local_gains"`
++	GroupBoosts  []int   `json:"group_boosts"`
++	LocalBoosts  []int   `json:"local_boosts"`
++	PaddingScore float64 `json:"padding_score"`
++	ScoreFixture string  `json:"score_fixture_sha256"`
++}
++
++// radeonRefreshStage is one GPU refresh context during one arm.
++type radeonRefreshStage struct {
++	boot     *bootstrapping.Evaluator
++	logSlots int
++	gadget   *gadgetGPUEvaluator
++	moddown  *gpuModDown
++
++	OpenSeconds    float64 `json:"open_seconds"`
++	Refreshes      int     `json:"refreshes"`
++	RefreshSeconds float64 `json:"refresh_seconds"`
++	KeySwitches    int     `json:"gpu_key_switches"`
++	ModDowns       int     `json:"gpu_mod_down"`
++	Fallbacks      int     `json:"mod_down_fallbacks"`
++	ModUps         int     `json:"mod_up_calls"`
++	Failure        string  `json:"failure,omitempty"`
++}
++
++func (s *radeonRefreshStage) open(device string) error {
++	started := time.Now()
++	moddown, err := openModDown(device, s.boot.BootstrappingParameters, false)
++	if err != nil {
++		return err
++	}
++	s.gadget = &gadgetGPUEvaluator{Evaluator: s.boot.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	s.moddown = moddown
++	s.boot.DFTEvaluator.LTEvaluator = lintrans.NewEvaluator(&modulusDownEvaluator{
++		gadgetGPUEvaluator: s.gadget, moddown: moddown,
++	})
++	s.boot.ModUpMeasurement = &bootstrapping.ModUpMeasurement{}
++	s.OpenSeconds += time.Since(started).Seconds()
++	return nil
++}
++
++func (s *radeonRefreshStage) close() {
++	if s.moddown == nil {
++		return
++	}
++	s.KeySwitches, s.ModDowns, s.Fallbacks = s.gadget.calls, s.moddown.calls, s.moddown.fallbacks
++	s.ModUps = s.boot.ModUpMeasurement.Calls
++	if s.moddown.failure != nil {
++		s.Failure = s.moddown.failure.Error()
++	}
++	s.gadget.close()
++	s.moddown.close()
++	s.gadget, s.moddown = nil, nil
++}
++
++func (s *radeonRefreshStage) problem(name string) string {
++	if s.Failure == "" && s.Fallbacks == 0 && s.Refreshes > 0 && s.KeySwitches > 0 && s.ModDowns > 0 && s.ModUps == s.Refreshes {
++		return ""
++	}
++	return fmt.Sprintf("%s refresh context: %d refreshes, %d key switches, %d modulus-downs, %d fallbacks, %d modulus-ups, failure %q",
++		name, s.Refreshes, s.KeySwitches, s.ModDowns, s.Fallbacks, s.ModUps, s.Failure)
++}
++
++// routedArmRefresh follows autonomousSelector.selectToken. Wide refreshes
++// come first, and the first narrow refresh closes the wide context.
++type routedArmRefresh struct {
++	eval         *ckks.Evaluator
++	device       string
++	wide, sparse radeonRefreshStage
++	narrowed     bool
++}
++
++func (r *routedArmRefresh) refresh(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	stage := &r.wide
++	if input.LogDimensions.Cols <= r.sparse.logSlots {
++		if !r.narrowed {
++			r.wide.close()
++			r.narrowed = true
++		}
++		stage = &r.sparse
++	} else if r.narrowed {
++		return nil, fmt.Errorf("selector expanded after entering the sparse refresh context")
++	}
++	if stage.moddown == nil {
++		if err := stage.open(r.device); err != nil {
++			return nil, err
++		}
++	}
++	periodic := input.CopyNew()
++	periodic.LogDimensions.Cols = stage.logSlots
++	started := time.Now()
++	fresh, err := refreshCiphertext(r.eval, stage.boot, periodic)
++	stage.RefreshSeconds += time.Since(started).Seconds()
++	stage.Refreshes++
++	if err != nil {
++		return nil, err
++	}
++	if stage.moddown.failure != nil {
++		return nil, stage.moddown.failure
++	}
++	fresh.LogDimensions = input.LogDimensions
++	return fresh, nil
++}
++
++func (r *routedArmRefresh) close() {
++	r.wide.close()
++	r.sparse.close()
++}
++
++type routedArmReport struct {
++	Arm               string             `json:"arm"`
++	Passed            bool               `json:"passed"`
++	Failures          []string           `json:"failures,omitempty"`
++	Seconds           float64            `json:"seconds"`
++	ProjectionSeconds float64            `json:"projection_seconds"`
++	SelectionSeconds  float64            `json:"selection_seconds"`
++	ReplySeconds      float64            `json:"reply_seconds"`
++	FeedbackSeconds   float64            `json:"feedback_seconds"`
++	ProjectionGroups  int                `json:"projection_gpu_groups"`
++	FeedbackGroups    int                `json:"feedback_gpu_groups"`
++	Wide              radeonRefreshStage `json:"wide_refresh"`
++	Sparse            radeonRefreshStage `json:"sparse_refresh"`
++	Routed            *routedRefreshes   `json:"routed_refreshes,omitempty"`
++	ScoreError        float64            `json:"max_projected_score_error"`
++	ScoreToken        int                `json:"projected_argmax_token"`
++	MaskToken         int                `json:"mask_argmax_token"`
++	MaskL1            float64            `json:"mask_l1_error"`
++	MaskPadding       float64            `json:"maximum_padding_weight"`
++	MaskLevel         int                `json:"mask_level"`
++	ReplyToken        int                `json:"reply_token"`
++	ReplyBytes        int                `json:"reply_bytes"`
++	ReplyDigitError   float64            `json:"maximum_reply_digit_error"`
++	Feedback          valueError         `json:"feedback_error"`
++	FeedbackValues    int                `json:"feedback_values_checked"`
++}
++
++type routedSelectorArm struct {
++	name     string
++	scores   *projection  // paired head in this arm's slot order
++	feedback *projection  // tied embeddings in this arm's mask order
++	order    []int        // token at lane*slots+slot, headVocabulary for padding
++	imagSign float64      // sign of the second token lane in the projected scores
++	padding  []complex128 // public level-zero scores for padded slots, or nil
++	choose   func(scores *rlwe.Ciphertext, r *routedArmRefresh, report *routedArmReport) ([2]*rlwe.Ciphertext, error)
++}
++
++// orderedTokenReply is autonomousSelector.compactReply with each mask
++// slot's token read from order, so reordered masks keep their token IDs.
++func orderedTokenReply(eval *ckks.Evaluator, replyParams ckks.Parameters, switchReply *rlwe.EvaluationKey,
++	masks [2]*rlwe.Ciphertext, order []int,
++) (*rlwe.Ciphertext, error) {
++	params := *eval.GetParameters()
++	encoder := ckks.NewEncoder(params)
++	var components [2]*rlwe.Ciphertext
++	for lane, mask := range masks {
++		if 2*mask.Slots() != len(order) || mask.Level() < 1 {
++			return nil, fmt.Errorf("mask lane %d has %d slots at level %d", lane, mask.Slots(), mask.Level())
++		}
++		mask = eval.DropLevelNew(mask, mask.Level()-1)
++		pt := ckks.NewPlaintext(params, 1)
++		pt.LogDimensions = mask.LogDimensions
++		pt.Scale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[1])).Div(mask.Scale)
++		weights := make([]complex128, mask.Slots())
++		for i := range weights {
++			if token := order[lane*len(weights)+i]; token < headVocabulary {
++				weights[i] = replyDigits(token)
++			}
++		}
++		if err := encoder.Encode(weights, pt); err != nil {
++			return nil, err
++		}
++		product, err := multiplyRescale(eval, mask, pt)
++		if err != nil {
++			return nil, err
++		}
++		components[lane] = product
++	}
++	reply, err := eval.AddNew(components[0], components[1])
++	if err != nil {
++		return nil, err
++	}
++	for offset := 1; offset < reply.Slots(); offset *= 2 {
++		rotated, err := eval.RotateNew(reply, offset)
++		if err != nil {
++			return nil, err
++		}
++		if err := eval.Add(reply, rotated, reply); err != nil {
++			return nil, err
++		}
++	}
++	reply.LogDimensions.Cols = 0
++	if !reply.Scale.InDelta(replyParams.DefaultScale(), 30) {
++		return nil, fmt.Errorf("compact reply did not reach the reply scale")
++	}
++	reply.Scale = replyParams.DefaultScale()
++	compact := ckks.NewCiphertext(replyParams, 1, 0)
++	if err := eval.ApplyEvaluationKey(reply, switchReply, compact); err != nil {
++		return nil, err
++	}
++	return compact, nil
++}
++
++func TestRadeonProjectedRoutedSelector(t *testing.T) {
++	report := os.Getenv("RADEON_ROUTED_RADEON_REPORT")
++	profilePath := os.Getenv("RADEON_ROUTED_RADEON_PROFILE")
++	if report == "" || profilePath == "" {
++		t.Skip("set RADEON_ROUTED_RADEON_PROFILE and RADEON_ROUTED_RADEON_REPORT for the Radeon selector pair")
++	}
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	f := readSelectorHandoffFixture(t)
++	rawProfile, err := os.ReadFile(profilePath)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var profile routedRadeonProfile
++	if err := json.Unmarshal(rawProfile, &profile); err != nil {
++		t.Fatal(err)
++	}
++	for _, boosts := range []*[]int{&profile.GroupBoosts, &profile.LocalBoosts} {
++		if *boosts == nil {
++			*boosts = slices.Repeat([]int{routedBoosts}, routedLogGroups)
++		}
++	}
++	inRange := func(values []int, low, high int) bool {
++		return len(values) == routedLogGroups && !slices.ContainsFunc(values, func(v int) bool { return v < low || v > high })
++	}
++	if profile.ScoreFixture != f.digest || !isFinite(profile.PaddingScore) || profile.PaddingScore >= slices.Min(f.scores) ||
++		!inRange(profile.GroupGains, 1, math.MaxInt) || !inRange(profile.LocalGains, 1, math.MaxInt) ||
++		!inRange(profile.GroupBoosts, 0, routedBoosts) || !inRange(profile.LocalBoosts, 0, routedBoosts) {
++		t.Fatal("routing profile does not match the score fixture")
++	}
++	comparisons := func(gains, boosts []int) []vocabularyComparison {
++		stages := make([]vocabularyComparison, len(gains))
++		for i, gain := range gains {
++			stages[i] = vocabularyComparison{gain: gain, boosts: boosts[i]}
++		}
++		return stages
++	}
++	groupStages := comparisons(profile.GroupGains, profile.GroupBoosts)
++	localStages := comparisons(profile.LocalGains, profile.LocalBoosts)
++
++	const device = "RX 5700 XT"
++	p, head := f.projection, f.head
++	params := p.params
++	slots := params.MaxSlots()
++	if p.slots != slots || 2*slots != routedGroups*routedGroups {
++		t.Fatal("the routed layout needs one full-slot paired score ciphertext")
++	}
++	// Balanced sorted groups. Real lanes hold groups 0-127 and the
++	// imaginary lanes hold groups 128-255, slot g*256+l within each lane.
++	identity, grouped := make([]int, 2*slots), make([]int, 2*slots)
++	for i := range identity {
++		identity[i] = min(i, headVocabulary)
++	}
++	groupScores := make([]float64, routedGroups)
++	extra := headVocabulary % routedGroups
++	next := 0
++	for group := range routedGroups {
++		size := headVocabulary / routedGroups
++		if group < extra {
++			size++
++		}
++		start := group/(routedGroups/2)*slots + group%(routedGroups/2)*routedGroups
++		groupScores[group] = math.Inf(-1)
++		for local := range routedGroups {
++			token := headVocabulary
++			if local < size {
++				token = next + local
++				groupScores[group] = max(groupScores[group], f.scores[token])
++			}
++			grouped[start+local] = token
++		}
++		next += size
++	}
++	if next != headVocabulary {
++		t.Fatal("the routed groups do not cover the vocabulary")
++	}
++	padding := make([]complex128, slots)
++	for slot := range padding {
++		var lanes [2]float64
++		for lane := range lanes {
++			if grouped[lane*slots+slot] == headVocabulary {
++				lanes[lane] = profile.PaddingScore
++			}
++		}
++		padding[slot] = complex(lanes[0], -lanes[1])
++	}
++	scoreWeight := func(token, channel int) float64 {
++		if token >= headVocabulary {
++			return 0
++		}
++		return float64(head.weights[token*blockWidth+channel]) * float64(head.gain[channel]) / selectorScoreDivisor
++	}
++	routedScores := *p
++	routedScores.streamedWeights = func(row, source int) complex128 {
++		channel := source & (blockWidth - 1)
++		return complex(scoreWeight(grouped[row], channel), -scoreWeight(grouped[slots+row], channel))
++	}
++	feedback, err := prepareEmbeddingFeedback(params, head)
++	if err != nil {
++		t.Fatal(err)
++	}
++	feedback.level = 1
++	tied := func(token, channel int) float64 {
++		if token >= headVocabulary {
++			return 0
++		}
++		return float64(head.weights[token*blockWidth+channel])
++	}
++	routedFeedback := *feedback
++	routedFeedback.streamedWeights = func(row, source int) complex128 {
++		channel := row & (blockWidth - 1)
++		return complex(tied(grouped[source], channel), -tied(grouped[slots+source], channel)) / 2
++	}
++
++	encoder := ckks.NewEncoder(params)
++	_, steps := routeBroadcasts(16)
++	factors := make([]lintrans.LinearTransformation, len(steps))
++	const broadcastLevel = 4
++	for i, step := range steps {
++		if factors[i], err = step.encode(params, encoder, broadcastLevel-i); err != nil {
++			t.Fatal(err)
++		}
++	}
++	// Selector keys from planAutonomousKeys without the block circuit keys,
++	// plus the group broadcast.
++	residual := seededKeyPlan{relinearization: params.MaxLevelQ(), rotations: map[uint64]int{
++		params.GaloisElementForComplexConjugation(): params.MaxLevelQ(),
++	}}
++	for offset := 1; offset < slots; offset *= 2 {
++		residual.rotations[params.GaloisElement(offset)] = params.MaxLevelQ()
++	}
++	for _, element := range p.galoisElements() {
++		residual.rotations[element] = max(residual.rotations[element], vocabularyProjectionLevel)
++	}
++	selectorKeys := len(residual.rotations)
++	for _, factor := range factors {
++		for _, element := range factor.GaloisElements(params) {
++			residual.rotations[element] = max(residual.rotations[element], factor.LevelQ)
++		}
++	}
++	broadcastKeys := len(residual.rotations) - selectorKeys
++
++	keygen := rlwe.NewKeyGenerator(params)
++	secret := keygen.GenSecretKeyNew()
++	sparseSettings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyPlan, err := planAutonomousKeys(params, sparseSettings)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyDirectory := filepath.Dir(report)
++	residualKeys := seededKeySet(params, secret, residual)
++	residualMapping, err := mapSeededKeyExpansion(keyDirectory, residualKeys, params, residual, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		if err := residualMapping.close(); err != nil {
++			t.Error(err)
++		}
++	})
++	refreshKeys, err := seededBootstrapKeys(sparseSettings, secret, keyPlan.refresh)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refreshMapping, err := mapSeededKeyExpansion(keyDirectory, refreshKeys.MemEvaluationKeySet,
++		sparseSettings.BootstrappingParameters, keyPlan.refresh, true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() {
++		if err := refreshMapping.close(); err != nil {
++			t.Error(err)
++		}
++	})
++	t.Logf("routed selector pair mapped %d residual and %d refresh key bytes", len(residualMapping), len(refreshMapping))
++	eval := ckks.NewEvaluator(params, residualKeys)
++	newBoot := func(settings bootstrapping.Parameters) *bootstrapping.Evaluator {
++		t.Helper()
++		boot, err := bootstrapping.NewEvaluator(settings, refreshKeys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := boot.CombineSparseSwitchKey(); err != nil {
++			t.Fatal(err)
++		}
++		return boot
++	}
++	wideBoot, sparseBoot := newBoot(keyPlan.full), newBoot(sparseSettings)
++	replySecret := rlwe.NewKeyGenerator(keyPlan.reply).GenSecretKeyNew()
++	switchReply := newAutonomousReplySwitch(params, secret, replySecret)
++	replyEncoder, replyDecryptor := ckks.NewEncoder(keyPlan.reply), rlwe.NewDecryptor(keyPlan.reply, replySecret)
++	encryptor, client := rlwe.NewEncryptor(params, secret), rlwe.NewDecryptor(params, secret)
++	encrypt := func(values []float64, level, logSlots int) *rlwe.Ciphertext {
++		t.Helper()
++		plain := ckks.NewPlaintext(params, level)
++		plain.LogDimensions.Cols = logSlots
++		if err := encoder.Encode(values, plain); err != nil {
++			t.Fatal(err)
++		}
++		ct, err := encryptor.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return ct
++	}
++	hidden := encrypt(f.hidden, p.level, blockLogSlots)
++	groupInput := encrypt(groupScores, 0, routedLogGroups)
++
++	runArm := func(arm routedSelectorArm) routedArmReport {
++		t.Helper()
++		result := routedArmReport{Arm: arm.name, ScoreToken: -1, MaskToken: -1, ReplyToken: -1}
++		fail := func(format string, args ...any) {
++			result.Failures = append(result.Failures, fmt.Sprintf(format, args...))
++		}
++		r := &routedArmRefresh{eval: eval, device: device,
++			wide:   radeonRefreshStage{boot: wideBoot, logSlots: params.LogMaxSlots()},
++			sparse: radeonRefreshStage{boot: sparseBoot, logSlots: blockLogSlots}}
++		var scores, reply, embedding *rlwe.Ciphertext
++		var masks [2]*rlwe.Ciphertext
++		debug.FreeOSMemory()
++		started := time.Now()
++		err := func() error {
++			gpu, err := openGPU(device, params.N(), p.level+1, p.baby, 2*p.slots)
++			if err != nil {
++				return fmt.Errorf("open projection: %w", err)
++			}
++			defer gpu.close()
++			phase := time.Now()
++			var stats projectionStats
++			scores, stats, err = arm.scores.pairedLogits(eval, hidden, params.DefaultScale(), gpu, false)
++			if err == nil && arm.padding != nil {
++				err = eval.Add(scores, arm.padding, scores)
++			}
++			result.ProjectionSeconds = time.Since(phase).Seconds()
++			result.ProjectionGroups = len(stats.GroupSeconds)
++			if err != nil {
++				return fmt.Errorf("project scores: %w", err)
++			}
++			phase = time.Now()
++			masks, err = arm.choose(scores, r, &result)
++			result.SelectionSeconds = time.Since(phase).Seconds()
++			if err != nil {
++				return fmt.Errorf("select token: %w", err)
++			}
++			phase = time.Now()
++			reply, err = orderedTokenReply(eval, keyPlan.reply, switchReply, masks, arm.order)
++			result.ReplySeconds = time.Since(phase).Seconds()
++			if err != nil {
++				return fmt.Errorf("compact reply: %w", err)
++			}
++			phase = time.Now()
++			projector := *arm.feedback
++			projector.weightScale = params.DefaultScale().Mul(rlwe.NewScale(params.Q()[projector.level])).Div(masks[0].Scale)
++			embedding, stats, err = projector.embeddingFeedback(eval, masks, gpu, false)
++			result.FeedbackSeconds = time.Since(phase).Seconds()
++			result.FeedbackGroups = len(stats.GroupSeconds)
++			if err != nil {
++				return fmt.Errorf("embedding feedback: %w", err)
++			}
++			return nil
++		}()
++		result.Seconds = time.Since(started).Seconds()
++		r.close()
++		result.Wide, result.Sparse = r.wide, r.sparse
++		if err != nil {
++			fail("%v", err)
++		}
++		for _, problem := range []string{result.Wide.problem("wide"), result.Sparse.problem("sparse")} {
++			if problem != "" {
++				fail("%s", problem)
++			}
++		}
++		if groups := p.inputs / p.baby; result.ProjectionGroups != groups || result.FeedbackGroups != groups {
++			fail("score projection ran %d and feedback ran %d of %d GPU groups", result.ProjectionGroups, result.FeedbackGroups, groups)
++		}
++
++		if scores != nil {
++			values := make([]complex128, slots)
++			if err := encoder.Decode(client.DecryptNew(scores), values); err != nil {
++				t.Fatal(err)
++			}
++			best := math.Inf(-1)
++			for slot, paired := range values {
++				for lane, got := range [2]float64{real(paired), arm.imagSign * imag(paired)} {
++					token, want := arm.order[lane*slots+slot], 0.0
++					if token < headVocabulary {
++						want = f.scores[token]
++						if got > best {
++							best, result.ScoreToken = got, token
++						}
++					} else if arm.padding != nil {
++						want = [2]float64{real(arm.padding[slot]), arm.imagSign * imag(arm.padding[slot])}[lane]
++					}
++					result.ScoreError = max(result.ScoreError, math.Abs(got-want))
++				}
++			}
++			if result.ScoreToken != f.token {
++				fail("projected scores rank token %d first, want %d", result.ScoreToken, f.token)
++			}
++		}
++		if masks[0] != nil && masks[1] != nil && masks[0].Slots() == slots && masks[1].Slots() == slots {
++			result.MaskLevel = min(masks[0].Level(), masks[1].Level())
++			top := math.Inf(-1)
++			for lane, mask := range masks {
++				weights := make([]float64, slots)
++				if err := encoder.Decode(client.DecryptNew(mask), weights); err != nil {
++					t.Fatal(err)
++				}
++				for slot, weight := range weights {
++					token, want := arm.order[lane*slots+slot], 0.0
++					if token == f.token {
++						want = 1
++					}
++					result.MaskL1 += math.Abs(weight - want)
++					if token >= headVocabulary {
++						result.MaskPadding = max(result.MaskPadding, math.Abs(weight))
++					}
++					if weight > top {
++						top, result.MaskToken = weight, token
++					}
++				}
++			}
++		}
++		if result.MaskToken != f.token {
++			fail("selection mask ranks token %d first, want %d", result.MaskToken, f.token)
++		}
++		if reply != nil {
++			result.ReplyBytes = reply.BinarySize()
++			decoded := make([]complex128, 1)
++			if err := replyEncoder.Decode(replyDecryptor.DecryptNew(reply), decoded); err != nil {
++				t.Fatal(err)
++			}
++			delta := decoded[0] - replyDigits(f.token)
++			result.ReplyDigitError = replyDigitBase * max(math.Abs(real(delta)), math.Abs(imag(delta)))
++			if token, err := parseReplyDigits(decoded[0]); err != nil {
++				fail("compact reply rejected: %v", err)
++			} else {
++				result.ReplyToken = token
++			}
++		}
++		if result.ReplyToken != f.token {
++			fail("compact reply decoded token %d, want %d", result.ReplyToken, f.token)
++		}
++		if embedding != nil {
++			if embedding.Level() != 0 || !embedding.Scale.Equal(params.DefaultScale()) {
++				fail("feedback at level %d did not reach the block scale", embedding.Level())
++			} else if gap, err := checkBlockValues(encoder, client, embedding, head.embed(f.token), math.Inf(1), math.Inf(1)); err != nil {
++				fail("feedback check: %v", err)
++			} else {
++				result.Feedback, result.FeedbackValues = gap, blockWidth
++				if gap.MaxAbsolute >= 2e-6 {
++					fail("feedback error %.9g exceeds 2e-6", gap.MaxAbsolute)
++				}
++			}
++		}
++		t.Logf("%s: %.3f s, reply token %d, feedback error %.9g, %d failures",
++			arm.name, result.Seconds, result.ReplyToken, result.Feedback.MaxAbsolute, len(result.Failures))
++		return result
++	}
++
++	baseline := runArm(routedSelectorArm{
++		name: "full_selector", scores: p, feedback: feedback, order: identity, imagSign: 1,
++		choose: func(scores *rlwe.Ciphertext, r *routedArmRefresh, _ *routedArmReport) ([2]*rlwe.Ciphertext, error) {
++			tournament := newVocabularyTournament(params, eval, r.refresh)
++			stages := shortVocabularyComparisons()
++			tournament.stages = stages[:]
++			return tournament.selectMasks(scores, headVocabulary)
++		},
++	})
++	candidate := runArm(routedSelectorArm{
++		name: "routed_selector", scores: &routedScores, feedback: &routedFeedback, order: grouped, imagSign: -1, padding: padding,
++		choose: func(scores *rlwe.Ciphertext, r *routedArmRefresh, result *routedArmReport) ([2]*rlwe.Ciphertext, error) {
++			var masks [2]*rlwe.Ciphertext
++			calls := &routedRefreshes{}
++			result.Routed = calls
++			counted := func(count *int) func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++				return func(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					*count++
++					return r.refresh(input)
++				}
++			}
++			// Refresh the paired scores with the baseline lane-split gain
++			// before the first narrow comparison closes the wide context.
++			amplified, err := eval.MulNew(scores, routedLogitGain)
++			if err != nil {
++				return masks, err
++			}
++			paired, err := counted(&calls.WideScores)(amplified)
++			if err != nil {
++				return masks, fmt.Errorf("refresh paired vocabulary scores: %w", err)
++			}
++			paired.Scale = paired.Scale.Mul(rlwe.NewScale(routedLogitGain))
++			groups := newVocabularyTournament(params, eval, counted(&calls.GroupFold))
++			groups.stages = groupStages
++			groupMask, err := selectRealScores(groups, groupInput, routedReserve)
++			if err != nil {
++				return masks, fmt.Errorf("select vocabulary group: %w", err)
++			}
++			if groupMask.Level() < factors[0].LevelQ {
++				if groupMask, err = counted(&calls.GroupMask)(groupMask); err != nil {
++					return masks, fmt.Errorf("restore group mask levels: %w", err)
++				}
++			}
++			gate, err := broadcastMask(eval, groupMask, factors)
++			if err != nil {
++				return masks, fmt.Errorf("expand selected group: %w", err)
++			}
++			if paired.Level() <= gate.Level() {
++				return masks, fmt.Errorf("paired scores leave no scale adjustment level")
++			}
++			target := params.DefaultScale()
++			if err := eval.SetScale(paired, target.Mul(rlwe.NewScale(params.Q()[gate.Level()])).Div(gate.Scale)); err != nil {
++				return masks, fmt.Errorf("set routed score product scale: %w", err)
++			}
++			local, err := weightedLocalScores(eval, gate, paired, routedGroups)
++			if err != nil {
++				return masks, fmt.Errorf("form local encrypted scores: %w", err)
++			}
++			if !local.Scale.InDelta(target, 30) {
++				return masks, fmt.Errorf("routed scores did not reach the default scale")
++			}
++			local.Scale = target
++			local.LogDimensions.Cols = routedLogGroups
++			tokens := newVocabularyTournament(params, eval, counted(&calls.LocalFold))
++			tokens.stages = localStages
++			localMask, err := selectRealScores(tokens, local, routedReserve)
++			if err != nil {
++				return masks, fmt.Errorf("select local token: %w", err)
++			}
++			return vocabularyMask(eval, gate, localMask)
++		},
++	})
++	if calls := candidate.Routed; calls == nil || calls.WideScores != 1 || calls.GroupFold == 0 || calls.LocalFold == 0 {
++		candidate.Failures = append(candidate.Failures, "the routed arm did not refresh once wide and in both tournaments")
++	}
++	baseline.Passed, candidate.Passed = len(baseline.Failures) == 0, len(candidate.Failures) == 0
++	passed := baseline.Passed && candidate.Passed
++
++	result := map[string]any{
++		"scope": "One trained block-23 row 5 activation, encrypted once and projected on the Radeon by both arms. " +
++			"The baseline runs the shorter full selector over the paired token-order scores. The candidate projects the same head into " +
++			"256 balanced token-ID groups of 256 slots, selects a group from oracle group scores, then a token from the routed encrypted scores. " +
++			"Both arms end with the compact ring-switched reply and tied-embedding feedback.",
++		"fixture_sha256": f.digest, "profile_sha256": fmt.Sprintf("%x", sha256.Sum256(rawProfile)),
++		"expected_token": f.token, "score_margin": f.margin,
++		"ring_degree": params.N(), "paired_slots": slots, "vocabulary": headVocabulary,
++		"groups": routedGroups, "group_width": routedGroups,
++		"groups_with_197_tokens": extra, "groups_with_196_tokens": routedGroups - extra,
++		"padding_score": profile.PaddingScore, "group_gains": profile.GroupGains, "local_gains": profile.LocalGains,
++		"group_boosts": profile.GroupBoosts, "local_boosts": profile.LocalBoosts,
++		"comparison_reserve": routedReserve, "wide_score_refresh_gain": routedLogitGain,
++		"broadcast": broadcastShape(steps), "broadcast_input_levels": []int{factors[0].LevelQ, factors[1].LevelQ},
++		"broadcast_rotation_keys_added": broadcastKeys,
++		"group_score_source":            "offline exact maximum of the fixture scores in each group, encrypted at level zero",
++		"timed": "projection GPU context, head projection, padding, both refresh contexts with every refresh, every comparison, " +
++			"group broadcast, compact reply with ring switch, and tied-embedding feedback",
++		"excluded_from_timing": []string{
++			"oracle group affine projection and encryption of its scores",
++			"key generation and mapping", "broadcast transform encoding", "client decryption checks",
++			"closing the final sparse refresh context",
++		},
++		"factored_bootstrap": true, "residual_key_bytes": len(residualMapping), "refresh_key_bytes": len(refreshMapping),
++		"arm_order": []string{baseline.Arm, candidate.Arm},
++		"baseline":  baseline, "candidate": candidate,
++		"passed": passed,
++	}
++	if passed {
++		result["baseline_seconds_over_candidate_seconds"] = baseline.Seconds / candidate.Seconds
++	}
++	if err := writeJSONReport(report, result); err != nil {
++		t.Fatal(err)
++	}
++	if !passed {
++		t.Fatalf("selector pair failed: baseline %v, candidate %v", baseline.Failures, candidate.Failures)
++	}
++}
+diff --git a/ckks/selector_score_handoff_test.go b/ckks/selector_score_handoff_test.go
+index 00a37a0..1cc7694 100644
+--- a/ckks/selector_score_handoff_test.go
++++ b/ckks/selector_score_handoff_test.go
+@@ -18,6 +18,7 @@ const selectorScoreDivisor = 64
+ 
+ type selectorHandoffFixture struct {
+ 	projection *projection
++	head       clientHead
+ 	hidden     []float64
+ 	scores     []float64
+ 	token      int
+@@ -78,6 +79,7 @@ func readSelectorHandoffFixture(t *testing.T) selectorHandoffFixture {
+ 	}
+ 	return selectorHandoffFixture{
+ 		projection: projection,
++		head:       head,
+ 		hidden:     fixture.samples[tightestFixtureRow].output,
+ 		scores:     scores,
+ 		token:      token,

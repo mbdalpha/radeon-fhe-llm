@@ -1,0 +1,193 @@
+{
+  "arm_order": [
+    "full_selector",
+    "routed_selector"
+  ],
+  "baseline": {
+    "arm": "full_selector",
+    "passed": true,
+    "seconds": 592.119717632,
+    "projection_seconds": 15.604430943,
+    "selection_seconds": 560.936152473,
+    "reply_seconds": 0.422451005,
+    "feedback_seconds": 15.041856197,
+    "projection_gpu_groups": 32,
+    "feedback_gpu_groups": 32,
+    "wide_refresh": {
+      "open_seconds": 0.041236094,
+      "refreshes": 11,
+      "refresh_seconds": 234.533815495,
+      "gpu_key_switches": 462,
+      "gpu_mod_down": 594,
+      "mod_down_fallbacks": 0,
+      "mod_up_calls": 11
+    },
+    "sparse_refresh": {
+      "open_seconds": 0.027832349,
+      "refreshes": 17,
+      "refresh_seconds": 245.39320836799993,
+      "gpu_key_switches": 374,
+      "gpu_mod_down": 578,
+      "mod_down_fallbacks": 0,
+      "mod_up_calls": 17
+    },
+    "max_projected_score_error": 1.773036518546052E-7,
+    "projected_argmax_token": 247,
+    "mask_argmax_token": 247,
+    "mask_l1_error": 0.0000019035893017087376,
+    "maximum_padding_weight": 1.4251354018955408E-10,
+    "mask_level": 1,
+    "reply_token": 247,
+    "reply_bytes": 131390,
+    "maximum_reply_digit_error": 0.0008048489689826965,
+    "feedback_error": {
+      "max_absolute": 8.079574770961107E-7,
+      "relative_rms": 0.000020246206673118434
+    },
+    "feedback_values_checked": 1024
+  },
+  "broadcast": {
+    "diagonals_by_stage": [
+      31,
+      31
+    ],
+    "logical_slots_by_stage": [
+      4096,
+      32768
+    ],
+    "broadcast_levels": 2
+  },
+  "broadcast_input_levels": [
+    4,
+    3
+  ],
+  "broadcast_rotation_keys_added": 10,
+  "candidate": {
+    "arm": "routed_selector",
+    "passed": false,
+    "failures": [
+      "feedback error 6.54218463e-06 exceeds 2e-6"
+    ],
+    "seconds": 532.087901575,
+    "projection_seconds": 16.779981046,
+    "selection_seconds": 500.430672554,
+    "reply_seconds": 0.342601348,
+    "feedback_seconds": 14.526923742,
+    "projection_gpu_groups": 32,
+    "feedback_gpu_groups": 32,
+    "wide_refresh": {
+      "open_seconds": 0.035341903,
+      "refreshes": 1,
+      "refresh_seconds": 22.74103954,
+      "gpu_key_switches": 42,
+      "gpu_mod_down": 54,
+      "mod_down_fallbacks": 0,
+      "mod_up_calls": 1
+    },
+    "sparse_refresh": {
+      "open_seconds": 0.025177597,
+      "refreshes": 28,
+      "refresh_seconds": 400.72647576099996,
+      "gpu_key_switches": 616,
+      "gpu_mod_down": 952,
+      "mod_down_fallbacks": 0,
+      "mod_up_calls": 28
+    },
+    "routed_refreshes": {
+      "paired_score_refreshes": 1,
+      "group_comparison_refreshes": 14,
+      "group_mask_level_restorations": 1,
+      "local_comparison_refreshes": 13
+    },
+    "max_projected_score_error": 1.861484022068656E-7,
+    "projected_argmax_token": 247,
+    "mask_argmax_token": 247,
+    "mask_l1_error": 0.0003989868952779659,
+    "maximum_padding_weight": 3.6207898507592945E-9,
+    "mask_level": 1,
+    "reply_token": 247,
+    "reply_bytes": 131390,
+    "maximum_reply_digit_error": 0.0015940889716148376,
+    "feedback_error": {
+      "max_absolute": 0.0000065421846283941765,
+      "relative_rms": 0.00005140933601528585
+    },
+    "feedback_values_checked": 1024
+  },
+  "comparison_reserve": 5,
+  "excluded_from_timing": [
+    "oracle group affine projection and encryption of its scores",
+    "key generation and mapping",
+    "broadcast transform encoding",
+    "client decryption checks",
+    "closing the final sparse refresh context"
+  ],
+  "expected_token": 247,
+  "factored_bootstrap": true,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "group_boosts": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    2
+  ],
+  "group_gains": [
+    128,
+    128,
+    128,
+    256,
+    128,
+    256,
+    512,
+    512
+  ],
+  "group_score_source": "offline exact maximum of the fixture scores in each group, encrypted at level zero",
+  "group_width": 256,
+  "groups": 256,
+  "groups_with_196_tokens": 155,
+  "groups_with_197_tokens": 101,
+  "local_boosts": [
+    1,
+    1,
+    2,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "local_gains": [
+    32,
+    64,
+    64,
+    64,
+    128,
+    128,
+    128,
+    128
+  ],
+  "padding_score": -0.0078125,
+  "paired_slots": 32768,
+  "passed": false,
+  "profile_sha256": "233e69499e3a7229eee5b0be9443eace8e95c17f7a41fdb45e7b38141e475e3a",
+  "refresh_key_bytes": 9073328128,
+  "residual_key_bytes": 1774190592,
+  "ring_degree": 65536,
+  "scope": "One trained block-23 row 5 activation, encrypted once and projected on the Radeon by both arms. The baseline runs the shorter full selector over the paired token-order scores. The candidate projects the same head into 256 balanced token-ID groups of 256 slots, selects a group from oracle group scores, then a token from the routed encrypted scores. Both arms end with the compact ring-switched reply and tied-embedding feedback.",
+  "score_margin": 0.000022971780615756165,
+  "timed": "projection GPU context, head projection, padding, both refresh contexts with every refresh, every comparison, group broadcast, compact reply with ring switch, and tied-embedding feedback",
+  "vocabulary": 50277,
+  "wide_score_refresh_gain": 32,
+  "device": "AMD Radeon RX 5700 XT",
+  "fixture_role": "calibration",
+  "calibration_row_index": 5,
+  "held_out_rows_tested": 0,
+  "feedback_max_absolute_error_limit": 0.000002,
+  "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
+  "block_fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+  "score_archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9"
+}

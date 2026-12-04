@@ -76,7 +76,7 @@ The archive contains six calibration rows from the trained final-block fixture a
 
 The fixed gain of 128 passed one of four held-out rows in each of two vocabulary layouts. The other three rows exceeded the permitted polynomial interval. Fitting a power-of-two gain for each fold on the six calibration rows passed all four held-out rows in both layouts with two boost polynomials. Both layouts also passed the recorded perturbations to token scores and oracle group scores. A third boost gave no additional passes on these rows. [Full-width replay](radeon-router-score-replay.json)
 
-The CPU test encrypted the oracle group scores and reference local scores separately in 256-slot ciphertexts. It used the full evaluator's residual primes in a degree-512 ring and the reduced-ring bootstrap settings. All 16 masks passed, including masks from rows with the winner's gap reduced by 0.00002. The largest mask L1 error was 1.45 × 10⁻⁷. Each mask used 16 refreshes from level zero. Encrypted routing between the two comparisons at full degree and measured Radeon latency remain open. [CKKS mask checks](radeon-router-score-masks.json)
+The CPU test encrypted the oracle group scores and reference local scores separately in 256-slot ciphertexts. It used the full evaluator's residual primes in a degree-512 ring and the reduced-ring bootstrap settings. All 16 masks passed, including masks from rows with the winner's gap reduced by 0.00002. The largest mask L1 error was 1.45 × 10⁻⁷. Each mask used 16 refreshes from level zero. The full-degree device test uses the shorter schedule described below. [CKKS mask checks](radeon-router-score-masks.json)
 
 Use the score archive with the digest in the replay report. Store the six archived final-block rows in `calibration` and the four wider-normalization rows in `heldout`. Both arrays use original token-ID order and the divide-by-64 scale.
 
@@ -95,7 +95,7 @@ env RADEON_ROUTER_SCORE_FIXTURE="$run/router-vectors.json" \
 
 The level replay reproduces the mask level, reply level, and refresh counts of all 20 reduced-ring cases. At 256 groups of 256 scores, the factored layout with two boost polynomials per fold predicts one full-width refresh and 33 sparse refreshes. The sparse count includes one refresh to restore the group mask before broadcast. [Level replay and budget](radeon-routed-refresh-budget.json)
 
-The earlier Radeon selector run used the same archived activation planned for the device comparison. It recorded 545.4 seconds across 11 full-width and 17 sparse refreshes. At that run's mean refresh times, one full-width refresh and 32 sparse refreshes use roughly the same refresh budget. The conservative 33-sparse schedule estimates 555.9 seconds for refresh alone. The comparison excludes score projection, polynomial work outside refresh, mask broadcast, reply, and feedback. The routed schedule still needs a device measurement. [Measured Radeon baseline](radeon-short-comparisons-device.json)
+The earlier Radeon selector run used the same archived activation as the routed device comparison. It recorded 545.4 seconds across 11 full-width and 17 sparse refreshes. At that run's mean refresh times, one full-width refresh and 32 sparse refreshes use roughly the same refresh budget. The conservative 33-sparse schedule estimates 555.9 seconds for refresh alone. The estimate excludes score projection, polynomial work outside refresh, mask broadcast, reply, and feedback. [Measured Radeon baseline](radeon-short-comparisons-device.json)
 
 ```bash
 python results/plan-radeon-routed-refreshes.py \
@@ -110,7 +110,7 @@ The search tries 256 patterns with one or two boost polynomials per fold. It kee
 
 The selected schedules passed the four held-out rows in float64, including each recorded stress variant. All 16 independent degree-512 CKKS mask checks passed with the full evaluator's residual primes. The largest mask L1 error was 9.96 × 10⁻⁸. The measured group comparisons used 14 refreshes and the local comparisons used 13. Both previously used 16 from level zero. [Schedule and replay](radeon-router-boost-schedule.json) · [CKKS checks](radeon-router-boost-masks.json)
 
-The full-width factored level replay predicts one wide and 28 sparse refreshes, including a refresh to restore the group mask. At the measured Radeon reference means, that costs 475.4 seconds in refresh time. The conservative routed schedule estimates 555.9 seconds. The older selector recorded 545.4 seconds in refreshes. The shorter schedule has yet to run through the integrated Radeon pipeline.
+The full-width factored level replay predicts one wide and 28 sparse refreshes, including a refresh to restore the group mask. At the earlier Radeon reference means, that estimates 475.4 seconds in refresh time.
 
 ```bash
 python results/screen-radeon-router-boost-schedule.py \
@@ -123,6 +123,21 @@ env RADEON_ROUTER_SCORE_FIXTURE="$run/router-boost-vectors.json" \
 	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$run/evaluator.mod" -run '^TestRoutedRealScoreMasks$' .
 ```
+
+## Check routed feedback on Radeon
+
+The RX 5700 XT ran both selectors on the same freshly encrypted block-23 activation and projected all 50,277 vocabulary scores. Both decoded the reference token from a 131,390-byte compact reply. The routed feedback exceeded the maximum absolute error limit of 2 × 10⁻⁶ across the 1,024 embedding values.
+
+| Selector | Elapsed time | Wide refreshes | Sparse refreshes | Maximum feedback error | Accuracy gate |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Full vocabulary | 592.12 s | 11 | 17 | 8.08 × 10⁻⁷ | Pass |
+| Routed | 532.09 s | 1 | 28 | 6.54 × 10⁻⁶ | Fail |
+
+The test ran one pair in fixed order with the full selector first. The activation is zero-based calibration row 5. The timer covers score projection, selection, reply encoding, the reply ring switch, and tied-embedding feedback. The routed arm receives encrypted group maxima computed offline from the reference scores. Learned group projection cost and accuracy remain unmeasured on the device.
+
+The routed mask's L1 error was 3.99 × 10⁻⁴. The full selector's mask L1 error was 1.90 × 10⁻⁶. Comparing the weighted embedding from the decrypted mask with the decrypted feedback would separate mask error from the feedback projection error. [Measurements](radeon-routed-selector-device.json) · [Test source](radeon-routed-selector-device-test.patch)
+
+The test entry point is `TestRadeonProjectedRoutedSelector`. The test reads the matching trained head, block fixture, and score fixture from `RADEON_VOCABULARY_HEAD`, `RADEON_VOCABULARY_FIXTURE`, and `RADEON_SELECTOR_GAIN_FIXTURE`. Set `RADEON_ROUTED_RADEON_PROFILE` to a JSON profile with the measured gains, boosts, padding score, and the fixture digest as `score_fixture_sha256`. Set `RADEON_ROUTED_RADEON_REPORT` to the output JSON path. The test writes both arm reports before returning a failed accuracy gate.
 
 ## Reuse the enrolled rotation keys
 
