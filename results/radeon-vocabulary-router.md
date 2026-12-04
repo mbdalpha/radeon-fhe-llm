@@ -157,3 +157,19 @@ env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 	python results/screen-radeon-routed-geometries.py \
 	--scores "$scores" --out "$run/router-geometries.json"
 ```
+
+## Move one group refresh earlier
+
+Refreshing the group scores ahead of the third fold changes which later operations share the remaining CKKS levels. The degree-512 test ran both schedules on the same ciphertext for each of eight trained group-score vectors. Each earlier schedule used 13 refreshes, and each control used 14. All group masks retained at least two levels and matched the reference group. The largest mask L1 error in the earlier arm was 1.18 × 10⁻⁷. The eight independent local-mask controls also passed. [Matched ciphertext results](radeon-routed-early-group.json)
+
+The inputs represent the archived oracle group maxima and include the token-margin stress fixtures. The comparison measures refresh counts in the group circuit. Full-ring Radeon selection, feedback, and wall time remain open.
+
+Apply the [earlier-refresh test patch](radeon-routed-early-group.patch) after the [score test patch](radeon-router-score-test.patch). Use the same `router-boost-vectors.json` fixture from the schedule replay above.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-routed-early-group.patch"
+env RADEON_ROUTER_SCORE_FIXTURE="$run/router-boost-vectors.json" \
+	RADEON_ROUTER_SCORE_REPORT="$run/router-early-group.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$modfile" -run '^TestRoutedRealScoreMasks$' .
+```

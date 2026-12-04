@@ -1,0 +1,155 @@
+--- a/ckks/vocabulary_router_score_test.go
++++ b/ckks/vocabulary_router_score_test.go
+@@ -21,6 +21,7 @@
+ }
+ 
+ type trainedRouterMaskResult struct {
++	EarlyFold   int     `json:"early_fold"`
+ 	Row         int     `json:"row"`
+ 	ScoreOffset float64 `json:"score_offset"`
+ 	Stage       string  `json:"stage"`
+@@ -112,34 +113,47 @@
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
+-			result := trainedRouterMaskResult{Row: example.Row, ScoreOffset: example.ScoreOffset, Stage: stage.name, Expected: stage.want}
+-			tournament := newVocabularyTournament(params, eval, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+-				result.Refreshes++
+-				return refreshRouterSlots(eval, bootstrap, ct, logSlots)
+-			})
+-			for i, gain := range stage.gains {
+-				tournament.stages = append(tournament.stages, vocabularyComparison{gain: gain, boosts: stage.boosts[i]})
+-			}
+-			mask, err := selectRealScores(tournament, input, 5)
+-			if err != nil {
+-				t.Fatalf("row %d at %g, %s: %v", example.Row, example.ScoreOffset, stage.name, err)
+-			}
+-			values := make([]float64, width)
+-			if err := encoder.Decode(decryptor.DecryptNew(mask), values); err != nil {
+-				t.Fatal(err)
++			folds := []int{-1}
++			if stage.name == "group" {
++				folds = append(folds, 2)
++			}
++			for _, fold := range folds {
++				result := trainedRouterMaskResult{EarlyFold: fold, Row: example.Row, ScoreOffset: example.ScoreOffset, Stage: stage.name, Expected: stage.want}
++				tournament := newVocabularyTournament(params, eval, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++					result.Refreshes++
++					return refreshRouterSlots(eval, bootstrap, ct, logSlots)
++				})
++				for i, gain := range stage.gains {
++					tournament.stages = append(tournament.stages, vocabularyComparison{gain: gain, boosts: stage.boosts[i]})
++				}
++				mask, err := selectRealScoresWithEarlyRefresh(tournament, input, 5, fold)
++				if err != nil {
++					t.Fatalf("row %d at %g, %s: %v", example.Row, example.ScoreOffset, stage.name, err)
++				}
++				values := make([]float64, width)
++				if err := encoder.Decode(decryptor.DecryptNew(mask), values); err != nil {
++					t.Fatal(err)
++				}
++				for i, value := range values {
++					if value > values[result.Observed] {
++						result.Observed = i
++					}
++					if i == stage.want {
++						value--
++					}
++					result.MaskL1 += math.Abs(value)
++				}
++				result.Passed = result.Observed == stage.want && result.MaskL1 < 3e-4
++				wantRefreshes := 13
++				if stage.name == "group" && fold < 0 {
++					wantRefreshes = 14
++				}
++				if !result.Passed || result.Refreshes != wantRefreshes || mask.Level() < 2 {
++					t.Errorf("unexpected mask result, want %d refreshes and level >= 2: %+v, level %d", wantRefreshes, result, mask.Level())
++				}
++				results = append(results, result)
++				t.Logf("%+v", result)
+ 			}
+-			for i, value := range values {
+-				if value > values[result.Observed] {
+-					result.Observed = i
+-				}
+-				if i == stage.want {
+-					value--
+-				}
+-				result.MaskL1 += math.Abs(value)
+-			}
+-			result.Passed = result.Observed == stage.want && result.MaskL1 < 3e-4
+-			results = append(results, result)
+-			t.Logf("%+v", result)
+ 		}
+ 	}
+ 	if reportPath := os.Getenv("RADEON_ROUTER_SCORE_REPORT"); reportPath != "" {
+--- a/ckks/vocabulary_router_selector_test.go
++++ b/ckks/vocabulary_router_selector_test.go
+@@ -16,11 +16,25 @@
+ )
+ 
+ func selectRealScores(tournament vocabularyTournament, input *rlwe.Ciphertext, reserve int) (*rlwe.Ciphertext, error) {
++	return selectRealScoresWithEarlyRefresh(tournament, input, reserve, -1)
++}
++
++func selectRealScoresWithEarlyRefresh(tournament vocabularyTournament, input *rlwe.Ciphertext, reserve, earlyFold int) (*rlwe.Ciphertext, error) {
+ 	if input.Slots() < 2 || !input.Scale.Equal(tournament.params.DefaultScale()) {
+ 		return nil, fmt.Errorf("real score tournament needs at least two slots at the default scale")
+ 	}
+ 	factors := make([]*rlwe.Ciphertext, 0, input.LogDimensions.Cols)
+ 	for best := input; best.Slots() > 1; {
++		if len(factors) == earlyFold {
++			if best.Level() < 3 {
++				return nil, fmt.Errorf("fold %d already needs an input refresh", earlyFold)
++			}
++			var err error
++			best, err = tournament.refreshFoldScores(best)
++			if err != nil {
++				return nil, err
++			}
++		}
+ 		next, factor, err := tournament.foldWithReserve(best, tournament.comparisonAt(len(factors)), reserve)
+ 		if err != nil {
+ 			return nil, fmt.Errorf("fold %d slots: %w", best.Slots(), err)
+--- a/ckks/vocabulary_tournament.go
++++ b/ckks/vocabulary_tournament.go
+@@ -192,17 +192,7 @@
+ 
+ func (t vocabularyTournament) foldWithReserve(input *rlwe.Ciphertext, stage vocabularyComparison, reserve int) (best, weight *rlwe.Ciphertext, err error) {
+ 	if input.Level() < 3 {
+-		const gain = 128
+-		input, err = t.eval.MulNew(input, gain)
+-		if err != nil {
+-			return nil, nil, err
+-		}
+-		input, err = t.refresh(input)
+-		if err != nil {
+-			return nil, nil, err
+-		}
+-		input.Scale = input.Scale.Mul(rlwe.NewScale(gain))
+-		if err := t.eval.SetScale(input, t.params.DefaultScale()); err != nil {
++		if input, err = t.refreshFoldScores(input); err != nil {
+ 			return nil, nil, err
+ 		}
+ 	}
+@@ -243,6 +233,20 @@
+ 	return mixed, weight, t.eval.SetScale(mixed, t.params.DefaultScale())
+ }
+ 
++func (t vocabularyTournament) refreshFoldScores(input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	const gain = 128
++	boosted, err := t.eval.MulNew(input, gain)
++	if err != nil {
++		return nil, err
++	}
++	fresh, err := t.refresh(boosted)
++	if err != nil {
++		return nil, err
++	}
++	fresh.Scale = fresh.Scale.Mul(rlwe.NewScale(gain))
++	return fresh, t.eval.SetScale(fresh, t.params.DefaultScale())
++}
++
+ func (t vocabularyTournament) compare(input *rlwe.Ciphertext, reserve, boosts int) (*rlwe.Ciphertext, error) {
+ 	target := t.params.DefaultScale().Div(rlwe.NewScale(2))
+ 	composition := t.composition[2-boosts:]
