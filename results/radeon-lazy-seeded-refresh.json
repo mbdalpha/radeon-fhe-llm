@@ -1,0 +1,44 @@
+{
+  "scope": "Matched reduced-ring CKKS refreshes at degree 1024. The control and candidates start from the same received key bytes and encrypted activation.",
+  "eager_mapped_refresh_key_bytes": 47251456,
+  "lazy_mapped_refresh_key_bytes": 23625728,
+  "fresh_key_pairs": 1,
+  "refreshes_per_cache_budget": 2,
+  "cache_trials": [
+    {
+      "budget_bytes": 0,
+      "retained_bytes": 0,
+      "cache_entries": 0,
+      "expansions": 64,
+      "hits": 0,
+      "slots_per_refresh": 64
+    },
+    {
+      "budget_bytes": 1474560,
+      "retained_bytes": 1474560,
+      "cache_entries": 1,
+      "expansions": 64,
+      "hits": 0,
+      "slots_per_refresh": 64
+    },
+    {
+      "budget_bytes": 22708224,
+      "retained_bytes": 22708224,
+      "cache_entries": 18,
+      "expansions": 18,
+      "hits": 46,
+      "slots_per_refresh": 64
+    }
+  ],
+  "all_candidate_ciphertexts_equal_to_eager": true,
+  "seeded_key_serialization_unchanged": true,
+  "both_eager_mapping_modes_passed_regression": true,
+  "full_ring_radeon_comparison": {
+    "passed": false,
+    "scope": "Queued. Six alternating same-input pairs on the degree-65536 factored sparse model refresh, with GPU work and exact ciphertext residue checks.",
+    "lazy_rotation_cache_budget_bytes": 536870912
+  },
+  "full_autonomous_latency_measured": false,
+  "evaluator_patch_sha256": "a90f7ee83ec9b0c0fb327b43ea7d4d5b3767e34a80a65da3c129c413bf32983a",
+  "lattigo_patch_sha256": "96296d45cece07ce079b66b5ceb59c2727c1fddb325dc5005b933442f8c05c32"
+}

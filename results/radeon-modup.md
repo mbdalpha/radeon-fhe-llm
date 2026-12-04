@@ -183,6 +183,16 @@ cc -std=c99 -O1 -ffunction-sections -fdata-sections -Wl,--gc-sections \
 "$scratch/check-opencl-capacity"
 ```
 
+## Expand seeded rotation keys on demand
+
+The evaluator can map the coefficients received from the client and regenerate the uniform coefficients from the existing key seed. The sparse model and wide selector share a single cache of expanded rotation keys. The cache keeps the most recently used rotations within its byte budget. The evaluator expands the relinearization key once during setup.
+
+At ring degree 1,024, the mapped key file shrank from 47,251,456 bytes to 23,625,728 bytes. All six refresh ciphertexts matched the eager control exactly. The runs reused one seeded key set and one encrypted activation. The cache that held one rotation had zero hits. The cache that held all 18 rotations had 46 hits across two refreshes. Both existing eager mapping modes still returned identical expanded keys and refresh ciphertexts. [Reduced-ring checks and cache counts](radeon-lazy-seeded-refresh.json)
+
+Apply the [Lattigo key-provider patch](lattigo-refresh-key-provider.patch) after the existing modulus-up patches. Apply the [lazy refresh patch](radeon-lazy-seeded-refresh.patch) after the device-capacity patch above. Run `TestLazySeededRefresh` and `TestMappedBootstrapKeys` for the CPU checks.
+
+For a seeded evaluation session, set `RADEON_BOOTSTRAP_KEY_DIR` and `RADEON_LAZY_REFRESH_CACHE_MIB=512` on the evaluator to try on-demand expansion. Set the cache budget to zero to regenerate rotation keys without retaining them. Run `TestRadeonLazySeededRefresh` with `RADEON_LAZY_REFRESH_REPORT` and the Radeon fixture and driver settings from the refresh comparison above. The queued full-ring test compares six alternating pairs with exact residue checks, CPU time, storage reads, and cache counts. Refresh latency on the Radeon remains unmeasured.
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)

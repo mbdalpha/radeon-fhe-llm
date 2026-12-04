@@ -1,0 +1,28 @@
+diff --git a/circuits/ckks/bootstrapping/evaluator.go b/circuits/ckks/bootstrapping/evaluator.go
+index de08087..946938a 100644
+--- a/circuits/ckks/bootstrapping/evaluator.go
++++ b/circuits/ckks/bootstrapping/evaluator.go
+@@ -51,7 +51,13 @@ type Evaluator struct {
+ }
+ 
+ // NewEvaluator creates a new [Evaluator].
+-func NewEvaluator(btpParams Parameters, evk *EvaluationKeys) (eval *Evaluator, err error) {
++func NewEvaluator(btpParams Parameters, evk *EvaluationKeys) (*Evaluator, error) {
++	return NewEvaluatorWithKeySet(btpParams, evk, evk)
++}
++
++// NewEvaluatorWithKeySet uses operationsKeys for automorphisms and relinearization.
++// evk supplies the ring-switch keys and the manifest checked at startup.
++func NewEvaluatorWithKeySet(btpParams Parameters, evk *EvaluationKeys, operationsKeys rlwe.EvaluationKeySet) (eval *Evaluator, err error) {
+ 
+ 	eval = &Evaluator{}
+ 
+@@ -124,7 +130,7 @@ func NewEvaluator(btpParams Parameters, evk *EvaluationKeys) (eval *Evaluator, e
+ 
+ 	eval.EvaluationKeys = evk
+ 
+-	eval.Evaluator = ckks.NewEvaluator(params, evk)
++	eval.Evaluator = ckks.NewEvaluator(params, operationsKeys)
+ 
+ 	eval.DFTEvaluator = dft.NewEvaluator(params, eval.Evaluator)
+ 
