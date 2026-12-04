@@ -1,0 +1,302 @@
+--- a/ckks/main.go
++++ b/ckks/main.go
+@@ -214,6 +214,7 @@
+ 	head := flag.String("head", "", "RCH1 public vocabulary weights")
+ 	autonomous := flag.Bool("autonomous", false, "select and feed back encrypted tokens in one request")
+ 	autonomousSession := flag.Bool("autonomous-session", false, "reuse evaluation keys for newline-delimited autonomous prompts")
++	deferReplyDecryption := flag.Bool("defer-reply-decryption", false, "read a fixed batch of prompts and decrypt replies after the evaluator exits")
+ 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+ 	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
+ 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
+@@ -230,6 +231,9 @@
+ 	if *autonomousSession && (!*autonomous || *evaluate || *generate <= 0) {
+ 		return fmt.Errorf("-autonomous-session requires -autonomous and -generate")
+ 	}
++	if *deferReplyDecryption && !*autonomousSession {
++		return fmt.Errorf("-defer-reply-decryption requires -autonomous-session")
++	}
+ 	if *parameters {
+ 		return writeBlockParameters(os.Stdout)
+ 	}
+@@ -259,7 +263,7 @@
+ 			return fmt.Errorf("-generate requires a positive count, a client head, and either %d model blocks or -evaluator-launcher", checkpointLayers)
+ 		}
+ 		if *autonomous {
+-			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout, *autonomousSession)
++			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout, *autonomousSession, *deferReplyDecryption)
+ 		}
+ 		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+ 	}
+--- a/ckks/generate_autonomous.go
++++ b/ckks/generate_autonomous.go
+@@ -14,7 +14,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, prompt io.Reader, replies io.Writer, session bool) error {
++func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, prompt io.Reader, replies io.Writer, session, deferReplyDecryption bool) error {
+ 	if count < 1 || count > maxEncryptedReplies {
+ 		return fmt.Errorf("autonomous generation needs 1 to %d replies", maxEncryptedReplies)
+ 	}
+@@ -29,6 +29,20 @@
+ 		}
+ 		tag = encryptedGenerationSessionTag
+ 		next = scanAutonomousSessionPrompts(prompt)
++		if deferReplyDecryption {
++			batch, err := readAutonomousPromptBatch(next)
++			if err != nil {
++				return err
++			}
++			next = func() ([]int, error) {
++				if len(batch) == 0 {
++					return nil, io.EOF
++				}
++				prompt := batch[0]
++				batch = batch[1:]
++				return prompt, nil
++			}
++		}
+ 	}
+ 	tokens, err := next()
+ 	if errors.Is(err, io.EOF) {
+@@ -71,7 +85,7 @@
+ 	}
+ 	if session {
+ 		debug.FreeOSMemory()
+-		return completeAutonomousSession(process, reader, writer, params, replyParams, secret, replySecret, count, next, embeddings, replies)
++		return completeAutonomousSession(process, reader, writer, params, replyParams, secret, replySecret, count, next, embeddings, replies, deferReplyDecryption)
+ 	}
+ 	if err := process.input.Close(); err != nil {
+ 		return err
+@@ -131,22 +145,73 @@
+ 	}
+ }
+ 
++const maxDeferredAutonomousPrompts = 32
++
++func readAutonomousPromptBatch(next func() ([]int, error)) ([][]int, error) {
++	var batch [][]int
++	for {
++		prompt, err := next()
++		if errors.Is(err, io.EOF) {
++			return batch, nil
++		}
++		if err != nil {
++			return nil, err
++		}
++		if len(batch) == maxDeferredAutonomousPrompts {
++			return nil, fmt.Errorf("deferred autonomous sessions accept at most %d prompts", maxDeferredAutonomousPrompts)
++		}
++		batch = append(batch, prompt)
++	}
++}
++
++type autonomousPromptReply struct {
++	TokenIDs []int `json:"token_ids"`
++}
++
+ func completeAutonomousSession(process *splitProcess, r *bufio.Reader, w *bufio.Writer, params, replyParams ckks.Parameters,
+-	secret, replySecret *rlwe.SecretKey, count int, next func() ([]int, error), embeddings func([]int) [][]float64, out io.Writer,
++	secret, replySecret *rlwe.SecretKey, count int, next func() ([]int, error), embeddings func([]int) [][]float64, out io.Writer, deferReplyDecryption bool,
+ ) error {
+ 	encoder := json.NewEncoder(out)
+-	for {
+-		encrypted, err := readAutonomousSessionReplies(r, replyParams, count)
++	var deferred [][]*rlwe.Ciphertext
++	receive := func(encrypted []*rlwe.Ciphertext) error {
++		if deferReplyDecryption {
++			deferred = append(deferred, encrypted)
++			return nil
++		}
++		tokens, err := decodeAutonomousReplyTokens(replyParams, replySecret, encrypted)
+ 		if err != nil {
+ 			return err
+ 		}
++		return encoder.Encode(autonomousPromptReply{tokens})
++	}
++	if err := exchangeAutonomousSession(process, r, w, params, replyParams, secret, count, next, embeddings, receive); err != nil {
++		return err
++	}
++	decoded := make([]autonomousPromptReply, len(deferred))
++	for i, encrypted := range deferred {
+ 		tokens, err := decodeAutonomousReplyTokens(replyParams, replySecret, encrypted)
+ 		if err != nil {
++			return fmt.Errorf("autonomous reply batch %d: %w", i+1, err)
++		}
++		decoded[i] = autonomousPromptReply{tokens}
++	}
++	for _, reply := range decoded {
++		if err := encoder.Encode(reply); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func exchangeAutonomousSession(process *splitProcess, r *bufio.Reader, w *bufio.Writer, params, replyParams ckks.Parameters,
++	secret *rlwe.SecretKey, count int, next func() ([]int, error), embeddings func([]int) [][]float64, receive func([]*rlwe.Ciphertext) error,
++) error {
++	for {
++		encrypted, err := readAutonomousSessionReplies(r, replyParams, count)
++		if err != nil {
+ 			return err
+ 		}
+-		if err := encoder.Encode(struct {
+-			TokenIDs []int `json:"token_ids"`
+-		}{tokens}); err != nil {
++		if err := receive(encrypted); err != nil {
+ 			return err
+ 		}
+ 		prompt, err := next()
+--- a/ckks/autonomous_session_test.go
++++ b/ckks/autonomous_session_test.go
+@@ -17,8 +17,32 @@
+ )
+ 
+ const autonomousSessionWorker = "RADEON_TEST_AUTONOMOUS_SESSION_WORKER"
++const autonomousSessionFailedExit = "RADEON_TEST_AUTONOMOUS_SESSION_FAILED_EXIT"
+ 
+ func TestAutonomousSessionAcrossProcesses(t *testing.T) {
++	checkAutonomousSessionAcrossProcesses(t, false, false, false)
++}
++
++func TestAutonomousDeferredDecryption(t *testing.T) {
++	t.Run("success", func(t *testing.T) {
++		checkAutonomousSessionAcrossProcesses(t, true, false, false)
++	})
++	t.Run("invalid-local-reply-key", func(t *testing.T) {
++		checkAutonomousSessionAcrossProcesses(t, true, true, false)
++	})
++	t.Run("unsuccessful-evaluator-exit", func(t *testing.T) {
++		checkAutonomousSessionAcrossProcesses(t, true, false, true)
++	})
++}
++
++type autonomousReplyWriter func([]byte) (int, error)
++
++func (w autonomousReplyWriter) Write(data []byte) (int, error) {
++	return w(data)
++}
++
++func checkAutonomousSessionAcrossProcesses(t *testing.T, deferred, wrongReplyKey, failExit bool) {
++	t.Helper()
+ 	params, _, err := streamTestParameters()
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -29,8 +53,13 @@
+ 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+ 	defer cancel()
+ 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestAutonomousSessionWorker$")
+-	cmd.Env = append(os.Environ(), autonomousSessionWorker+"=1")
+-	cmd.Stderr = os.Stderr
++	exitMode := "0"
++	if failExit {
++		exitMode = "1"
++	}
++	cmd.Env = append(os.Environ(), autonomousSessionWorker+"=1", autonomousSessionFailedExit+"="+exitMode)
++	var evaluatorTrace bytes.Buffer
++	cmd.Stderr = &evaluatorTrace
+ 	input, err := cmd.StdinPipe()
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -72,9 +101,38 @@
+ 			t.Fatal(err)
+ 		}
+ 	}
++	replySecret := secret
++	if wrongReplyKey {
++		replySecret = rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	}
+ 	var replies bytes.Buffer
+-	if err := completeAutonomousSession(process, r, w, params, params, secret, secret, 2,
+-		scanAutonomousSessionPrompts(strings.NewReader("[53]\n[2,3,4]\n")), embeddings, &replies); err != nil {
++	var writer io.Writer = &replies
++	if deferred {
++		writer = autonomousReplyWriter(func(data []byte) (int, error) {
++			if cmd.ProcessState == nil || !cmd.ProcessState.Success() {
++				t.Fatal("client wrote replies before successful evaluator exit")
++			}
++			return replies.Write(data)
++		})
++	}
++	err = completeAutonomousSession(process, r, w, params, params, secret, replySecret, 2,
++		scanAutonomousSessionPrompts(strings.NewReader("[53]\n[2,3,4]\n")), embeddings, writer, deferred)
++	if cmd.ProcessState == nil || !strings.Contains(evaluatorTrace.String(), "Autonomous request 3 complete") {
++		t.Fatalf("the evaluator did not finish all requests before the client returned: %v", err)
++	}
++	if wrongReplyKey || failExit {
++		if err == nil || replies.Len() != 0 {
++			t.Fatalf("failed session returned data or no error: %v", err)
++		}
++		if wrongReplyKey && (!cmd.ProcessState.Success() || !strings.Contains(err.Error(), "autonomous reply batch")) {
++			t.Fatalf("wanted a local decoding failure after successful evaluation, got %v", err)
++		}
++		if failExit && (cmd.ProcessState.Success() || !strings.Contains(err.Error(), "encrypted evaluator process")) {
++			t.Fatalf("wanted unsuccessful evaluator exit, got %v", err)
++		}
++		return
++	}
++	if err != nil {
+ 		t.Fatal(err)
+ 	}
+ 	want := "{\"token_ids\":[18,19]}\n{\"token_ids\":[53,54]}\n{\"token_ids\":[9,10]}\n"
+@@ -83,6 +141,24 @@
+ 	}
+ }
+ 
++func TestAutonomousDeferredPromptLimit(t *testing.T) {
++	for _, count := range []int{maxDeferredAutonomousPrompts, maxDeferredAutonomousPrompts + 1} {
++		source := strings.NewReader(strings.Repeat("[1]\n", count))
++		batch, err := readAutonomousPromptBatch(scanAutonomousSessionPrompts(source))
++		if count == maxDeferredAutonomousPrompts {
++			if err != nil || len(batch) != count {
++				t.Fatalf("accepted %d prompts, error %v", len(batch), err)
++			}
++		} else if err == nil || batch != nil {
++			t.Fatal("accepted a batch above the reply storage bound")
++		}
++	}
++	source := strings.NewReader("[1]\n[")
++	if batch, err := readAutonomousPromptBatch(scanAutonomousSessionPrompts(source)); err == nil || batch != nil {
++		t.Fatal("accepted a partially invalid batch")
++	}
++}
++
+ func TestAutonomousSessionBoundaries(t *testing.T) {
+ 	params, _, err := streamTestParameters()
+ 	if err != nil {
+@@ -123,6 +199,9 @@
+ 		fmt.Fprintln(os.Stderr, err)
+ 		os.Exit(1)
+ 	}
++	if os.Getenv(autonomousSessionFailedExit) == "1" {
++		os.Exit(1)
++	}
+ 	os.Exit(0)
+ }
+ 
+diff --git a/ckks/autonomous_deferred_cli_test.go b/ckks/autonomous_deferred_cli_test.go
+new file mode 100644
+index 0000000..d84f856
+--- /dev/null
++++ b/ckks/autonomous_deferred_cli_test.go
+@@ -0,0 +1,19 @@
++package main
++
++import (
++	"bytes"
++	"errors"
++	"os"
++	"os/exec"
++	"testing"
++)
++
++func TestAutonomousDeferredFlagRequiresSession(t *testing.T) {
++	cmd := exec.Command(os.Args[0], "-defer-reply-decryption")
++	cmd.Env = append(os.Environ(), "RADEON_CKKS_MAIN=1")
++	output, err := cmd.CombinedOutput()
++	var exit *exec.ExitError
++	if !errors.As(err, &exit) || !bytes.Contains(output, []byte("-defer-reply-decryption requires -autonomous-session")) {
++		t.Fatalf("expected a mode error, got %v: %s", err, output)
++	}
++}

@@ -1,0 +1,30 @@
+{
+  "scope": "CPU tests of the existing autonomous client and a separate evaluator subprocess using a synthetic CKKS recurrence. The client owns the secret and sends evaluation keys and encrypted inputs.",
+  "source": "Direct replay of the deferred-decryption patch on the public reusable evaluator.",
+  "prompts_per_process_trial": 3,
+  "encrypted_replies_per_prompt": 2,
+  "fixed_batch_modes": {
+    "success": {
+      "passed_fresh_key_repetitions": 3,
+      "prompts_completed_before_return": 3,
+      "client_output_records": 3
+    },
+    "invalid-local-reply-key": {
+      "passed_fresh_key_repetitions": 3,
+      "prompts_completed_before_return": 3,
+      "client_output_records": 0
+    },
+    "unsuccessful-evaluator-exit": {
+      "passed_fresh_key_repetitions": 3,
+      "prompts_completed_before_return": 3,
+      "client_output_records": 0
+    }
+  },
+  "existing_interactive_mode_fresh_key_repetitions_passed": 3,
+  "restored_early_decode_negative_control": "With the wrong client reply key, the test detected closure before all three requests completed.",
+  "invalid_cli_flag_combination_rejected": true,
+  "max_fixed_batch_prompts": 32,
+  "over_limit_batch_rejected": true,
+  "full_package_targeted_process_and_cli_checks_passed": true,
+  "trained_radeon_fixed_batch_verified": false
+}

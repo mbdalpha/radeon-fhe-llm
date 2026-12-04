@@ -30,3 +30,19 @@ python results/verify-radeon-autonomous-session.py \
 	--elapsed "$run/elapsed" --out "$run/session-verified.json" \
 	--phases "$run/session-phases.json"
 ```
+
+## Decrypt replies after the evaluator exits
+
+The optional `-defer-reply-decryption` client reads and validates the whole prompt batch before launching the evaluator. It enrolls evaluation keys once and buffers the encrypted replies. It checks the response framing and waits for the evaluator command to exit successfully before decrypting. The client decodes the whole batch before writing reply records. A local reply decoding error therefore cannot change which prompts the evaluator receives in that session. [Protocol patch](radeon-autonomous-deferred-decryption.patch) · [Lattigo security model](https://github.com/tuneinsight/lattigo/blob/v6.2.0/SECURITY.md)
+
+The separate-process CPU test used a synthetic CKKS recurrence with three different prompts and two encrypted replies per prompt. All three success trials returned the expected replies after the evaluator exited. In three wrong-key trials and three evaluator-failure trials, the evaluator finished all prompts and the client emitted no reply records. Restoring early decryption caused the wrong-key control to abort before all prompts finished. The full package's targeted CLI check also rejected the flag outside an autonomous session. The trained Radeon test with this option remains pending. [Process and CLI results](radeon-autonomous-deferred-decryption.json)
+
+Apply the patch after session reuse and rebuild. Add `-defer-reply-decryption` to the autonomous session command. Supply up to 32 newline-delimited prompt arrays followed by end of input. The output remains one JSON record per prompt, in input order.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-autonomous-deferred-decryption.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -v -count=1 \
+	-modfile "$run/evaluator.mod" \
+	-run '^TestAutonomousDeferred(Decryption|PromptLimit|FlagRequiresSession)$' .
+go -C "$evaluator/ckks" build -p 2 -modfile "$run/evaluator.mod" -o "$run/radeon-ckks" .
+```
