@@ -1,0 +1,388 @@
+diff --git a/ckks/signed_bit_concentration_test.go b/ckks/signed_bit_concentration_test.go
+new file mode 100644
+index 0000000..c775488
+--- /dev/null
++++ b/ckks/signed_bit_concentration_test.go
+@@ -0,0 +1,333 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"math"
++	"math/cmplx"
++	"os"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++const checkedReplyLogSlots = signedBitLogSlots + 1
++
++func (s *autonomousSelector) packCheckedBitReply(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	bits, err := s.signedBitPartials(masks)
++	if err != nil {
++		return nil, err
++	}
++	const group = 2 * signedBitSlots
++	if err := s.addReplyRotations(bits, signedBitSlots, group); err != nil {
++		return nil, err
++	}
++	moments, err := s.selectionMoments(masks)
++	if err != nil {
++		return nil, err
++	}
++	if err := s.addReplyRotations(moments, 1, group); err != nil {
++		return nil, err
++	}
++	// The monomial changes sign between the two halves of each 16-slot group.
++	ringQ := s.params.RingQ().AtLevel(0)
++	for _, poly := range moments.Value {
++		ringQ.INTT(poly, poly)
++		ringQ.MultByMonomial(poly, s.params.N()/32, poly)
++		ringQ.NTT(poly, poly)
++	}
++	if err := s.eval.Add(bits, moments, bits); err != nil {
++		return nil, err
++	}
++	if err := s.addReplyRotations(bits, group, bits.Slots()); err != nil {
++		return nil, err
++	}
++	return s.switchCompactReply(bits, checkedReplyLogSlots)
++}
++
++func (s *autonomousSelector) selectionMoments(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	scale := s.replyParams.DefaultScale()
++	q1 := rlwe.NewScale(s.params.Q()[1])
++	var sum *rlwe.Ciphertext
++	for _, mask := range masks {
++		mask = s.eval.DropLevelNew(mask, mask.Level()-1)
++		squared, err := multiplyRescale(s.eval, mask, mask)
++		if err != nil {
++			return nil, err
++		}
++		exactGain := scale.Div(squared.Scale).Float64()
++		gain := math.Round(exactGain)
++		if !(gain >= 1 && gain <= 1<<20 && math.Abs(gain/exactGain-1) <= 1e-4) {
++			return nil, fmt.Errorf("squared mask scale is incompatible with reply scale")
++		}
++		if err := s.eval.Mul(squared, int(gain), squared); err != nil {
++			return nil, err
++		}
++		squared.Scale = scale
++
++		pt := ckks.NewPlaintext(s.params, 1)
++		pt.LogDimensions = mask.LogDimensions
++		pt.Scale = scale.Mul(q1).Div(mask.Scale)
++		// Encode the imaginary unit at every logical slot.
++		values := make([]complex128, mask.Slots())
++		for i := range values {
++			values[i] = 1i
++		}
++		if err := ckks.NewEncoder(s.params).Encode(values, pt); err != nil {
++			return nil, err
++		}
++		mass, err := multiplyRescale(s.eval, mask, pt)
++		if err != nil {
++			return nil, err
++		}
++		if !mass.Scale.InDelta(scale, 30) {
++			return nil, fmt.Errorf("invalid linear mass scale")
++		}
++		mass.Scale = scale
++		if err := s.eval.Add(squared, mass, squared); err != nil {
++			return nil, err
++		}
++		if sum == nil {
++			sum = squared
++		} else if err := s.eval.Add(sum, squared, sum); err != nil {
++			return nil, err
++		}
++	}
++	return sum, nil
++}
++
++func unpackCheckedBitReply(values [2 * signedBitSlots]complex128) (int, complex128, error) {
++	var bits [signedBitSlots]complex128
++	var concentration complex128
++	// CKKS slots are ordered by the powers of five modulo 64.
++	power := 1
++	for i := range bits {
++		bits[i] = (values[i] + values[i+signedBitSlots]) / 2
++		phase := cmplx.Exp(complex(0, math.Pi*float64(power)/32))
++		concentration += (values[i] - values[i+signedBitSlots]) / (complex(2*signedBitSlots, 0) * phase)
++		power = power * 5 % 64
++	}
++	if !(math.Abs(imag(concentration)-1) <= .005 && real(concentration) >= .56 && real(concentration) <= 1.005) {
++		return 0, concentration, fmt.Errorf("reply selection does not have unit mass and sufficient squared mass")
++	}
++	id, err := parseSignedBitReply(bits)
++	return id, concentration, err
++}
++
++func TestSignedBitReplyConcentration(t *testing.T) {
++	model := signedBitWireModel(t)
++	reply, err := signedBitAutonomousReply.parameters(model)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(model)
++	modelSecret := keygen.GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(reply).GenSecretKeyNew()
++	rotations := make([]uint64, model.LogMaxSlots())
++	for i := range rotations {
++		rotations[i] = model.GaloisElement(1 << i)
++	}
++	levelZero := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(modelSecret), keygen.GenGaloisKeysNew(rotations, modelSecret, levelZero)...)
++	selector := autonomousSelector{
++		params: model, replyParams: reply, eval: ckks.NewEvaluator(model, keys),
++		switchReply: newAutonomousReplySwitch(model, modelSecret, replySecret),
++	}
++	encoder, encryptor := ckks.NewEncoder(model), rlwe.NewEncryptor(model, modelSecret)
++	decryptor, replyEncoder := rlwe.NewDecryptor(reply, replySecret), ckks.NewEncoder(reply)
++	for _, fixture := range []struct {
++		name    string
++		weights map[int]float64
++		want    int
++	}{
++		{"clean-last", map[int]float64{50276: 1}, 50276},
++		{"archived-mixture", map[int]float64{273: .997, 369: .003}, 273},
++		{"across-lanes-20-percent", map[int]float64{50276: .8, 0: .2}, 50276},
++		{"padding-20-percent", map[int]float64{41: .8, 50277: .2}, 41},
++		{"equal-pair", map[int]float64{273: .5, 272: .5}, -1},
++		{"diffuse-unselected-argmax", map[int]float64{1: .2, 2: .2, 4: .2, 8: .2, 16: .2}, -1},
++		{"all-padding", map[int]float64{50277: 1}, -1},
++		{"non-unit-mass", map[int]float64{1: .98}, -1},
++		{"empty", nil, -1},
++	} {
++		t.Run(fixture.name, func(t *testing.T) {
++			var masks [2]*rlwe.Ciphertext
++			for lane := range masks {
++				values := make([]float64, model.MaxSlots())
++				for id, weight := range fixture.weights {
++					if id/len(values) == lane {
++						values[id%len(values)] = weight
++					}
++				}
++				pt := ckks.NewPlaintext(model, 1)
++				pt.Scale = rlwe.NewScale(1 << 44)
++				if err := encoder.Encode(values, pt); err != nil {
++					t.Fatal(err)
++				}
++				masks[lane], err = encryptor.EncryptNew(pt)
++				if err != nil {
++					t.Fatal(err)
++				}
++			}
++			frame, err := selector.packCheckedBitReply(masks)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if frame.Level() != 0 || !frame.Scale.Equal(reply.DefaultScale()) || frame.BinarySize() != 131390 || frame.Slots() != 2*signedBitSlots {
++				t.Fatal("unexpected reply frame shape")
++			}
++			var got [2 * signedBitSlots]complex128
++			if err := replyEncoder.Decode(decryptor.DecryptNew(frame), got[:]); err != nil {
++				t.Fatal(err)
++			}
++			id, moment, err := unpackCheckedBitReply(got)
++			if err != nil {
++				id = -1
++			}
++			var expected complex128
++			for _, weight := range fixture.weights {
++				expected += complex(weight*weight, weight)
++			}
++			worst := cmplx.Abs(moment - expected)
++			if id != fixture.want || !(worst < 2e-5) {
++				t.Fatalf("reply %d, want %d, moments %v, want %v: %v", id, fixture.want, moment, expected, err)
++			}
++			t.Logf("case=%s token=%d mask-mass=%.9g squared-mass=%.9g moment-error=%.9g bytes=%d", fixture.name, id, imag(moment), real(moment), worst, frame.BinarySize())
++		})
++	}
++}
++
++func TestConcentrationFromTrainedFactors(t *testing.T) {
++	path := os.Getenv("RADEON_CONCENTRATION_FACTOR_FIXTURE")
++	if path == "" {
++		t.Skip("set the trained factor replay fixture")
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var fixture struct {
++		Winner  int
++		Factors []struct {
++			Level   int
++			Weights []float64
++		}
++	}
++	if err := json.Unmarshal(data, &fixture); err != nil {
++		t.Fatal(err)
++	}
++	model, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(fixture.Factors) != model.LogMaxSlots()+1 {
++		t.Fatal("incomplete mask factors")
++	}
++	reply, err := signedBitAutonomousReply.parameters(model)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keygen := rlwe.NewKeyGenerator(model)
++	modelSecret := keygen.GenSecretKeyNew()
++	replySecret := rlwe.NewKeyGenerator(reply).GenSecretKeyNew()
++	rotations := make([]uint64, model.LogMaxSlots())
++	for i := range rotations {
++		rotations[i] = model.GaloisElement(1 << i)
++	}
++	levelZero := rlwe.EvaluationKeyParameters{LevelQ: utils.Pointy(0), LevelP: utils.Pointy(0)}
++	keys := rlwe.NewMemEvaluationKeySet(keygen.GenRelinearizationKeyNew(modelSecret), keygen.GenGaloisKeysNew(rotations, modelSecret, levelZero)...)
++	eval := ckks.NewEvaluator(model, keys)
++	tournament := newVocabularyTournament(model, eval, nil)
++	clientEncoder, clientEncryptor := ckks.NewEncoder(model), rlwe.NewEncryptor(model, modelSecret)
++	parts := make([]*rlwe.Ciphertext, len(fixture.Factors))
++	for i, factor := range fixture.Factors {
++		pt := ckks.NewPlaintext(model, factor.Level)
++		pt.LogDimensions.Cols = model.LogMaxSlots()
++		periodic := make([]float64, model.MaxSlots())
++		for j := range periodic {
++			periodic[j] = factor.Weights[j%len(factor.Weights)]
++		}
++		if err := clientEncoder.Encode(periodic, pt); err != nil {
++			t.Fatal(err)
++		}
++		parts[i], err = clientEncryptor.EncryptNew(pt)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	other, err := eval.MulNew(parts[0], -1)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := eval.Add(other, 1, other); err != nil {
++		t.Fatal(err)
++	}
++	selector := autonomousSelector{
++		params: model, replyParams: reply, eval: eval,
++		switchReply: newAutonomousReplySwitch(model, modelSecret, replySecret),
++	}
++	decryptor := rlwe.NewDecryptor(model, modelSecret)
++	for _, liftFolds := range []int{15, 8} {
++		factors := append([]*rlwe.Ciphertext(nil), parts[1:]...)
++		for i := 0; i < liftFolds; i++ {
++			factors[i], err = tournament.liftFactor(factors[i], model.LogMaxSlots())
++			if err != nil {
++				t.Fatal(err)
++			}
++		}
++		mid := (len(factors) + 1) / 2
++		left, err := tournament.product(factors[:mid])
++		if err != nil {
++			t.Fatal(err)
++		}
++		var masks [2]*rlwe.Ciphertext
++		var maskError float64
++		for lane, ct := range [2]*rlwe.Ciphertext{parts[0], other} {
++			lifted, err := tournament.liftFactor(ct, model.LogMaxSlots())
++			if err != nil {
++				t.Fatal(err)
++			}
++			right, err := tournament.product(append(append([]*rlwe.Ciphertext(nil), factors[mid:]...), lifted))
++			if err != nil {
++				t.Fatal(err)
++			}
++			mask, err := multiplyRescale(eval, left, right)
++			if err != nil {
++				t.Fatal(err)
++			}
++			masks[lane] = mask
++			decoded := make([]complex128, model.MaxSlots())
++			if err := clientEncoder.Decode(decryptor.DecryptNew(mask), decoded); err != nil {
++				t.Fatal(err)
++			}
++			for i, value := range decoded {
++				if lane*model.MaxSlots()+i == fixture.Winner {
++					value -= 1
++				}
++				maskError += cmplx.Abs(value)
++			}
++		}
++		t.Logf("lifted-factors=%d mask-level=%d mask-log-scale=%.9g mask-l1=%.9g", liftFolds+1, masks[0].Level(), math.Log2(masks[0].Scale.Float64()), maskError)
++		if !(maskError < 2e-4) || masks[0].Level() != 1 || masks[1].Level() != 1 {
++			t.Fatal("trained factor product missed the existing mask gate")
++		}
++		if liftFolds != 8 {
++			continue
++		}
++		frame, err := selector.packCheckedBitReply(masks)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var decoded [2 * signedBitSlots]complex128
++		if err := ckks.NewEncoder(reply).Decode(rlwe.NewDecryptor(reply, replySecret).DecryptNew(frame), decoded[:]); err != nil {
++			t.Fatal(err)
++		}
++		id, moment, err := unpackCheckedBitReply(decoded)
++		if err != nil || id != fixture.Winner {
++			t.Fatalf("trained factor reply %d, want %d: %v", id, fixture.Winner, err)
++		}
++		t.Logf("trained-factor-token=%d packed-mass=%.9g packed-squared-mass=%.9g bytes=%d", id, imag(moment), real(moment), frame.BinarySize())
++	}
++}
+diff --git a/ckks/signed_bit_reply.go b/ckks/signed_bit_reply.go
+index ff1db51..1fc409a 100644
+--- a/ckks/signed_bit_reply.go
++++ b/ckks/signed_bit_reply.go
+@@ -35,6 +35,17 @@ func parseSignedBitReply(values [signedBitSlots]complex128) (int, error) {
+ }
+ 
+ func (s *autonomousSelector) packSignedBitReply(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	payload, err := s.signedBitPartials(masks)
++	if err != nil {
++		return nil, err
++	}
++	if err := s.addReplyRotations(payload, signedBitSlots, payload.Slots()); err != nil {
++		return nil, err
++	}
++	return s.switchCompactReply(payload, signedBitLogSlots)
++}
++
++func (s *autonomousSelector) signedBitPartials(masks [2]*rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 	var sum *rlwe.Ciphertext
+ 	encoder := ckks.NewEncoder(s.params)
+ 	// Move each signed bit pair to its destination residue using only
+@@ -60,16 +71,20 @@ func (s *autonomousSelector) packSignedBitReply(masks [2]*rlwe.Ciphertext) (*rlw
+ 		}
+ 		sum = rotated
+ 	}
+-	for offset := signedBitSlots; offset < sum.Slots(); offset *= 2 {
+-		rotated, err := s.eval.RotateNew(sum, offset)
++	return sum, nil
++}
++
++func (s *autonomousSelector) addReplyRotations(value *rlwe.Ciphertext, from, until int) error {
++	for offset := from; offset < until; offset *= 2 {
++		rotated, err := s.eval.RotateNew(value, offset)
+ 		if err != nil {
+-			return nil, err
++			return err
+ 		}
+-		if err := s.eval.Add(sum, rotated, sum); err != nil {
+-			return nil, err
++		if err := s.eval.Add(value, rotated, value); err != nil {
++			return err
+ 		}
+ 	}
+-	return s.switchCompactReply(sum, signedBitLogSlots)
++	return nil
+ }
+ 
+ func (s *autonomousSelector) projectReplyLabels(masks [2]*rlwe.Ciphertext, encoder *ckks.Encoder, weights func(int) complex128) (*rlwe.Ciphertext, error) {

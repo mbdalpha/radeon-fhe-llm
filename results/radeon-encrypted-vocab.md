@@ -665,6 +665,28 @@ env GOMAXPROCS=1 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$modfile" -run '^TestSignedBitReply(AcrossProcesses|CLIRequiresAutonomousGenerate)$' .
 ```
 
+#### Check total and squared mask weight in the reply
+
+The CPU prototype adds the total mask weight and the sum of squared weights to the signed-bit reply. The client checks that the total is within 0.005 of one and the squared sum is at least 0.56. For a normalized, nonnegative mask, the squared sum is at most the largest individual weight. This check therefore bounds concentration under that assumption.
+
+The evaluator packs the two statistics as a complex value whose phase flips between halves of a 16-slot group. The client adds corresponding slots to recover the signed bits and subtracts them to recover the statistics. Sharing the final reduction uses 23 rotations at the production ring degree, compared with 34 when the signed bits and statistics are reduced separately. The ciphertext still occupies 131,390 bytes.
+
+The production-ring CPU check rejected the diffuse five-token mixture, an equal pair, a padding-only mask, non-unit mass, and an empty mask. It decoded four valid cases, including the 20% runner-up mixture. It also checked two lower-scale mask products using comparison factors generated in plaintext from stressed archived scores and then encrypted. Lifting nine factors instead of sixteen left both masks at level one with L1 error below 7.05 × 10⁻⁶ and preserved both reply IDs. The full encrypted comparison circuit and recurrent feedback still await verification with this lower mask scale. [CPU measurements](radeon-signed-bit-concentration.json)
+
+Apply the test patch after the signed-bit session patch. The first command checks constructed masks. To include a trained-factor replay, generate a factor fixture from the same score archive used by the combined-polish screen and set `RADEON_CONCENTRATION_FACTOR_FIXTURE` to its absolute path. [Test patch](radeon-signed-bit-concentration-test.patch) · [Fixture generator](prepare-radeon-concentration-factors.py)
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-signed-bit-concentration-test.patch"
+env GOMAXPROCS=1 go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$modfile" -run '^TestSignedBitReplyConcentration$' .
+
+OPENBLAS_NUM_THREADS=1 python3 results/prepare-radeon-concentration-factors.py \
+	"$scores_npz" "$factor_fixture" 0
+env RADEON_CONCENTRATION_FACTOR_FIXTURE="$factor_fixture" GOMAXPROCS=1 \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$modfile" -run '^TestConcentrationFromTrainedFactors$' .
+```
+
 #### Verify the selector refresh counts
 
 For the [shorter selector](#verify-the-shorter-comparisons-on-the-radeon), require its measured 11 wide and 17 sparse refreshes on every reply.
