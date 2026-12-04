@@ -1,0 +1,75 @@
+{
+  "scope": "Calculated additional Lattigo v6.2.0 key payload. Includes two switch keys and the smaller ring's complete evaluation-key set. Excludes session framing and existing keys.",
+  "published_revision": "2eb0e137e2874b03167956eeeb32d34632be41fe",
+  "table_sha256": "a02a1797d0917957d78eddb20e5f0411305d1569860e3b340a7d655d9436224b",
+  "key_groups": [
+    {
+      "key": "large to small switch",
+      "key_degree": 65536,
+      "q_level": 6,
+      "count": 1,
+      "log_qp": 471.9999279429114,
+      "uncompressed_bytes_each": 23069136,
+      "seeded_bytes_each": 11534624
+    },
+    {
+      "key": "small to large switch",
+      "key_degree": 65536,
+      "q_level": 1,
+      "count": 1,
+      "log_qp": 296.99999950806927,
+      "uncompressed_bytes_each": 6291616,
+      "seeded_bytes_each": 3145856
+    },
+    {
+      "key": "small ring projection rotations",
+      "key_degree": 32768,
+      "q_level": 6,
+      "count": 62,
+      "log_qp": 471.9999279429114,
+      "uncompressed_bytes_each": 11534824,
+      "seeded_bytes_each": 5767480
+    },
+    {
+      "key": "small ring tile-sum rotations",
+      "key_degree": 32768,
+      "q_level": 1,
+      "count": 2,
+      "log_qp": 296.99999950806927,
+      "uncompressed_bytes_each": 3145912,
+      "seeded_bytes_each": 1573016
+    },
+    {
+      "key": "small ring conjugation",
+      "key_degree": 32768,
+      "q_level": 5,
+      "count": 1,
+      "log_qp": 437.0000820475548,
+      "uncompressed_bytes_each": 10486216,
+      "seeded_bytes_each": 5243176
+    },
+    {
+      "key": "small ring relinearization",
+      "key_degree": 32768,
+      "q_level": 5,
+      "count": 1,
+      "log_qp": 437.0000820475548,
+      "uncompressed_bytes_each": 10486192,
+      "seeded_bytes_each": 5243152
+    }
+  ],
+  "small_ring_key_set_overhead_bytes": 6,
+  "uncompressed_payload_bytes": 771784078,
+  "seeded_payload_bytes_if_all_keys_compressed": 385896606,
+  "ordinary_rlwe_screen": {
+    "scope": "Independent smaller-ring rotation and relinearization keys only. Joint exposure of the two bridge keys and the application security model are outside this comparison.",
+    "ring_degree": 32768,
+    "secret_hamming_weight": 192,
+    "error_sigma": 3.2,
+    "extended_modulus_bit_length": 472,
+    "log_qp": 471.9999279429114,
+    "target_bits": 128,
+    "published_limit_log_qp": 712,
+    "within_published_bound": true
+  }
+}

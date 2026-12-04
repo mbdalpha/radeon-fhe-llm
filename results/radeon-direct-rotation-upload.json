@@ -61,5 +61,40 @@
     "rotation_backend": "CPU hoisted rotations"
   },
   "full_autonomous_before_after_measured": false,
-  "gpu_decomposition_direct_write_measured": false
+  "gpu_decomposition_direct_write_measured": true,
+  "latest_radeon_channel_check": {
+    "device": "AMD Radeon RX 5700 XT",
+    "ring_degree": 65536,
+    "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+    "rotation_backend": "CPU hoisted rotations",
+    "inputs_per_layout": 6,
+    "timed_against_stock_upload": false,
+    "channel_layouts": {
+      "grouped": {
+        "checked_values": 6144,
+        "gpu_groups_per_input": 256,
+        "max_absolute_error": 3.30248e-08
+      },
+      "packed": {
+        "checked_values": 6144,
+        "gpu_groups_per_input": 64,
+        "max_absolute_error": 1.36802e-07
+      }
+    }
+  },
+  "gpu_decomposition_direct_write_check": {
+    "device": "AMD Radeon RX 5700 XT",
+    "ring_degree": 32768,
+    "fixture_sha256": "6349ad4d48909d81fb7ae0b87b9d277c10ee2e77468113613d42b7bb5d065f70",
+    "levels": [
+      2,
+      6,
+      10
+    ],
+    "encrypted_inputs_per_level": 2,
+    "baby_steps": 2,
+    "rotation_stride": 15,
+    "compared_rns_decomposition_coefficients": 8126464,
+    "exact_packed_coefficient_rotation_matches": 6
+  }
 }

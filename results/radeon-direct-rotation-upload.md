@@ -6,7 +6,9 @@ The degree-1,024 CPU check used the ported rotation function with upstream Latti
 
 At degree 65,536 with 32 baby steps, the calculated temporary coefficient storage savings are 217 MiB per level-6 upload and 93 MiB per level-2 upload. The noncompact level-10 time projection would save 341 MiB. Full-evaluator peak memory and decode latency remain unmeasured with this patch.
 
-An earlier build with the same direct-write code ran the grouped and packed channel branches on an RX 5700 XT. Both branches used CPU hoisted rotations and GPU projection. The packed branch matched 6,144 trained reference outputs across six activations, with a maximum absolute error of 9.81 × 10⁻⁸. Device verification of the optional GPU decomposition path is pending. [Radeon correctness results](radeon-direct-rotation-upload.json)
+The published build ran the grouped and packed channel branches on the RX 5700 XT at degree 65,536. Both used CPU hoisted rotations and GPU projection. Each layout passed 6,144 trained reference checks across six activations. The packed branch's maximum error was 1.37 × 10⁻⁷.
+
+The optional GPU decomposition check used degree 32,768 and two trained inputs at each of levels 2, 6, and 10. The Radeon matched 8,126,464 decomposition coefficients modulo their respective primes. All six packed rotation buffers exactly matched the CPU control. Each case used two baby steps and one nonidentity rotation of stride 15. The production 32-baby-step GPU decomposition path awaits a matched device test. [Radeon correctness results](radeon-direct-rotation-upload.json)
 
 ## Reproduce the checks
 

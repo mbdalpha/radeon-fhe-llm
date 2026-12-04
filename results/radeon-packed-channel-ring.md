@@ -9,7 +9,21 @@ The RX 5700 XT ran the same trained block-15 channel weights, gate, and readout 
 
 The smaller ring finished sooner in all six timed pairs, with a median paired reduction of 48.4%. The two switches together took a median of 0.100 s. Each pair used the same ciphertext in both arms. The test encrypted six distinct measured activations and alternated which arm ran first after a warm-up pair. The returned ciphertext retained 1,024 logical slots, the required level, and the original scale. The test checked all 32,768 expanded slots against the fixture, with a maximum timed error of 3.84 × 10⁻⁷. Recent host I/O pressure was 63.83% at setup. [Measured pairs](radeon-packed-channel-ring.json)
 
-The fixture starts at a stored plaintext channel-normalization output, which the test encrypts before the timer. The test leaves live normalization, recurrent state, and final token latency open. The smaller ring's extended projection modulus has a bit length of 472. The cross-ring evaluation keys require their own security analysis before use with private inputs. [Device test source](radeon-packed-channel-ring-test.patch)
+The fixture starts at a stored plaintext channel-normalization output, which the test encrypts before the timer. The test leaves live normalization, recurrent state, and final token latency open. [Device test source](radeon-packed-channel-ring-test.patch)
+
+## Budget the additional evaluation keys
+
+The two ring-switch keys and the smaller ring's 65 Galois keys and one relinearization key would add 771.8 MB of serialized keys. The calculated payload falls to 385.9 MB if all these keys are seed-compressed. These figures draw on the pinned Lattigo serialization format and exclude the existing enrollment keys and protocol framing. The device test generated keys in one process. Enrollment time and memory use with these keys remain unmeasured. [Key sizes and parameter screen](radeon-channel-ring-keys.json) · [Lattigo key serialization](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rlwe/keys.go)
+
+The smaller ring uses an independent secret and a native evaluation-key modulus of about 472 bits. The pinned ordinary-RLWE table gives a 712-bit modulus bound at degree 32,768 for a weight-192 secret and error standard deviation 3.2 at its 128-bit target. Lattigo generates both bridge keys at degree 65,536 and embeds the smaller secret as a polynomial in `X²`. Each bridge key encrypts gadget multiples of its input secret under its output secret. The table comparison covers the native smaller-ring keys. The structured and joint exposures of the two bridge keys still require analysis for private inputs. [Pinned parameter table](https://github.com/jdumezy/rlwe-params/blob/2eb0e137e2874b03167956eeeb32d34632be41fe/tables/128bits_security.md) · [Lattigo ring-switch key generation](https://github.com/tuneinsight/lattigo/blob/v6.2.0/core/rlwe/keygenerator.go#L245)
+
+Set `upstream` to the checkout of the pinned table revision.
+
+```bash
+python results/check-radeon-channel-ring-keys.py results/radeon-factored-moduli.json "$upstream"
+```
+
+## Reproduce the channel benchmark
 
 Prepare the evaluator and module file from the autonomous generation recipe. Keep the same OpenCL loader and Radeon heartbeat. Set `reference` to the directory containing the trained block-15 reference from the shared-normalization export. [Evaluator recipe](radeon-encrypted-vocab.md#check-full-model-autonomous-generation)
 
