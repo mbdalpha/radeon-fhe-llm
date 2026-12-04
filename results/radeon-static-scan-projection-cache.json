@@ -1,0 +1,61 @@
+{
+  "scope": "Isolated CPU preparation and archive restoration using the evaluator's encoder and cache, with eight trained channels from block 20. No encrypted inference is timed.",
+  "ring_degree": 1024,
+  "trained_block": 20,
+  "trained_channels": 8,
+  "archive_cases": {
+    "legacy-cold": {
+      "archives_written": 2,
+      "archives_reused": 0,
+      "exactly_matching_residues": 1280,
+      "fixed_input_archived": true,
+      "output_projection_input_level": 2
+    },
+    "static-first": {
+      "archives_written": 1,
+      "archives_reused": 1,
+      "exactly_matching_residues": 1152,
+      "fixed_input_archived": true,
+      "output_projection_input_level": 1
+    },
+    "static-warm": {
+      "archives_written": 0,
+      "archives_reused": 2,
+      "exactly_matching_residues": 1152,
+      "fixed_input_archived": true,
+      "output_projection_input_level": 1
+    },
+    "dynamic-final": {
+      "archives_written": 0,
+      "archives_reused": 1,
+      "exactly_matching_residues": 384,
+      "fixed_input_archived": false,
+      "output_projection_input_level": 2
+    },
+    "corrupt-static-output": {
+      "archives_written": 1,
+      "archives_reused": 1,
+      "exactly_matching_residues": 256
+    }
+  },
+  "exact_residue_comparisons": 4224,
+  "synthetic_verifier_check": {
+    "blocks_per_reply": 24,
+    "replies": 3,
+    "cold_archive_writes": 95,
+    "warm_archive_hits_across_two_replies": 190,
+    "rejected_traces": [
+      "warm archive write",
+      "archive for the dynamic final input",
+      "incorrect archive block order"
+    ],
+    "existing_four_position_report_byte_identical": true
+  },
+  "full_ring_radeon_time_branch_checked": false,
+  "full_model_checked": false,
+  "speedup_measured": false,
+  "training_fixture_sha256": "15e78ce1ed2d9d2f53668726c425792e3d2d8f4edd2568385a3ed7325b02861a",
+  "cache_prerequisite_patch_sha256": "d79340a9ba65048d1a2355a9c3d94b7e1a1dabced95a443cfcccca192a4a8f1a",
+  "evaluator_composition_patch_sha256": "ec8294a3c986d0e3272a7d19689b8cdaf99c996d623132afa9493eadae1f8f33",
+  "generation_verifier_sha256": "1d38c4842afdc2dfabeec431466fe99b3e491c3d6d653267665906c99c76408d"
+}

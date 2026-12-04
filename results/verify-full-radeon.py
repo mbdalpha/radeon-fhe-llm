@@ -70,7 +70,7 @@ def seconds(value):
 
 def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False,
            parallel_plan=None, factored_bootstrap=False, scan_window=SCAN_WINDOW, scan_staggered=False,
-           plan_input_checkpoint_pairing=False, static_scan_projection=False):
+           plan_input_checkpoint_pairing=False, static_scan_projection=False, compact_projection_cache=False):
     require(type(scan_window) is int and scan_window in (SCAN_WINDOW, BALANCED_SCAN_WINDOW),
             "scan window must be 4 or 32")
     balanced_scan = scan_window == BALANCED_SCAN_WINDOW
@@ -78,6 +78,8 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     require(not scan_staggered or balanced_scan, "staggered renewal requires the 32-position scan")
     require(not static_scan_projection or (balanced_scan and not scan_staggered),
             "static scan projection requires aligned 32-position renewal")
+    require(not compact_projection_cache or (exact_time and packed_channel),
+            "compact projection archive verification requires compact time mixing and packed channels")
     require(not factored_bootstrap or (exact_time and packed_channel and parallel_plan is not None),
             "the factored bootstrap profile requires the exact-time and packed channel profiles and the generation oracle")
     require(not plan_input_checkpoint_pairing or factored_bootstrap,
@@ -120,12 +122,15 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         streaming_blocks = set() if exact_time else COMPACT_STREAMING_BLOCKS
         pattern = re.compile(r"Block (\d+) time mix uses (compact|streaming)")
         normalized = re.compile(r"Block (\d+) shares input normalization across both branches")
-        modes, shared, phases = [], [], []
+        archive = re.compile(r"Block (\d+) compact projection archives: (\d+) reused, (\d+) written")
+        modes, shared, phases, cache_records = [], [], [], []
         for line in evaluator_log.splitlines():
             if match := pattern.fullmatch(line):
                 modes.append((int(match[1]), match[2]))
             elif match := normalized.fullmatch(line):
                 shared.append(int(match[1]))
+            elif match := archive.fullmatch(line):
+                cache_records.append(tuple(map(int, match.groups())))
             else:
                 phases.append(line)
         expected = [(i, "streaming" if i in streaming_blocks else "compact") for i in range(LAYERS)]
@@ -195,6 +200,14 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         packed_groups = list(records(evaluator_log, "Packed channel ran ",
                                     r"Packed channel ran (\d+) OpenCL groups"))
         require(packed_groups == [(str(expected_groups),)], "packed channel group count differs")
+    if compact_projection_cache:
+        require([block for block, _, _ in cache_records] == list(range(LAYERS)) * len(ids),
+                "compact projection archive block order or count differs")
+        for index, (block, reused, written) in enumerate(cache_records):
+            dynamic_input = balanced_scan and (not static_scan_projection or block == LAYERS - 1)
+            expected = 3 if dynamic_input else 4
+            require(reused + written == expected, "compact projection archive count differs for the block")
+            require(index < LAYERS or written == 0, "a later reply regenerated compact projection archives")
     if factored_bootstrap:
         startup_bytes = FACTORED_PACKED_STARTUP_BYTES
     startup_bytes += (prompt_length - 1) * PROMPT_CIPHERTEXT_BYTES
@@ -259,6 +272,11 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     if static_scan_projection:
         result["static_scan_projection_blocks"] = len(static_blocks)
         result["position_specific_projection_encodes"] = sum(count for _, count, _ in encodes)
+    if compact_projection_cache:
+        result["compact_projection_archives"] = {
+            "reused": sum(reused for _, reused, _ in cache_records),
+            "written": sum(written for _, _, written in cache_records),
+        }
     if scan_staggered:
         by_position = Counter(entry.position for entry, renewed in zip(evaluations, renewal, strict=True) if renewed)
         result["scan_staggered"] = True
@@ -319,6 +337,7 @@ def main():
                         help="verify the selected recurrent checkpoint schedule")
     parser.add_argument("--scan-staggered", action="store_true", help="verify the block-specific 32-position offsets")
     parser.add_argument("--static-scan-projection", action="store_true", help="verify fixed time input weights in all nonfinal blocks")
+    parser.add_argument("--compact-projection-cache", action="store_true", help="verify archive reuse across replies")
     parser.add_argument("--plan-input-checkpoint-pairing", action="store_true",
                         help="count potential pairs in a verified separate-refresh trace")
     args = parser.parse_args()
@@ -331,7 +350,7 @@ def main():
                         parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None,
                         factored_bootstrap=args.factored_bootstrap, scan_window=args.scan_window,
                         scan_staggered=args.scan_staggered, plan_input_checkpoint_pairing=args.plan_input_checkpoint_pairing,
-                        static_scan_projection=args.static_scan_projection)
+                        static_scan_projection=args.static_scan_projection, compact_projection_cache=args.compact_projection_cache)
         refreshes = sum(frame["refreshes"] for frame in result["frames"])
         if args.gpu_moddown:
             result.update(verify_modulus_down(evaluator_log, args.gpu_moddown, refreshes))

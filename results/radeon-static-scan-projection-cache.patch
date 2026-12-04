@@ -1,0 +1,343 @@
+diff --git a/ckks/block.go b/ckks/block.go
+index 44c09f3..ea7e8ce 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -224,11 +224,11 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ }
+ 
+ func prepareBlock(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit, packed *packedChannelDevices) (blockEvaluator, error) {
+-	return prepareBlockWithScan(params, f, gpus, compactFit, packed, fourPositionScan)
++	return prepareBlockWithScan(params, f, gpus, compactFit, packed, fourPositionScan, nil)
+ }
+ 
+ func prepareBlockWithScan(params ckks.Parameters, f blockWeights, gpus map[int]*gpuProjection, compactFit *varianceBiasFit,
+-	packed *packedChannelDevices, scan compactScanMode) (blockEvaluator, error) {
++	packed *packedChannelDevices, scan compactScanMode, cache *compactProjectionCache) (blockEvaluator, error) {
+ 	var b blockEvaluator
+ 	if f.parallelBranches {
+ 		if compactFit == nil || packed == nil {
+@@ -246,8 +246,8 @@ func prepareBlockWithScan(params ckks.Parameters, f blockWeights, gpus map[int]*
+ 		if scan == staticProjectionScan {
+ 			outputLevel = staticTimeOutputLevel
+ 		}
+-		compact, err := newCompactTimeMixWithScan(params, f.time, f.width, blockBaby,
+-			gpus[compactTimeInputLevel], gpus[outputLevel], scan)
++		compact, err := newCompactTimeMixWithArchive(params, f.time, f.width, blockBaby,
++			gpus[compactTimeInputLevel], gpus[outputLevel], scan, cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+@@ -270,7 +270,7 @@ func prepareBlockWithScan(params ckks.Parameters, f blockWeights, gpus map[int]*
+ 	}
+ 	b.timeGain, b.channelGain, b.norms = f.timeGain, f.channelGain, f.norms
+ 	if packed != nil {
+-		channel, err := preparePackedChannel(params, f, blockBaby)
++		channel, err := preparePackedChannelWithCache(params, f, blockBaby, cache)
+ 		if err != nil {
+ 			return b, err
+ 		}
+diff --git a/ckks/compact_time_mix.go b/ckks/compact_time_mix.go
+index faea856..d9cefd4 100644
+--- a/ckks/compact_time_mix.go
++++ b/ckks/compact_time_mix.go
+@@ -40,11 +40,16 @@ func newCompactTimeMix(params ckks.Parameters, weights timeMixWeights, width, ba
+ 
+ func newCompactTimeMixWithScan(params ckks.Parameters, weights timeMixWeights, width, baby int,
+ 	winGPU, woutGPU *gpuProjection, mode compactScanMode) (compactTimeMix, error) {
++	return newCompactTimeMixWithArchive(params, weights, width, baby, winGPU, woutGPU, mode, nil)
++}
++
++func newCompactTimeMixWithArchive(params ckks.Parameters, weights timeMixWeights, width, baby int,
++	winGPU, woutGPU *gpuProjection, mode compactScanMode, cache *compactProjectionCache) (compactTimeMix, error) {
+ 	outputLevel := timeOutputLevel
+ 	if mode == staticProjectionScan {
+ 		outputLevel = staticTimeOutputLevel
+ 	}
+-	wout, err := prepareProjection(params, weights.wout, width, baby, outputLevel)
++	wout, err := preparePairedProjectionWith(params, weights.wout, nil, width, baby, outputLevel, cache.packer("time-output"))
+ 	if err != nil {
+ 		return compactTimeMix{}, err
+ 	}
+@@ -61,7 +66,7 @@ func newCompactTimeMixWithScan(params ckks.Parameters, weights timeMixWeights, w
+ 		current := weights.mix[i%width]
+ 		real[i], imaginary[i] = value*current, -value*(1-current)
+ 	}
+-	out.win, err = preparePairedProjection(params, real, imaginary, width, baby, compactTimeInputLevel)
++	out.win, err = preparePairedProjectionWith(params, real, imaginary, width, baby, compactTimeInputLevel, cache.packer("time-input"))
+ 	if err != nil {
+ 		return compactTimeMix{}, err
+ 	}
+diff --git a/ckks/scaled_scan_static_radeon_test.go b/ckks/scaled_scan_static_radeon_test.go
+index f1d963a..fd25c4f 100644
+--- a/ckks/scaled_scan_static_radeon_test.go
++++ b/ckks/scaled_scan_static_radeon_test.go
+@@ -89,9 +89,26 @@ func TestRadeonStaticScanTrainedTimeBranch(t *testing.T) {
+ 		Mode    compactScanMode
+ 		Level   int
+ 		Encodes int
++		Archive bool
+ 	}{
+-		{"folded", balancedScan, timeOutputLevel, positions},
+-		{"static", staticProjectionScan, staticTimeOutputLevel, 0},
++		{"folded", balancedScan, timeOutputLevel, positions, false},
++		{"static", staticProjectionScan, staticTimeOutputLevel, 0, false},
++	}
++	archiveDir := os.Getenv(compactProjectionCacheEnv)
++	if archiveDir != "" {
++		if err := os.MkdirAll(archiveDir, 0700); err != nil {
++			t.Fatal(err)
++		}
++		cache := &compactProjectionCache{dir: archiveDir, modelDigest: fixture.weightDigest}
++		if _, err := newCompactTimeMixWithArchive(params, fixture.time, blockWidth, blockBaby,
++			nil, nil, staticProjectionScan, cache); err != nil {
++			t.Fatal(err)
++		}
++		if cache.created+cache.hits != 2 {
++			t.Fatal("static time-mix projections did not both enter the archive")
++		}
++		arms[0] = arms[1]
++		arms[1].Name, arms[1].Archive = "static-warm-archive", true
+ 	}
+ 	inputs, branches, checkpoints := scaledScanOracle(fixture, positions)
+ 	ciphertexts := make([]*rlwe.Ciphertext, positions)
+@@ -116,6 +133,8 @@ func TestRadeonStaticScanTrainedTimeBranch(t *testing.T) {
+ 	}
+ 
+ 	type result struct {
++		ArchiveHits      int     `json:"archive_hits"`
++		ArchiveWrites    int     `json:"archive_writes"`
+ 		OutputLevel      int     `json:"output_level"`
+ 		Layout           string  `json:"layout"`
+ 		Window           int     `json:"window"`
+@@ -138,6 +157,7 @@ func TestRadeonStaticScanTrainedTimeBranch(t *testing.T) {
+ 		FirstRenewal     int     `json:"first_renewal_position"`
+ 	}
+ 	var results []result
++	var uncached []*rlwe.Ciphertext
+ 	for _, arm := range arms {
+ 		row := result{Layout: arm.Name, Window: balancedScanWindow, Offset: offset, OutputLevel: arm.Level - 1}
+ 		outGPU, err := openGPU(device, params.N(), arm.Level+1, blockBaby, 2*blockWidth)
+@@ -145,12 +165,22 @@ func TestRadeonStaticScanTrainedTimeBranch(t *testing.T) {
+ 			t.Fatal(err)
+ 		}
+ 		t.Cleanup(outGPU.close)
++		var cache *compactProjectionCache
++		if arm.Archive {
++			cache = &compactProjectionCache{dir: archiveDir, modelDigest: fixture.weightDigest}
++		}
+ 		prepareStart := time.Now()
+-		branch, err := newCompactTimeMixWithScan(params, fixture.time, blockWidth, blockBaby, inGPU, outGPU, arm.Mode)
++		branch, err := newCompactTimeMixWithArchive(params, fixture.time, blockWidth, blockBaby, inGPU, outGPU, arm.Mode, cache)
+ 		if err != nil {
+ 			t.Fatal(err)
+ 		}
+ 		row.PrepareSeconds = time.Since(prepareStart).Seconds()
++		if cache != nil {
++			row.ArchiveHits, row.ArchiveWrites = cache.hits, cache.created
++			if row.ArchiveHits != 2 || row.ArchiveWrites != 0 {
++				t.Fatal("warm arm did not reuse both time projection archives")
++			}
++		}
+ 		before := gadget.calls
+ 		beforeCombined := measurement.CombinedCalls
+ 		beforeDown, beforeFallback := moddown.calls, moddown.fallbacks
+@@ -186,6 +216,13 @@ func TestRadeonStaticScanTrainedTimeBranch(t *testing.T) {
+ 			if err != nil {
+ 				t.Fatalf("%s position %d branch: %v", row.Layout, position+1, err)
+ 			}
++			if archiveDir != "" {
++				if !arm.Archive {
++					uncached = append(uncached, output.CopyNew())
++				} else if !output.Equal(uncached[position]) {
++					t.Fatalf("warm archive changed the ciphertext at position %d", position+1)
++				}
++			}
+ 			row.BranchValues += blockWidth
+ 			row.MaxBranchError = max(row.MaxBranchError, gap.MaxAbsolute)
+ 			saved := next.scaled.checkpoint
+diff --git a/ckks/split.go b/ckks/split.go
+index 3bacee4..9f748e5 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -176,6 +176,12 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		return fmt.Errorf("RADEON_MODUP_MODE must be stock, combined, or unset")
+ 	}
+ 	refreshDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
++	projectionCacheDir := os.Getenv(compactProjectionCacheEnv)
++	if projectionCacheDir != "" {
++		if err := os.MkdirAll(projectionCacheDir, 0700); err != nil {
++			return fmt.Errorf("create compact projection archive directory: %w", err)
++		}
++	}
+ 	residualDirectory := os.Getenv("RADEON_RESIDUAL_KEY_DIR")
+ 	mapReceived := false
+ 	switch os.Getenv("RADEON_MAPPED_KEY_COMPONENTS") {
+@@ -433,6 +439,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 		balancedScan: scanMode == "32", staticScan: staticScan == "1",
++		projectionCacheDir:  projectionCacheDir,
+ 		prefetchProjections: os.Getenv("RADEON_PREFETCH_PROJECTIONS") == "1",
+ 		pairCheckpoints:     pairCheckpoints,
+ 	}
+@@ -481,6 +488,7 @@ type splitModel struct {
+ 	timeBiases               []varianceBiasFit
+ 	windowedScan             bool
+ 	balancedScan, staticScan bool
++	projectionCacheDir       string
+ 	moddown                  *gpuModDown
+ 	prefetchProjections      bool
+ 	pairCheckpoints          string
+@@ -582,10 +590,17 @@ func (m *splitModel) prepareSplitBlock(i int, firstWeights *blockWeights) (prepa
+ 			scan = staticProjectionScan
+ 		}
+ 	}
+-	block, err := prepareBlockWithScan(m.params, weights, m.gpus, compactFit, m.packed, scan)
++	var cache *compactProjectionCache
++	if m.projectionCacheDir != "" {
++		cache = &compactProjectionCache{dir: m.projectionCacheDir, modelDigest: weights.weightDigest}
++	}
++	block, err := prepareBlockWithScan(m.params, weights, m.gpus, compactFit, m.packed, scan, cache)
+ 	if err != nil {
+ 		return preparedSplitBlock{}, fmt.Errorf("prepare model block %d: %w", i, err)
+ 	}
++	if cache != nil {
++		fmt.Fprintf(os.Stderr, "Block %d compact projection archives: %d reused, %d written\n", i, cache.hits, cache.created)
++	}
+ 	// Keep the original polynomial when it already leaves enough levels
+ 	// for the channel projection after refresh.
+ 	originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
+diff --git a/ckks/static_scan_archive_test.go b/ckks/static_scan_archive_test.go
+new file mode 100644
+index 0000000..3ae6e8e
+--- /dev/null
++++ b/ckks/static_scan_archive_test.go
+@@ -0,0 +1,128 @@
++package main
++
++import (
++	"crypto/sha256"
++	"encoding/json"
++	"fmt"
++	"os"
++	"path/filepath"
++	"slices"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestStaticScanArchiveReuse(t *testing.T) {
++	path := os.Getenv("RADEON_STATIC_SCAN_FIXTURE")
++	if path == "" {
++		t.Skip("set RADEON_STATIC_SCAN_FIXTURE to compare archived trained scan diagonals")
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var f struct {
++		Width                                           int
++		Win, Wout, Mix, Decay, Gain, Direct, P0, P1, P2 []float64
++	}
++	if err := json.Unmarshal(data, &f); err != nil {
++		t.Fatal(err)
++	}
++	const width, baby = 8, 2
++	if f.Width != width || len(f.Win) != width*width || len(f.Wout) != width*width {
++		t.Fatal("invalid static scan fixture shape")
++	}
++	weights := timeMixWeights{win: f.Win, wout: f.Wout, mix: f.Mix, decay: f.Decay, c: f.Gain, direct: f.Direct,
++		p0: f.P0, p1: f.P1, p2: f.P2}
++	literal := bootstrapping.N15QP768H192H32.SchemeParams
++	literal.LogN, literal.LogDefaultScale = 10, 35
++	literal.LogQ = []int{43, 50, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35, 35}
++	literal.LogP = []int{51, 51, 51, 51}
++	params, err := ckks.NewParametersFromLiteral(literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	dir := t.TempDir()
++	model := sha256.Sum256(data)
++	for _, trial := range []struct {
++		Name          string
++		Mode          compactScanMode
++		Created, Hits int
++		Input         bool
++	}{
++		{"legacy-cold", fourPositionScan, 2, 0, true},
++		{"static-first", staticProjectionScan, 1, 1, true},
++		{"static-warm", staticProjectionScan, 0, 2, true},
++		{"dynamic-final", balancedScan, 0, 1, false},
++	} {
++		t.Run(trial.Name, func(t *testing.T) {
++			fresh, err := newCompactTimeMixWithScan(params, weights, width, baby, nil, nil, trial.Mode)
++			if err != nil {
++				t.Fatal(err)
++			}
++			cache := &compactProjectionCache{dir: dir, modelDigest: model}
++			archived, err := newCompactTimeMixWithArchive(params, weights, width, baby, nil, nil, trial.Mode, cache)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if cache.created != trial.Created || cache.hits != trial.Hits {
++				t.Fatalf("wrote %d archives and reused %d", cache.created, cache.hits)
++			}
++			if (archived.win != nil) != trial.Input {
++				t.Fatal("input archive presence differs from the selected scan")
++			}
++			checked := checkStaticScanArchive(t, fresh.wout, archived.wout)
++			if trial.Input {
++				checked += checkStaticScanArchive(t, fresh.win, archived.win)
++			}
++			t.Logf("written=%d reused=%d residues=%d input_cached=%t output_level=%d",
++				cache.created, cache.hits, checked, trial.Input, archived.wout.level)
++		})
++	}
++	cache := &compactProjectionCache{dir: dir, modelDigest: model}
++	fresh, err := newCompactTimeMixWithScan(params, weights, width, baby, nil, nil, staticProjectionScan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	outputKey, err := cache.key(fresh.wout, "time-output")
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%x.rcpc", outputKey)), []byte("incomplete"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	rebuilt, err := newCompactTimeMixWithArchive(params, weights, width, baby, nil, nil, staticProjectionScan, cache)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if cache.created != 1 || cache.hits != 1 {
++		t.Fatalf("repair wrote %d archives and reused %d", cache.created, cache.hits)
++	}
++	t.Logf("repair_written=%d repair_reused=%d output_residues=%d", cache.created, cache.hits,
++		checkStaticScanArchive(t, fresh.wout, rebuilt.wout))
++}
++
++func checkStaticScanArchive(t *testing.T, fresh, archived *projection) int {
++	t.Helper()
++	if archived.level != fresh.level || !archived.diagonalScale().Equal(fresh.diagonalScale()) ||
++		len(archived.archivedDiagonals) != len(fresh.diagonals) {
++		t.Fatal("archive metadata differs from fresh projection")
++	}
++	restore, err := archived.archivedDiagonalEncoder()
++	if err != nil {
++		t.Fatal(err)
++	}
++	buf := make([]uint64, fresh.diagonalGroupWords())
++	checked := 0
++	for i, want := range fresh.diagonals {
++		if err := restore(i, buf); err != nil {
++			t.Fatal(err)
++		}
++		if !slices.Equal(buf, want) {
++			t.Fatalf("projection group %d at level %d changed residues", i, fresh.level)
++		}
++		checked += len(want)
++	}
++	return checked
++}

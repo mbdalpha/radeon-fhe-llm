@@ -90,6 +90,22 @@ RADEON_STATIC_SCAN_DEVICE="CPU CKKS projection" RADEON_STATIC_SCAN_FIXTURE="$run
 	CGO_ENABLED=0 GOMAXPROCS=2 go -C "$run" test -p 1 -v -count=2 -run '^TestStaticScaledScanProjection$' .
 ```
 
+### Reuse fixed projections across replies
+
+The compact projection archive retains the fixed input and readout for each nonfinal block. The final block retains its fixed readout and encodes its position-dependent input as before. Each entry is keyed by the model digest, projection layout and CKKS parameters. A warm preparation of the eight-channel block 20 fixture reused both static time projections. An invalid archive regenerated one entry and reused the other. The reduced CPU check compared 4,224 reconstructed and freshly encoded residues coefficient for coefficient. [Archive checks](radeon-static-scan-projection-cache.json)
+
+Starting from the static scan evaluator above, apply the cache files and their integration with the scan.
+
+```bash
+git -C "$evaluator" apply --exclude=ckks/block.go --exclude=ckks/compact_time_mix.go \
+	--exclude=ckks/split.go "$patches/radeon-compact-projection-cache.patch"
+git -C "$evaluator" apply "$patches/radeon-static-scan-projection-cache.patch"
+RADEON_STATIC_SCAN_FIXTURE="$run/trained-8.json" GOMAXPROCS=2 \
+	go -C "$evaluator/ckks" test -p 1 -v -count=1 -run '^TestStaticScanArchiveReuse$' .
+```
+
+Set `RADEON_COMPACT_PROJECTION_CACHE_DIR` to a writable archive directory on the evaluator. For full-model client-selected runs, pass `--compact-projection-cache` to the verifier with the static scan, compact time mixing and packed channels. The verifier checks the archive counts and requires all subsequent replies to reuse their entries. A synthetic trace covered three replies across 24 blocks. The full-ring Radeon comparison and full-model latency measurement are pending. [Archive integration patch](radeon-static-scan-projection-cache.patch)
+
 ## Reproduce the coefficient screen
 
 Use the weights-only files from the complete 24-block adaptation. Set `adapted` to the export directory. The screen reads the trained decay, gain, and direct readout coefficients. [Export the adapted model](radeon-5700xt.md#measure-the-full-12-block-adaptation)
