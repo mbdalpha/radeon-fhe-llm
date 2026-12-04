@@ -347,6 +347,8 @@ The parallel-routing plan assigns four of its 19 refreshes to inputs with 32 slo
 
 At degree 65,536, the plan removes 48 GPU key switches and 48 GPU modulus-down conversions. The 32-slot context adds two rotation keys and 289 MB to the shared mapping. The complete Radeon comparison awaits measurement. [CPU check and full-degree counts](radeon-routed-narrow-tail-cpu.json)
 
+A separate reduced-ring check ran the final four comparison waves on 256 folded scores from each of the two archived autonomous replies. The first five waves used floating point. The test substituted encrypted unit factors for their masks. Both routing plans selected the expected group for both replies, including the cases with a 6 × 10⁻⁶ perturbation per score. The parallel routing used eight refreshes per case and left one level for feedback. The reference used nine refreshes. The largest parallel score error was 5.28 × 10⁻⁶. Full-vocabulary Radeon timing remains open. [Archived-reply results](radeon-routed-narrow-tail-cpu.json)
+
 ## Pack the embedding feedback
 
 The feedback input consists of two aligned lanes of selection weights. Pack them into the real and imaginary parts. For each token pair, encode the first embedding weight as the real component and the negative of the second as the imaginary component. Taking the real part after multiplication adds both weighted embeddings.
