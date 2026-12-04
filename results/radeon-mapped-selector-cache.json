@@ -1,0 +1,138 @@
+{
+  "evaluated_context_slots": 32768,
+  "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+  "pairs_warmup_first": [
+    {
+      "cold": {
+        "seconds": 24.238807883,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 154787840,
+        "pages_resident_before_evaluation": 2215168
+      },
+      "warm": {
+        "seconds": 23.70120217,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 0,
+        "pages_resident_before_evaluation": 2126035
+      }
+    },
+    {
+      "cold": {
+        "seconds": 27.614035076,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 7440367616,
+        "pages_resident_before_evaluation": 169936
+      },
+      "warm": {
+        "seconds": 23.626000619,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 0,
+        "pages_resident_before_evaluation": 1983455
+      }
+    },
+    {
+      "cold": {
+        "seconds": 27.56510428,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 7250952192,
+        "pages_resident_before_evaluation": 215738
+      },
+      "warm": {
+        "seconds": 23.95072494,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 0,
+        "pages_resident_before_evaluation": 1985990
+      }
+    },
+    {
+      "cold": {
+        "seconds": 27.128540181,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 7249854464,
+        "pages_resident_before_evaluation": 216006
+      },
+      "warm": {
+        "seconds": 23.700295027,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 0,
+        "pages_resident_before_evaluation": 1985990
+      }
+    },
+    {
+      "cold": {
+        "seconds": 26.897040271,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 7253164032,
+        "pages_resident_before_evaluation": 216006
+      },
+      "warm": {
+        "seconds": 24.299640853,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 99672064,
+        "pages_resident_before_evaluation": 1985990
+      }
+    },
+    {
+      "cold": {
+        "seconds": 32.422061635,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 7822127104,
+        "pages_resident_before_evaluation": 50084
+      },
+      "warm": {
+        "seconds": 29.027516067,
+        "max_score_error": 1.6004698742450203e-07,
+        "gpu_key_switches": 42,
+        "gpu_mod_downs": 54,
+        "storage_read_bytes": 1029992448,
+        "pages_resident_before_evaluation": 1985990
+      }
+    }
+  ],
+  "pairs_with_cache_separation": 5,
+  "passed": true,
+  "ring_degree": 65536,
+  "scope": "Cold and warm runs of the same full-width GPU refresh and trained ciphertext. Pair zero warms both conditions. Page eviction is outside the timer.",
+  "shared_key_mapping_bytes": 9073328128,
+  "shared_key_plan_context_slots": [
+    32768,
+    1024
+  ],
+  "timed_pairs_summary": {
+    "warm_wins": 5,
+    "cold_seconds_min_median_max": [
+      26.897040271,
+      27.56510428,
+      32.422061635
+    ],
+    "warm_seconds_min_median_max": [
+      23.626000619,
+      23.95072494,
+      29.027516067
+    ],
+    "median_paired_reduction_seconds": 3.4282451540000025,
+    "median_paired_reduction_percent": 12.637042506257085
+  }
+}

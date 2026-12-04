@@ -1,0 +1,172 @@
+diff --git a/ckks/selector_sparse_gpu_test.go b/ckks/selector_sparse_gpu_test.go
+--- a/ckks/selector_sparse_gpu_test.go
++++ b/ckks/selector_sparse_gpu_test.go
+@@ -7,10 +7,16 @@
+ 	"math"
+ 	"os"
+ 	"path/filepath"
++	"runtime"
+ 	"runtime/debug"
+ 	"slices"
++	"strconv"
++	"strings"
+ 	"testing"
+ 	"time"
++	"unsafe"
++
++	"golang.org/x/sys/unix"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
+ 	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
+@@ -18,7 +24,7 @@
+ 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-func TestRadeonSharedSparseRefresh(t *testing.T) {
++func TestRadeonMappedSelectorCache(t *testing.T) {
+ 	report := os.Getenv("RADEON_MATCHED_SPARSE_GPU_REPORT")
+ 	if report == "" {
+ 		t.Skip("set RADEON_MATCHED_SPARSE_GPU_REPORT for the matched refresh test")
+@@ -99,8 +105,8 @@
+ 		}
+ 		return refreshArm{logSlots, boot, gadget, resident}
+ 	}
+-	arms := [2]refreshArm{makeArm(full, fullLogSlots), makeArm(sparse, sparseLogSlots)}
+-	t.Log("both GPU refresh contexts ready")
++	wide := makeArm(full, fullLogSlots)
++	arms := [2]refreshArm{wide, wide}
+ 
+ 	raw, err := os.ReadFile(os.Getenv("RADEON_SELECTOR_GAIN_FIXTURE"))
+ 	if err != nil {
+@@ -138,23 +144,39 @@
+ 	eval := ckks.NewEvaluator(params, nil)
+ 	verifier := rlwe.NewDecryptor(params, secret)
+ 	type sample struct {
+-		Seconds        float64 `json:"seconds"`
+-		MaxError       float64 `json:"max_score_error"`
+-		GPUKeySwitches int     `json:"gpu_key_switches"`
+-		GPUModDowns    int     `json:"gpu_mod_downs"`
++		Seconds          float64 `json:"seconds"`
++		MaxError         float64 `json:"max_score_error"`
++		GPUKeySwitches   int     `json:"gpu_key_switches"`
++		GPUModDowns      int     `json:"gpu_mod_downs"`
++		StorageReadBytes uint64  `json:"storage_read_bytes"`
++		ResidentPages    uint64  `json:"pages_resident_before_evaluation"`
+ 	}
+ 	type measuredPair struct {
+-		Full   sample `json:"full_width"`
+-		Sparse sample `json:"sparse"`
++		Cold sample `json:"cold"`
++		Warm sample `json:"warm"`
+ 	}
+ 	var pairs []measuredPair
+ 	passed := true
+ 	for round := 0; round < 6; round++ {
+ 		var results [2]sample
++		var hashes [2][32]byte
+ 		for step := 0; step < len(arms); step++ {
+ 			armIndex := (round + step) % len(arms)
+ 			arm := &arms[armIndex]
+ 			switches, downs, ups := arm.gadget.calls, arm.moddown.calls, arm.boot.ModUpMeasurement.Calls
++			if round > 0 && armIndex == 0 {
++				if err := unix.Madvise(mapping, unix.MADV_PAGEOUT); err != nil {
++					t.Fatal(err)
++				}
++			}
++			resident, err := selectorKeyResidentPages(mapping)
++			if err != nil {
++				t.Fatal(err)
++			}
++			beforeRead, err := selectorStorageReads()
++			if err != nil {
++				t.Fatal(err)
++			}
+ 			start := time.Now()
+ 			amplified, err := eval.MulNew(input, gain)
+ 			if err != nil {
+@@ -171,6 +193,15 @@
+ 				t.Fatal(err)
+ 			}
+ 			elapsed := time.Since(start)
++			afterRead, err := selectorStorageReads()
++			if err != nil || afterRead < beforeRead {
++				t.Fatalf("storage counter: %d to %d: %v", beforeRead, afterRead, err)
++			}
++			payload, err := output.MarshalBinary()
++			if err != nil {
++				t.Fatal(err)
++			}
++			hashes[armIndex] = sha256.Sum256(payload)
+ 			if arm.moddown.failure != nil || arm.moddown.fallbacks != 0 ||
+ 				arm.moddown.calls == downs || arm.gadget.calls == switches ||
+ 				arm.boot.ModUpMeasurement.Calls != ups+1 {
+@@ -186,17 +217,32 @@
+ 			}
+ 			passed = passed && maxError < 2e-5
+ 			results[armIndex] = sample{elapsed.Seconds(), maxError,
+-				int(arm.gadget.calls - switches), int(arm.moddown.calls - downs)}
++				int(arm.gadget.calls - switches), int(arm.moddown.calls - downs), afterRead - beforeRead, resident}
+ 			t.Logf("round %d with %d context slots: %.2f s, max error %.9g",
+ 				round, 1<<arm.logSlots, elapsed.Seconds(), maxError)
+ 		}
++		if hashes[0] != hashes[1] || results[0].GPUKeySwitches != results[1].GPUKeySwitches ||
++			results[0].GPUModDowns != results[1].GPUModDowns {
++			t.Fatal("the two cache conditions did different encrypted work")
++		}
+ 		pairs = append(pairs, measuredPair{results[0], results[1]})
+ 	}
++	separated := 0
++	for _, pair := range pairs[1:] {
++		if pair.Cold.ResidentPages < pair.Warm.ResidentPages && pair.Cold.StorageReadBytes > pair.Warm.StorageReadBytes {
++			separated++
++		}
++	}
+ 	if err := writeJSONReport(report, map[string]any{
+-		"scope":          "Matched GPU refresh of a periodic trained-score group vector with shared keys.",
+-		"fixture_sha256": fmt.Sprintf("%x", sha256.Sum256(raw)),
+-		"ring_degree":    params.N(), "context_slots": []int{1 << fullLogSlots, 1 << sparseLogSlots},
+-		"shared_key_mapping_bytes": len(mapping), "pairs_warmup_first": pairs, "passed": passed,
++		"scope":                         "Cold and warm runs of the same full-width GPU refresh and trained ciphertext. Pair zero warms both conditions. Page eviction is outside the timer.",
++		"fixture_sha256":                fmt.Sprintf("%x", sha256.Sum256(raw)),
++		"ring_degree":                   params.N(),
++		"evaluated_context_slots":       1 << fullLogSlots,
++		"shared_key_plan_context_slots": []int{1 << fullLogSlots, 1 << sparseLogSlots},
++		"shared_key_mapping_bytes":      len(mapping),
++		"pairs_warmup_first":            pairs,
++		"pairs_with_cache_separation":   separated,
++		"passed":                        passed,
+ 	}); err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -204,3 +250,31 @@
+ 		t.Fatal("a refresh exceeded the score error gate")
+ 	}
+ }
++
++func selectorKeyResidentPages(mapping []byte) (uint64, error) {
++	pageSize := os.Getpagesize()
++	pages := make([]byte, (len(mapping)+pageSize-1)/pageSize)
++	_, _, result := unix.Syscall(unix.SYS_MINCORE, uintptr(unsafe.Pointer(&mapping[0])), uintptr(len(mapping)), uintptr(unsafe.Pointer(&pages[0])))
++	runtime.KeepAlive(mapping)
++	if result != 0 {
++		return 0, result
++	}
++	var resident uint64
++	for _, flag := range pages {
++		resident += uint64(flag & 1)
++	}
++	return resident, nil
++}
++
++func selectorStorageReads() (uint64, error) {
++	data, err := os.ReadFile("/proc/self/io")
++	if err != nil {
++		return 0, err
++	}
++	for _, line := range strings.Split(string(data), "\n") {
++		if value, ok := strings.CutPrefix(line, "read_bytes:"); ok {
++			return strconv.ParseUint(strings.TrimSpace(value), 10, 64)
++		}
++	}
++	return 0, fmt.Errorf("read_bytes is absent")
++}

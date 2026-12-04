@@ -319,6 +319,19 @@ The sparse context finished sooner in all five timed pairs. The median paired re
 
 Use the combined refresh and key mapping setup and apply the [Radeon sparse refresh test patch](radeon-shared-sparse-refresh-test.patch). Set `RADEON_SELECTOR_GAIN_FIXTURE` to the exported score fixture and `RADEON_MATCHED_SPARSE_GPU_REPORT` to a report path. Run `TestRadeonSharedSparseRefresh`.
 
+#### Measure the cost of cold refresh keys
+
+The RX 5700 XT refreshed the same trained score ciphertext using the same full-width evaluator and keys in both cache conditions. After a warm-up pair, the benchmark alternated the order for five timed pairs. Each arm ran 42 GPU key switches and 54 GPU modulus-down conversions. The ciphertexts matched byte for byte within every pair. [Measured pairs](radeon-mapped-selector-cache.json)
+
+| Key cache | Median refresh | Range | Storage read per refresh |
+|---|---:|---:|---:|
+| Cold | 27.565 s | 26.897–32.422 s | 7.250–7.822 GB |
+| Warm | 23.951 s | 23.626–29.028 s | 0–1.030 GB |
+
+The warm cache finished sooner in all five pairs. The median paired reduction was 3.428 seconds, or 12.64%. The timer excludes eviction and key setup. This measures a single full-width refresh on a host with file-backed evaluation keys. The full generation run has a different mix of refresh widths and cache states.
+
+Apply the [cache benchmark patch](radeon-mapped-selector-cache.patch) after the sparse refresh test patch. Use the same environment variables and run `TestRadeonMappedSelectorCache`. Write the report to a directory on the filesystem you intend to test. The benchmark creates and evicts its own file-backed key mapping.
+
 #### Use a narrower context for the final selector rounds
 
 The recorded tournament has ten refreshes whose inputs use 32 slots or fewer. A 32-slot context can serve those rounds. At ring degree 65,536, the DFT planner reproduced the measured 1,024-slot GPU counts. It yields the following counts for the two layouts. [Operation counts and key mapping](radeon-tail-refresh-plan.json)
