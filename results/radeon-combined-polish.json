@@ -1,0 +1,179 @@
+{
+  "scope": "Float64 vocabulary replay, modeled refresh counts, and an isolated reduced-ring CPU CKKS comparison.",
+  "score_archive_sha256": "bc4380b6de4124ff612ed6df7a257e5b0f03c76c0915215dc91c514862860759",
+  "rows_by_split": {
+    "calibration": 6,
+    "heldout": 2
+  },
+  "per_logit_stress": [
+    0.0,
+    3e-06,
+    6e-06
+  ],
+  "reference_chebyshev_coefficients": [
+    0.0,
+    1.2340910732746124,
+    0.0,
+    -0.31994953751564026,
+    0.0,
+    0.1151818335056305,
+    0.0,
+    -0.03739669919013977,
+    0.0,
+    0.009695440530776978,
+    0.0,
+    -0.0018306076526641846,
+    0.0,
+    0.0002212822437286377,
+    0.0,
+    -1.2785196304321289e-05
+  ],
+  "combined_chebyshev_coefficients": [
+    0.0,
+    1.2690856286886727,
+    0.0,
+    -0.4121129463933483,
+    0.0,
+    0.2346720461510181,
+    0.0,
+    -0.15498005609439391,
+    0.0,
+    0.10857368257194071,
+    0.0,
+    -0.07795091517818878,
+    0.0,
+    0.056386440011684136,
+    0.0,
+    -0.040699848780657424,
+    0.0,
+    0.029138598337760446,
+    0.0,
+    -0.020609700896890095,
+    0.0,
+    0.014361367445296171,
+    0.0,
+    -0.009839394446008004,
+    0.0,
+    0.006618191603564488,
+    0.0,
+    -0.004365289475611514,
+    0.0,
+    0.002821010362460073,
+    0.0,
+    -0.001784889083445414
+  ],
+  "arms": [
+    {
+      "replacement_stages": [],
+      "cases_passed": 24,
+      "worst_stage_score_absolute_error": 1.0537353128695255e-05,
+      "worst_mask_l1_error": 3.7407854591720024e-12,
+      "planned_wide_refreshes": 11,
+      "planned_sparse_refreshes": 15,
+      "early_fold_stages": [
+        7,
+        9,
+        11,
+        13
+      ]
+    },
+    {
+      "replacement_stages": [
+        4
+      ],
+      "cases_passed": 24,
+      "worst_stage_score_absolute_error": 1.0537353128695255e-05,
+      "worst_mask_l1_error": 8.104697562938414e-05,
+      "planned_wide_refreshes": 10,
+      "planned_sparse_refreshes": 16,
+      "early_fold_stages": [
+        2,
+        6,
+        8,
+        10
+      ]
+    },
+    {
+      "replacement_stages": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "cases_passed": 0,
+      "worst_stage_score_absolute_error": 1.058760616369633e-05,
+      "worst_mask_l1_error": 0.006945461741764841,
+      "planned_wide_refreshes": 10,
+      "planned_sparse_refreshes": 16,
+      "early_fold_stages": [
+        4,
+        6,
+        8,
+        10
+      ]
+    }
+  ],
+  "plaintext_limits": {
+    "stage_score_absolute_error": 2e-05,
+    "mask_l1_error": 0.0002
+  },
+  "cpu_ckks": {
+    "degree": 1024,
+    "slots_per_trial": 512,
+    "fresh_keys": 3,
+    "level_before_polish": 13,
+    "maximum_tolerated_error": 2e-06,
+    "input_scope": "Fresh encryptions of stage-4 post-amplification values sampled from the two maximally perturbed additional rows.",
+    "measurements": [
+      {
+        "trial": 0,
+        "arm": "reference",
+        "remaining_level": 5,
+        "max_absolute_gate_error": 1.29832449e-07
+      },
+      {
+        "trial": 0,
+        "arm": "combined",
+        "remaining_level": 8,
+        "max_absolute_gate_error": 5.44263185e-08
+      },
+      {
+        "trial": 1,
+        "arm": "reference",
+        "remaining_level": 5,
+        "max_absolute_gate_error": 9.45743188e-08
+      },
+      {
+        "trial": 1,
+        "arm": "combined",
+        "remaining_level": 8,
+        "max_absolute_gate_error": 7.79730522e-08
+      },
+      {
+        "trial": 2,
+        "arm": "reference",
+        "remaining_level": 5,
+        "max_absolute_gate_error": 1.09915808e-07
+      },
+      {
+        "trial": 2,
+        "arm": "combined",
+        "remaining_level": 8,
+        "max_absolute_gate_error": 7.08622599e-08
+      }
+    ]
+  },
+  "device_rollout": "The full-ring comparator and refresh schedule await a matched GPU run."
+}

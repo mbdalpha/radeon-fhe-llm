@@ -13,8 +13,8 @@ BOOST_DEPTH = 6
 POLISH_DEPTH = 4
 
 
-def compare(level, boosts, reserve):
-    depths = [BOOST_DEPTH] * boosts + [POLISH_DEPTH] * 2
+def compare(level, boosts, reserve, polish_depths=(POLISH_DEPTH, POLISH_DEPTH)):
+    depths = [BOOST_DEPTH] * boosts + list(polish_depths)
     refreshes = 0
     for index, depth in enumerate(depths):
         needed = depth + (reserve if index == len(depths) - 1 else 0)
@@ -25,8 +25,12 @@ def compare(level, boosts, reserve):
     return level, refreshes
 
 
-def schedule(boosts, allow_early):
-    weight, refreshes = compare(BOOTSTRAP_LEVEL - 2, boosts[0], reserve=6)
+def schedule(boosts, allow_early, polish_depths_by_stage=None):
+    if polish_depths_by_stage is None:
+        polish_depths_by_stage = [(POLISH_DEPTH, POLISH_DEPTH)] * len(boosts)
+    if len(boosts) != len(polish_depths_by_stage):
+        raise ValueError("the polish depths must cover every selector stage")
+    weight, refreshes = compare(BOOTSTRAP_LEVEL - 2, boosts[0], 6, polish_depths_by_stage[0])
     level = min(weight - 1, BOOTSTRAP_LEVEL - 1) - 1
     lane = {
         "stage": 0, "active_slots": WIDE_SLOTS, "output_level": level,
@@ -40,7 +44,7 @@ def schedule(boosts, allow_early):
             choices = (True,) if incoming < 3 else ((False, True) if allow_early else (False,))
             for input_refresh in choices:
                 before = BOOTSTRAP_LEVEL - 1 if input_refresh else incoming
-                weight, comparison_refreshes = compare(before, count, reserve=5)
+                weight, comparison_refreshes = compare(before, count, 5, polish_depths_by_stage[stage])
                 remaining = min(before, weight) - 2
                 refreshes = comparison_refreshes + int(input_refresh)
                 wide, sparse = prior_counts

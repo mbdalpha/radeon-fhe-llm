@@ -246,6 +246,18 @@ The proposed schedule refreshes the folded scores at level three before comparis
 python3 results/plan-radeon-selector-refresh.py
 ```
 
+#### Combine the polish polynomials at one stage
+
+The binary selector applies two degree-15 polynomials after amplification. One odd degree-31 Chebyshev fit at stage 4, with the lane comparison numbered 0, passed all 24 float64 cases. The replay uses six calibration rows and two additional rows at three perturbation strengths. The worst stage score error was 1.05 × 10⁻⁵ and the final mask L1 error was at most 8.11 × 10⁻⁵. Applying the same fit to all 16 comparisons exceeded the mask limit in all 24 cases.
+
+An isolated CPU CKKS check encrypted 512 sampled post-amplification values at degree 1,024 with three fresh keys. The combined gate retained level 8 with a maximum absolute error of 7.80 × 10⁻⁸ against its float64 polynomial. The two-polynomial gate retained level 5. The level planner predicts 10 wide and 16 sparse refreshes for the one-stage replacement and 11 wide and 15 sparse refreshes for the earlier refresh plan. Radeon timing and precision for the full selector await measurement. [Screen and CPU measurements](radeon-combined-polish.json)
+
+```bash
+OPENBLAS_NUM_THREADS=1 python3 results/screen-radeon-combined-polish.py "$scores_npz"
+```
+
+The replay reads arrays named `calibration` and `heldout` with 50,277 normalized vocabulary scores per row. The original scores and the two additional recurrent rows use the same divisor of 64.
+
 #### Compare four candidates in one packed wave
 
 Each group of four splits into two pairs. The circuit evaluates all six comparisons together. It weights each candidate by its probability of winning its pair and its weighted probability of beating either candidate from the other pair. The four weights sum to one. Four equal scores receive weights of one quarter each. Multiplying the three comparison weights for each candidate gives a total group weight of one half in the same tie control.

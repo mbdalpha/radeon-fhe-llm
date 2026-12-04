@@ -15,7 +15,9 @@ MASK_LIMIT = 2e-4
 SCORE_LIMIT = 2e-5
 
 
-def screen(scores, gains, boost_counts, boost, polish):
+def screen(scores, gains, boost_counts, boost, polish, polish_by_stage=None):
+    if polish_by_stage is None:
+        polish_by_stage = [(polish, polish)] * len(gains)
     padded = np.zeros(2 * SLOTS)
     padded[:WIDTH] = scores
     left, right = padded.reshape(2, SLOTS)
@@ -29,7 +31,8 @@ def screen(scores, gains, boost_counts, boost, polish):
         bounds.append(float(np.max(np.abs(x))))
         if bounds[-1] > 1:
             return None
-        for coefficients in [boost] * boost_counts[stage] + [polish] * 2:
+        coefficients_by_step = [boost] * boost_counts[stage] + list(polish_by_stage[stage])
+        for coefficients in coefficients_by_step:
             x = chebval(x, coefficients)
         return (1 + x) / 2
 
