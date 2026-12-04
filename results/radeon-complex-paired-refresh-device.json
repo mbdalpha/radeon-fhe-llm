@@ -1,6 +1,7 @@
 {
   "active_input_slots": 1024,
   "device": "RX 5700 XT",
+  "fixture_sha256": "8d9fe40053ae39e1fa7819392ed90ecae70f20f2b322dc4d36413bdeb274f60c",
   "physical_slots_checked_per_output": 32768,
   "ring_degree": 65536,
   "shared_bootstrap_keys": true,
