@@ -539,6 +539,8 @@ A synthetic trace control passed the ordered check. Reordering feedback, duplica
 
 In one RX 5700 XT run, the evaluator accepted one encrypted request, completed 72 block evaluations, and ran both full-vocabulary selections. The trace confirmed that the refreshed ciphertext from the first selection entered block zero of the follow-up pass. Each selection used 11 wide and 17 sparse refreshes. The model context recorded 4,760 GPU modulus-down conversions with zero fallbacks. The client rejected the first compact reply because one token digit fell outside its rounding interval. The client emitted no tokens, so correctness of both selections remains open. [Measured trace summary](radeon-autonomous-full-rejection.json)
 
+A diagnostic run re-encrypted the archived first-reply activation under a fresh key and used the full 50,277-token Radeon projection and selector. The score winner, mask winner, weighted digits, and original compact reply all selected token 273. The largest displacement across the two digits after ring switching was 7.54 × 10⁻⁵ digit units. Both alternate layouts also decoded token 273 at the same reply size. This replay did not reproduce the rejection. It starts at the archived plaintext activation and omits the encrypted prefill that produced the rejected reply. [Archived activation replay](radeon-autonomous-rounding-replay.json)
+
 Reconstruct the shorter-selector evaluator from the public patches. The reconstructed runtime files match the source queued for the device run. The split-session tests also retain the existing optional memory diagnostic.
 
 ```bash

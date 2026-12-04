@@ -1,0 +1,166 @@
+{
+  "device": "RX 5700 XT",
+  "kernel_probe": {
+    "scope": "Random canonical residues at production modulus and buffer shapes. Timer includes second-operand upload, OpenCL execution and readback. One warm-up pair and six measured pairs, alternating order.",
+    "device": "RX 5700 XT",
+    "shapes": [
+      {
+        "name": "packed_channel_projection",
+        "ring_degree": 65536,
+        "moduli": [
+          8796090007553,
+          1125899908022273,
+          34359214081,
+          34362228737,
+          34362359809,
+          34357116929,
+          34356068353
+        ],
+        "terms": 32,
+        "diagonal_degree": 8192,
+        "compared_residues_including_warmup": 6422528,
+        "timed_pairs": [
+          {
+            "control_seconds": 0.005675893,
+            "candidate_seconds": 0.006165181
+          },
+          {
+            "control_seconds": 0.006310192,
+            "candidate_seconds": 0.004490104
+          },
+          {
+            "control_seconds": 0.006193412,
+            "candidate_seconds": 0.004689384
+          },
+          {
+            "control_seconds": 0.005911502,
+            "candidate_seconds": 0.004652174
+          },
+          {
+            "control_seconds": 0.006037422,
+            "candidate_seconds": 0.004610975
+          },
+          {
+            "control_seconds": 0.005786743,
+            "candidate_seconds": 0.004550814
+          }
+        ]
+      },
+      {
+        "name": "factored_bootstrap_gadget",
+        "ring_degree": 65536,
+        "moduli": [
+          8796090007553,
+          1125899908022273,
+          34359214081,
+          34362228737,
+          34362359809,
+          34357116929,
+          34356068353,
+          34353184769,
+          34352398337,
+          34367471617,
+          34367733761,
+          34367864833,
+          34368258049,
+          34351742977,
+          134348801,
+          18014398510661633,
+          1125899903827969,
+          1125899911168001,
+          1125899902124033,
+          1125899913527297,
+          1125899915100161,
+          1125899915231233,
+          1125899915886593,
+          1125899921391617,
+          17592186175489,
+          17592187617281,
+          17592187748353,
+          72057594038321153,
+          72057594036879361,
+          72057594035306497,
+          72057594040680449,
+          72057594034913281
+        ],
+        "terms": 6,
+        "diagonal_degree": 65536,
+        "compared_residues_including_warmup": 29360128,
+        "timed_pairs": [
+          {
+            "control_seconds": 0.014838361,
+            "candidate_seconds": 0.0152929
+          },
+          {
+            "control_seconds": 0.01491226,
+            "candidate_seconds": 0.013914032
+          },
+          {
+            "control_seconds": 0.014719191,
+            "candidate_seconds": 0.013937582
+          },
+          {
+            "control_seconds": 0.01487809,
+            "candidate_seconds": 0.013943462
+          },
+          {
+            "control_seconds": 0.014771261,
+            "candidate_seconds": 0.013922542
+          },
+          {
+            "control_seconds": 0.014529821,
+            "candidate_seconds": 0.013774532
+          }
+        ]
+      }
+    ]
+  },
+  "trained_channel": {
+    "scope": "Complete packed channel path using six distinct trained activations and one key set. Timed from packed evaluation start through the output ciphertext. Encoding setup and client checks are outside the timer.",
+    "ring_degree": 65536,
+    "fixture_sha256": "8d9fe40053ae39e1fa7819392ed90ecae70f20f2b322dc4d36413bdeb274f60c",
+    "groups_per_arm": 64,
+    "reference_values_per_arm": 1024,
+    "ciphertexts_matched_in_all_pairs": true,
+    "candidate_faster_pairs": 4,
+    "latency_result": "inconclusive",
+    "timed_pairs": [
+      {
+        "activation": 0,
+        "control_seconds": 6.326400909,
+        "candidate_seconds": 5.762936363,
+        "max_abs_reference_error": 8.31441e-08
+      },
+      {
+        "activation": 1,
+        "control_seconds": 5.692406255,
+        "candidate_seconds": 6.069664647,
+        "max_abs_reference_error": 7.79441e-08
+      },
+      {
+        "activation": 2,
+        "control_seconds": 5.285984264,
+        "candidate_seconds": 5.760635036,
+        "max_abs_reference_error": 8.62125e-08
+      },
+      {
+        "activation": 3,
+        "control_seconds": 5.36070409,
+        "candidate_seconds": 5.080345001,
+        "max_abs_reference_error": 1.05491e-07
+      },
+      {
+        "activation": 4,
+        "control_seconds": 5.325711479,
+        "candidate_seconds": 4.858011635,
+        "max_abs_reference_error": 8.66396e-08
+      },
+      {
+        "activation": 5,
+        "control_seconds": 5.238824813,
+        "candidate_seconds": 4.830140702,
+        "max_abs_reference_error": 7.46e-08
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "scope": "One public archived plaintext final activation freshly encrypted by a local test process. The Radeon runs the full vocabulary projection and selector. The encrypted model prefill is outside this replay.",
+  "device": "RX 5700 XT",
+  "model_ring_degree": 65536,
+  "reply_ring_degree": 8192,
+  "vocabulary_size": 50277,
+  "projection_groups": 32,
+  "wide_selector_refreshes": 11,
+  "sparse_selector_refreshes": 17,
+  "expected_token": 273,
+  "projected_top_two_score_gap": 0.00013022661346356358,
+  "maximum_projected_score_error": 1.6419233473926112e-07,
+  "mask_l1_error_from_one_hot": 1.3254363545834765e-06,
+  "mask_mass": 1.0000005877117448,
+  "max_absolute_post_switch_error_in_digit_units": 7.539987564086914e-05,
+  "original_reply_rejected_on_replay": false,
+  "original_reply_matches_reference": true,
+  "first_stage_different_from_reference": null,
+  "stages": {
+    "vocabulary_projection": 273,
+    "selection_mask": 273,
+    "mask_weighted_digits": 273,
+    "encrypted_digit_reduction": 273,
+    "reply_ring_switch": 273
+  },
+  "candidates": {
+    "base16_comparison": {
+      "same_frame_bytes": true,
+      "reference_match": true
+    },
+    "moment_comparison": {
+      "same_frame_bytes": true,
+      "reference_match": true
+    }
+  },
+  "full_shadow_trial_has_valid_projection_and_mask": true
+}

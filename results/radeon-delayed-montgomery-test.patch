@@ -1,0 +1,168 @@
+diff --git a/ckks/delayed_montgomery_trained_test.go b/ckks/delayed_montgomery_trained_test.go
+new file mode 100644
+index 0000000..37dd3b1
+--- /dev/null
++++ b/ckks/delayed_montgomery_trained_test.go
+@@ -0,0 +1,116 @@
++package main
++
++import (
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonDelayedMontgomeryTrainedChannel(t *testing.T) {
++	path, device := os.Getenv("PACKING_FIXTURE"), os.Getenv("RADEON_TEST_GPU")
++	if path == "" || device == "" {
++		t.Skip("set PACKING_FIXTURE and RADEON_TEST_GPU")
++	}
++	f, err := readBlockFixture(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(f.samples) < 6 {
++		t.Fatal("the test requires six trained fixture positions")
++	}
++	candidateSource, err := os.ReadFile(os.Getenv("RADEON_MONTGOMERY_DOT_CL"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	stockSource := projectionSource
++	t.Cleanup(func() { projectionSource = stockSource })
++	var devices [2]*packedChannelDevices
++	for i, kernel := range [2]string{stockSource, string(candidateSource)} {
++		projectionSource = kernel
++		devices[i], err = openPackedChannelDevices(params, device)
++		if err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(devices[i].close)
++	}
++	packed, err := preparePackedChannel(params, f.blockWeights, blockBaby)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	levels := make(map[uint64]int)
++	addProjection := func(p *projection) {
++		for _, element := range p.galoisElements() {
++			levels[element] = max(levels[element], p.level)
++		}
++	}
++	for _, projection := range []*projection{packed.pair, packed.readout} {
++		addProjection(projection)
++	}
++	levels[params.GaloisElementForComplexConjugation()] = channelProjectionLevel - 1
++	for _, offset := range []int{f.width, 2 * f.width} {
++		element := params.GaloisElement(offset)
++		levels[element] = max(levels[element], channelOutputLevel-1)
++	}
++	elements := make([]uint64, 0, len(levels))
++	for element := range levels {
++		elements = append(elements, element)
++	}
++	slices.Sort(elements)
++	kg := rlwe.NewKeyGenerator(params)
++	secret := kg.GenSecretKeyNew()
++	keys := make([]*rlwe.GaloisKey, len(elements))
++	for i, element := range elements {
++		level := levels[element]
++		keys[i] = kg.GenGaloisKeyNew(element, secret, rlwe.EvaluationKeyParameters{LevelQ: &level})
++	}
++	eval := ckks.NewEvaluator(params, rlwe.NewMemEvaluationKeySet(kg.GenRelinearizationKeyNew(secret), keys...))
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	decryptor := rlwe.NewDecryptor(params, secret)
++	t.Logf("%s, ring %d, fixture SHA-256 %s", device, params.N(), f.digest)
++	for round, sample := range f.samples[:6] {
++		input, err := encryptBlockInput(params, encoder, encryptor, sample.channelNorm)
++		if err != nil {
++			t.Fatal(err)
++		}
++		expected := make([]float64, f.width)
++		for i := range expected {
++			expected[i] = sample.output[i] - sample.timeResidual[i]
++		}
++		var outputs [2]*rlwe.Ciphertext
++		for place := range devices {
++			arm := (round + place) % len(devices)
++			gpu := devices[arm]
++			before := gpu.pair.groupsExecuted + gpu.readout.groupsExecuted
++			start := time.Now()
++			out, err := packed.apply(eval, input, gpu.pair, gpu.readout, false)
++			elapsed := time.Since(start)
++			if err != nil {
++				t.Fatal(err)
++			}
++			groups := gpu.pair.groupsExecuted + gpu.readout.groupsExecuted - before
++			if groups != 64 || out.Level() != 1 || out.Slots() != f.width || !out.Scale.Equal(params.DefaultScale()) {
++				t.Fatalf("arm %d ran %d groups and produced level %d at scale %g", arm, groups, out.Level(), out.Scale.Float64())
++			}
++			gap, err := checkBlockValues(encoder, decryptor, out, expected, 5e-5, 0.002)
++			if err != nil {
++				t.Fatal(err)
++			}
++			outputs[arm] = out
++			t.Logf("round=%d arm=%d elapsed_seconds=%.9f groups=%d values=%d max_error=%.6g",
++				round, arm, elapsed.Seconds(), groups, f.width, gap.MaxAbsolute)
++		}
++		if !outputs[0].Equal(outputs[1]) {
++			t.Fatalf("round %d returned different ciphertext coefficients or metadata", round)
++		}
++	}
++}
+diff --git a/ckks/project_delayed_montgomery.cl b/ckks/project_delayed_montgomery.cl
+new file mode 100644
+index 0000000..a570e75
+--- /dev/null
++++ b/ckks/project_delayed_montgomery.cl
+@@ -0,0 +1,40 @@
++// Coefficients are in CKKS NTT order. Ciphertexts are in normal modular
++// representation and encoded diagonals are in Montgomery representation.
++__kernel void project(__global const ulong *rotations,
++                      __global const ulong *diagonals,
++                      __global const ulong *moduli,
++                      __global const ulong *inverses,
++                      __global ulong *result,
++                      uint degree, uint limbs, uint baby_count, uint diagonal_degree) {
++    size_t i = get_global_id(0);
++    uint limb = (i / degree) % limbs;
++    size_t poly_words = (size_t)degree * limbs;
++    size_t diagonal_words = (size_t)diagonal_degree * limbs;
++    size_t diagonal_i = (size_t)limb * diagonal_degree + (i % degree) / (degree / diagonal_degree);
++    ulong q = moduli[limb], q_inv = inverses[limb];
++    // The uploads canonicalize both operands. With at most 64 products
++    // and q below 2^58, their sum fits below q * 2^64.
++    if (baby_count <= 64 && q < ((ulong)1 << 58)) {
++        ulong low = 0, high = 0;
++        for (uint baby = 0; baby < baby_count; ++baby) {
++            ulong x = rotations[(size_t)baby * (2 * poly_words) + i];
++            ulong w = diagonals[(size_t)baby * diagonal_words + diagonal_i];
++            ulong next = low + x * w;
++            high += mul_hi(x, w) + (ulong)(next < low);
++            low = next;
++        }
++        ulong term = high - mul_hi(low * q_inv, q) + q;
++        result[i] = term - (term >= q ? q : 0);
++        return;
++    }
++    ulong sum = 0;
++    for (uint baby = 0; baby < baby_count; ++baby) {
++        ulong x = rotations[(size_t)baby * (2 * poly_words) + i];
++        ulong w = diagonals[(size_t)baby * diagonal_words + diagonal_i];
++        ulong term = mul_hi(x, w) - mul_hi((x * w) * q_inv, q) + q;
++        term -= term >= q ? q : 0;
++        sum += term;
++        sum -= sum >= q ? q : 0;
++    }
++    result[i] = sum;
++}

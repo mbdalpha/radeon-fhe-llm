@@ -199,3 +199,22 @@ The RX 5700 XT ran trained blocks 5 and 6 twice, once with the archive disabled 
 The archive run wrote eight files totaling 1.68 GB for the first reply. It reused all eight on the follow-up. The table measures preparation, including archive I/O, from one run per configuration. Full-model latency with the archive remains to be measured.
 
 Apply the [projection archive patch](radeon-projection-cache.patch) after the [residual-key mapping patch](radeon-residual-key-mapping.patch). Repeat the combined split test with the block 5 and 6 fixtures from the 12-block export. Renumber their normalization fit records from zero. Set `RADEON_PROJECTION_CACHE_DIR` to an empty evaluator-owned directory for the archive run.
+
+## Defer Montgomery reduction in the projection kernel
+
+The candidate accumulates products in a 128-bit integer and applies Montgomery reduction once to the sum. The fast path requires canonical residues, at most 64 products, and a modulus below 2⁵⁸. The control reduces each product before adding it. The candidate uses the control loop outside its bounds.
+
+The RX 5700 XT produced identical residues for the two kernels at the packed-channel and bootstrap-gadget buffer shapes. Those measurements use random canonical residues. A separate comparison used six encrypted activations from trained block 15 at ring degree 65,536. Both arms used the same encrypted input, encoded weights, and keys in each pair. The arms alternated which ran first and each ran 64 device groups per activation. The six returned ciphertext pairs matched coefficient for coefficient, including their metadata. All final channel values passed the plaintext reference check. [Kernel and trained-channel measurements](radeon-delayed-montgomery.json)
+
+The trained channel timing is inconclusive. The candidate completed four of six pairs sooner. The median wall times were 5.34 s for the control and 5.42 s for the candidate, with overlapping ranges. This experiment used one trained block under a shared host's I/O load. The production kernel still uses per-product reduction.
+
+Prepare the source from the [autonomous evaluator recipe](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation), set `reference` to its reference directory, and use the same OpenCL environment and Radeon heartbeat. Apply the experiment patch in the prepared evaluator tree.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-delayed-montgomery-test.patch"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=11GiB \
+	RADEON_TEST_GPU='RX 5700 XT' PACKING_FIXTURE="$reference/pbd430a-block-15.bin" \
+	RADEON_MONTGOMERY_DOT_CL="$evaluator/ckks/project_delayed_montgomery.cl" \
+	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 10m \
+	-modfile "$modfile" -run '^TestRadeonDelayedMontgomeryTrainedChannel$' .
+```
