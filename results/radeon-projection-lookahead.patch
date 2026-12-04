@@ -1,0 +1,369 @@
+diff --git a/ckks/split.go b/ckks/split.go
+index a2f031d..0bfa16a 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -406,6 +406,7 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	model := splitModel{
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
++		prefetchProjections: os.Getenv("RADEON_PREFETCH_PROJECTIONS") == "1",
+ 	}
+ 	w := bufio.NewWriterSize(reply, 1<<20)
+ 	if autonomous {
+@@ -434,101 +435,171 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ }
+ 
+ type splitModel struct {
+-	paths        []string
+-	params       ckks.Parameters
+-	eval         *ckks.Evaluator
+-	boot         *bootstrapping.Evaluator
+-	gpus         map[int]*gpuProjection
+-	packed       *packedChannelDevices
+-	states       []timeMixState
+-	biases       []varianceBiasFit
+-	timeBiases   []varianceBiasFit
+-	windowedScan bool
+-	moddown      *gpuModDown
++	paths               []string
++	params              ckks.Parameters
++	eval                *ckks.Evaluator
++	boot                *bootstrapping.Evaluator
++	gpus                map[int]*gpuProjection
++	packed              *packedChannelDevices
++	states              []timeMixState
++	biases              []varianceBiasFit
++	timeBiases          []varianceBiasFit
++	windowedScan        bool
++	moddown             *gpuModDown
++	prefetchProjections bool
++}
++
++type preparedSplitBlock struct {
++	block    blockEvaluator
++	duration time.Duration
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights, feedback *encryptedFeedbackTrace) error {
+-	for i, path := range m.paths {
+-		preparationStarted := time.Now()
+-		var weights blockWeights
+-		if i == 0 && firstWeights != nil {
+-			weights = *firstWeights
+-		} else {
+-			var err error
+-			weights, err = readBlockWeights(path)
+-			if err != nil {
+-				return fmt.Errorf("read model block %d: %w", i, err)
+-			}
++	prepare := func(i int) (preparedSplitBlock, error) { return m.prepareSplitBlock(i, firstWeights) }
++	apply := func(i int, item preparedSplitBlock, wait time.Duration) error {
++		var blockFeedback *encryptedFeedbackTrace
++		if i == 0 {
++			blockFeedback = feedback
+ 		}
+-		if m.biases != nil && !m.biases[i].matches(weights.norms[1], weights.width) {
+-			return fmt.Errorf("channel normalization fit disagrees with model block %d", i)
++		return m.applyPreparedSplitBlock(i, item, inputs, steps, wait, blockFeedback)
++	}
++	if m.prefetchProjections && len(m.paths) > 1 {
++		return runSplitLookahead(len(m.paths), prepare, apply)
++	}
++	for i := range m.paths {
++		item, err := prepare(i)
++		if err != nil {
++			return err
+ 		}
+-		var compactFit *varianceBiasFit
+-		if m.timeBiases != nil {
+-			compactFit = &m.timeBiases[i]
++		if err := apply(i, item, item.duration); err != nil {
++			return err
+ 		}
+-		if m.timeBiases != nil {
+-			mode := "streaming"
+-			if compactFit != nil {
+-				mode = "compact"
+-			}
+-			fmt.Fprintf(os.Stderr, "Block %d time mix uses %s\n", i, mode)
++	}
++	return nil
++}
++
++func runSplitLookahead(count int, prepare func(int) (preparedSplitBlock, error), apply func(int, preparedSplitBlock, time.Duration) error) error {
++	if count == 0 {
++		return nil
++	}
++	current, err := prepare(0)
++	if err != nil {
++		return err
++	}
++	wait := current.duration
++	type preparedResult struct {
++		item preparedSplitBlock
++		err  error
++	}
++	for i := 0; i+1 < count; i++ {
++		ready := make(chan preparedResult, 1)
++		go func(index int) {
++			item, err := prepare(index)
++			ready <- preparedResult{item, err}
++		}(i + 1)
++		applyErr := apply(i, current, wait)
++		waiting := time.Now()
++		next := <-ready
++		wait = time.Since(waiting)
++		if applyErr != nil {
++			return applyErr
++		}
++		if next.err != nil {
++			return next.err
++		}
++		current = next.item
++	}
++	return apply(count-1, current, wait)
++}
++
++func (m *splitModel) prepareSplitBlock(i int, firstWeights *blockWeights) (preparedSplitBlock, error) {
++	path := m.paths[i]
++	preparationStarted := time.Now()
++	var weights blockWeights
++	if i == 0 && firstWeights != nil {
++		weights = *firstWeights
++	} else {
++		var err error
++		weights, err = readBlockWeights(path)
++		if err != nil {
++			return preparedSplitBlock{}, fmt.Errorf("read model block %d: %w", i, err)
++		}
++	}
++	if m.biases != nil && !m.biases[i].matches(weights.norms[1], weights.width) {
++		return preparedSplitBlock{}, fmt.Errorf("channel normalization fit disagrees with model block %d", i)
++	}
++	var compactFit *varianceBiasFit
++	if m.timeBiases != nil {
++		compactFit = &m.timeBiases[i]
++	}
++	block, err := prepareBlock(m.params, weights, m.gpus, compactFit, m.packed)
++	if err != nil {
++		return preparedSplitBlock{}, fmt.Errorf("prepare model block %d: %w", i, err)
++	}
++	// Keep the original polynomial when it already leaves enough levels
++	// for the channel projection after refresh.
++	originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
++	if m.biases != nil && m.params.MaxLevel()-originalDepth < channelProjectionLevel {
++		block.channelBias = &m.biases[i]
++	}
++	return preparedSplitBlock{block: block, duration: time.Since(preparationStarted)}, nil
++}
++
++func (m *splitModel) applyPreparedSplitBlock(i int, item preparedSplitBlock, inputs []*rlwe.Ciphertext, steps int, wait time.Duration, feedback *encryptedFeedbackTrace) error {
++	block := item.block
++	if m.timeBiases != nil {
++		mode := "streaming"
++		if block.compactTime != nil {
++			mode = "compact"
++		}
++		fmt.Fprintf(os.Stderr, "Block %d time mix uses %s\n", i, mode)
++	}
++	if m.prefetchProjections {
++		fmt.Fprintf(os.Stderr, "Block %d projection preparation: %s active, %s wait\n", i,
++			item.duration.Round(time.Millisecond), wait.Round(time.Millisecond))
++	}
++	block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
++	if block.parallelBranches {
++		fmt.Fprintf(os.Stderr, "Block %d shares input normalization across both branches\n", i)
++	}
++	if m.windowedScan && block.compactTime == nil {
++		block.timeMix.window = &windowedTimeMix{
++			plan: newScanPlan(block.timeMix.decay, block.timeMix.c, block.timeMix.direct, 4),
++			refresh: func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++				return block.refreshTo(ct, timeOutputLevel+4)
++			},
++		}
++	}
++	state := m.states[i]
++	for j, input := range inputs {
++		if j > 0 && j%steps == 0 {
++			state = timeMixState{}
++		}
++		previous := block.refreshCount
++		previousRefreshTime := block.refreshTime
++		if err := feedback.record("block-input", input); err != nil {
++			return fmt.Errorf("trace block %d sample %d input: %w", i, j, err)
++		}
++		evaluationStarted := time.Now()
++		result, err := block.step(input, state)
++		if m.moddown != nil && m.moddown.failure != nil {
++			return fmt.Errorf("modulus-down in block %d sample %d: %w", i, j, m.moddown.failure)
+ 		}
+-		block, err := prepareBlock(m.params, weights, m.gpus, compactFit, m.packed)
+ 		if err != nil {
+-			return fmt.Errorf("prepare model block %d: %w", i, err)
+-		}
+-		block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
+-		if block.parallelBranches {
+-			fmt.Fprintf(os.Stderr, "Block %d shares input normalization across both branches\n", i)
+-		}
+-		if m.windowedScan && compactFit == nil {
+-			block.timeMix.window = &windowedTimeMix{
+-				plan: newScanPlan(weights.time.decay, weights.time.c, weights.time.direct, 4),
+-				refresh: func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+-					return block.refreshTo(ct, timeOutputLevel+4)
+-				},
+-			}
++			return fmt.Errorf("block %d sample %d: %w", i, j, err)
+ 		}
+-		// Keep the original polynomial when it already leaves enough levels
+-		// for the channel projection after refresh.
+-		originalDepth := 3 + bits.Len(uint(len(weights.norms[1].coefficients)-1))
+-		if m.biases != nil && m.params.MaxLevel()-originalDepth < channelProjectionLevel {
+-			block.channelBias = &m.biases[i]
+-		}
+-		preparation := time.Since(preparationStarted)
+-		state := m.states[i]
+-		for j, input := range inputs {
+-			if j > 0 && j%steps == 0 {
+-				state = timeMixState{}
+-			}
+-			previous := block.refreshCount
+-			previousRefreshTime := block.refreshTime
+-			if err := feedback.record("block-input", input); err != nil {
+-				return fmt.Errorf("trace block %d sample %d input: %w", i, j, err)
+-			}
+-			evaluationStarted := time.Now()
+-			result, err := block.step(input, state)
+-			if m.moddown != nil && m.moddown.failure != nil {
+-				return fmt.Errorf("modulus-down in block %d sample %d: %w", i, j, m.moddown.failure)
+-			}
+-			if err != nil {
+-				return fmt.Errorf("block %d sample %d: %w", i, j, err)
+-			}
+-			evaluation := time.Since(evaluationStarted)
+-			state, inputs[j] = result.state, result.output
+-			fmt.Printf("Evaluated encrypted block %d for sample %d/%d (%d refreshes)\n", i, j+1, len(inputs), block.refreshCount-previous)
+-			if (compactFit != nil || m.windowedScan) && len(state.scan.pending) == 0 {
+-				fmt.Fprintf(os.Stderr, "Saved windowed scan checkpoint in block %d for sample %d/%d at level %d\n",
+-					i, j+1, len(inputs), state.scan.checkpoint.Level())
+-			}
+-			fmt.Fprintf(os.Stderr, "Block %d sample %d phases %s preparation, %s refresh, %s evaluation\n", i, j+1,
+-				preparation.Round(time.Millisecond), (block.refreshTime - previousRefreshTime).Round(time.Millisecond),
+-				evaluation.Round(time.Millisecond))
++		evaluation := time.Since(evaluationStarted)
++		state, inputs[j] = result.state, result.output
++		fmt.Printf("Evaluated encrypted block %d for sample %d/%d (%d refreshes)\n", i, j+1, len(inputs), block.refreshCount-previous)
++		if (block.compactTime != nil || m.windowedScan) && len(state.scan.pending) == 0 {
++			fmt.Fprintf(os.Stderr, "Saved windowed scan checkpoint in block %d for sample %d/%d at level %d\n",
++				i, j+1, len(inputs), state.scan.checkpoint.Level())
+ 		}
+-		m.states[i] = state
+-		feedback = nil
++		fmt.Fprintf(os.Stderr, "Block %d sample %d phases %s preparation, %s refresh, %s evaluation\n", i, j+1,
++			wait.Round(time.Millisecond), (block.refreshTime - previousRefreshTime).Round(time.Millisecond),
++			evaluation.Round(time.Millisecond))
+ 	}
++	m.states[i] = state
+ 	return nil
+ }
+ 
+diff --git a/ckks/split_lookahead_test.go b/ckks/split_lookahead_test.go
+new file mode 100644
+index 0000000..99f5c70
+--- /dev/null
++++ b/ckks/split_lookahead_test.go
+@@ -0,0 +1,95 @@
++package main
++
++import (
++	"errors"
++	"fmt"
++	"slices"
++	"testing"
++	"time"
++)
++
++func TestSplitLookahead(t *testing.T) {
++	t.Run("prepares one block ahead and applies in order", func(t *testing.T) {
++		started := make(chan int, 1)
++		release := make(chan struct{})
++		prepare := func(i int) (preparedSplitBlock, error) {
++			if i > 0 {
++				started <- i
++				<-release
++			}
++			return preparedSplitBlock{duration: time.Duration(i+1) * time.Second}, nil
++		}
++		var applied []int
++		apply := func(i int, item preparedSplitBlock, wait time.Duration) error {
++			if i+1 < 3 {
++				if next := <-started; next != i+1 {
++					return fmt.Errorf("block %d overlapped preparation for %d", i, next)
++				}
++				release <- struct{}{}
++			}
++			if item.duration != time.Duration(i+1)*time.Second || wait < 0 {
++				return fmt.Errorf("incorrect preparation for block %d", i)
++			}
++			applied = append(applied, i)
++			return nil
++		}
++		if err := runSplitLookahead(3, prepare, apply); err != nil {
++			t.Fatal(err)
++		}
++		if !slices.Equal(applied, []int{0, 1, 2}) {
++			t.Fatalf("updated blocks out of order: %v", applied)
++		}
++	})
++
++	t.Run("joins pending preparation before returning an evaluation failure", func(t *testing.T) {
++		failed := errors.New("cannot evaluate ciphertext")
++		started := make(chan struct{})
++		release := make(chan struct{})
++		finished := make(chan struct{})
++		prepare := func(i int) (preparedSplitBlock, error) {
++			if i > 0 {
++				close(started)
++				<-release
++				close(finished)
++			}
++			return preparedSplitBlock{}, nil
++		}
++		returned := make(chan error, 1)
++		go func() {
++			returned <- runSplitLookahead(2, prepare, func(int, preparedSplitBlock, time.Duration) error {
++				<-started
++				return failed
++			})
++		}()
++		<-started
++		select {
++		case err := <-returned:
++			close(release)
++			t.Fatalf("returned before preparation finished: %v", err)
++		case <-time.After(5 * time.Millisecond):
++		}
++		close(release)
++		if err := <-returned; !errors.Is(err, failed) {
++			t.Fatalf("returned %v", err)
++		}
++		<-finished
++	})
++
++	t.Run("does not evaluate a block whose preparation failed", func(t *testing.T) {
++		failed := errors.New("cannot prepare projection")
++		prepare := func(i int) (preparedSplitBlock, error) {
++			if i == 1 {
++				return preparedSplitBlock{}, failed
++			}
++			return preparedSplitBlock{}, nil
++		}
++		var applied []int
++		err := runSplitLookahead(3, prepare, func(i int, _ preparedSplitBlock, _ time.Duration) error {
++			applied = append(applied, i)
++			return nil
++		})
++		if !errors.Is(err, failed) || !slices.Equal(applied, []int{0}) {
++			t.Fatalf("applied %v, error %v", applied, err)
++		}
++	})
++}

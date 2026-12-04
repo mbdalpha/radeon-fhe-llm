@@ -1,0 +1,20 @@
+{
+  "blocks": [
+    16,
+    17
+  ],
+  "checked_values_per_arm": 4096,
+  "device": "RX 5700 XT",
+  "fixture_sha256": [
+    "5b91a3bf47702170ee8ca0c9394aa567a164111a65d8bb55a58b63500f5bd27d",
+    "0513a05e7973e1c231ffa07fec4c4f81c1f9b5d9c106ed7e49d162590c8bfbca"
+  ],
+  "max_abs_reference_error": 0.000003174623336141269,
+  "max_expanded_difference": 0.000010178122223393198,
+  "paired_gpu_key_switch_products": 22,
+  "physical_slots_compared_per_output": 32768,
+  "position": 5,
+  "ring_degree": 65536,
+  "seeded_key_bytes": 4548286747,
+  "separate_gpu_key_switch_products": 44
+}

@@ -1,0 +1,1240 @@
+diff --git a/ckks/adjacent_checkpoint_test.go b/ckks/adjacent_checkpoint_test.go
+new file mode 100644
+index 0000000..e81a97e
+--- /dev/null
++++ b/ckks/adjacent_checkpoint_test.go
+@@ -0,0 +1,206 @@
++package main
++
++import (
++	"fmt"
++	"math/cmplx"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func TestRadeonAdjacentCheckpointRenewal(t *testing.T) {
++	fixtureDir := os.Getenv("RADEON_PREFILL_TRACE_FIXTURES")
++	fitsPath := os.Getenv("RADEON_VARIANCE_BIAS_FITS")
++	report := os.Getenv("RADEON_PREFILL_TRACE_REPORT")
++	if fixtureDir == "" || fitsPath == "" || report == "" {
++		t.Skip("set the trained fixture directory, variance fits and checkpoint report")
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := sessionRefreshSettings(params, packedChannelSessionTag)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const first, layers = 15, 3
++	timeBiases, err := readTimeBiases(fitsPath, layers)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keyPlan := sessionResidualPlan(params, packedChannelSessionTag)
++	keys := seededKeySet(params, secret, keyPlan)
++	residualKeyBytes := keys.BinarySize()
++	if err := expandSeededKeySet(keys, params, keyPlan); err != nil {
++		t.Fatal(err)
++	}
++	refreshKeys, err := seededBootstrapKeys(settings.narrow, secret, settings.plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyBytes := residualKeyBytes + refreshKeys.BinarySize()
++	if err := expandSeededKeySet(refreshKeys.MemEvaluationKeySet, settings.narrow.BootstrappingParameters, settings.plan); err != nil {
++		t.Fatal(err)
++	}
++	narrow, err := bootstrapping.NewEvaluator(settings.narrow, refreshKeys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	device := os.Getenv("RADEON_TEST_GPU")
++	gadget := &gadgetGPUEvaluator{Evaluator: narrow.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	narrow.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(gadget)
++	half, err := halfScaleBootstrap(narrow)
++	if err != nil {
++		t.Fatal(err)
++	}
++	residual := ckks.NewEvaluator(params, keys)
++	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer closeGPUs()
++	packed, err := openPackedChannelDevices(params, device)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer packed.close()
++
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	const position = 5
++	var blocks [2]blockEvaluator
++	var fixtures [2]blockFixture
++	var states [2]timeMixState
++	var inputs promptPair
++	var checkpoints promptPair
++	for i, blockIndex := range [2]int{16, 17} {
++		name := fmt.Sprintf("pbd430a-block-%02d.bin", blockIndex)
++		fixture, err := readBlockFixture(filepath.Join(fixtureDir, "reference", name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		weights, err := readBlockWeights(filepath.Join(fixtureDir, "model", name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if fixture.steps < position || !weights.parallelBranches {
++			t.Fatalf("block %d needs five trained shared-normalization positions", blockIndex)
++		}
++		block, err := prepareBlock(params, weights, gpus, &timeBiases[blockIndex-first], packed)
++		if err != nil {
++			t.Fatal(err)
++		}
++		block.eval, block.boot = residual, narrow
++		var state timeMixState
++		for sample, expected := range fixture.samples[:position] {
++			ct, err := encryptBlockInput(params, encoder, encryptor, expected.input)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if sample == position-1 {
++				inputs[i] = ct
++				break
++			}
++			out, err := block.step(ct, state)
++			if err != nil {
++				t.Fatalf("build checkpoint for block %d position %d: %v", blockIndex, sample+1, err)
++			}
++			if _, err := checkBlockValues(encoder, client, out.output, expected.output, 5e-5, 5e-3); err != nil {
++				t.Fatalf("block %d position %d: %v", blockIndex, sample+1, err)
++			}
++			state = out.state
++		}
++		if state.scan.checkpoint == nil || state.scan.checkpoint.Level() != 4 || len(state.scan.pending) != 0 {
++			t.Fatalf("block %d has no level-four checkpoint after four positions", blockIndex)
++		}
++		if _, err := checkBlockValues(encoder, client, state.scan.checkpoint, fixture.samples[position-2].scan, 5e-5, 5e-3); err != nil {
++			t.Fatalf("block %d stored checkpoint: %v", blockIndex, err)
++		}
++		blocks[i], fixtures[i], states[i], checkpoints[i] = block, fixture, state, state.scan.checkpoint
++	}
++	var outputs [2][2]blockResult
++	var products [2]int
++	for arm := range outputs {
++		armStates := states
++		before := gadget.calls
++		if arm == 1 {
++			renewed, err := refreshComplexPair(residual, half, checkpoints)
++			if err != nil {
++				t.Fatal(err)
++			}
++			for i, state := range renewed {
++				armStates[i].scan.checkpoint = state
++			}
++		}
++		for i := range blocks {
++			out, err := blocks[i].step(inputs[i], armStates[i])
++			if err != nil {
++				t.Fatalf("arm %d block %d position five: %v", arm, i+16, err)
++			}
++			outputs[arm][i] = out
++		}
++		products[arm] = gadget.calls - before
++	}
++	if products != [2]int{44, 22} {
++		t.Fatalf("unexpected two-block checkpoint refresh products %v", products)
++	}
++	maximumReferenceError, maximumExpandedDifference := 0.0, 0.0
++	expand := func(ct *rlwe.Ciphertext) []complex128 {
++		t.Helper()
++		pt := client.DecryptNew(ct)
++		pt.LogDimensions = params.LogMaxDimensions()
++		values := make([]complex128, pt.Slots())
++		if err := encoder.Decode(pt, values); err != nil {
++			t.Fatal(err)
++		}
++		return values
++	}
++	for i, f := range fixtures {
++		var expanded [2][2][]complex128
++		for arm := range outputs {
++			out := outputs[arm][i]
++			if out.state.scan.checkpoint == nil || out.state.scan.checkpoint.Level() != params.MaxLevel() ||
++				len(out.state.scan.pending) != 1 {
++				t.Fatalf("arm %d block %d did not renew and retain the checkpoint", arm, i+16)
++			}
++			for j, item := range []struct {
++				ct     *rlwe.Ciphertext
++				values []float64
++			}{{out.output, f.samples[position-1].output}, {out.state.scan.checkpoint, f.samples[position-2].scan}} {
++				gap, err := checkBlockValues(encoder, client, item.ct, item.values, 5e-5, 5e-3)
++				if err != nil {
++					t.Fatalf("arm %d block %d output %d: %v", arm, i+16, j, err)
++				}
++				maximumReferenceError = max(maximumReferenceError, gap.MaxAbsolute)
++				expanded[arm][j] = expand(item.ct)
++			}
++		}
++		for j := range expanded[0] {
++			for k, value := range expanded[0][j] {
++				maximumExpandedDifference = max(maximumExpandedDifference, cmplx.Abs(value-expanded[1][j][k]))
++			}
++		}
++	}
++	if !(maximumExpandedDifference <= 2e-5) {
++		t.Fatalf("paired checkpoint renewal changed a full-ring decoded value by %.9g", maximumExpandedDifference)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "blocks": []int{16, 17}, "position": position,
++		"fixture_sha256":   []string{fixtures[0].digest, fixtures[1].digest},
++		"seeded_key_bytes": keyBytes, "separate_gpu_key_switch_products": products[0],
++		"paired_gpu_key_switch_products": products[1], "checked_values_per_arm": 4 * blockWidth,
++		"physical_slots_compared_per_output": params.MaxSlots(),
++		"max_abs_reference_error":            maximumReferenceError, "max_expanded_difference": maximumExpandedDifference,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/block.go b/ckks/block.go
+index 285f3b0..82fc259 100644
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -43,6 +43,14 @@ type blockEvaluator struct {
+ 	outputGPU        *gpuProjection
+ 	refreshCount     int
+ 	refreshTime      time.Duration
++	tracePosition    int
++	trace            func(int, string, *rlwe.Ciphertext)
++}
++
++func (b *blockEvaluator) traceStage(stage string, ct *rlwe.Ciphertext) {
++	if b.trace != nil {
++		b.trace(b.tracePosition, stage, ct)
++	}
+ }
+ 
+ func (b *blockEvaluator) refreshTo(ct *rlwe.Ciphertext, required int) (*rlwe.Ciphertext, error) {
+@@ -141,36 +149,54 @@ type blockResult struct {
+ 	state                                       timeMixState
+ }
+ 
+-func (b *blockEvaluator) normalize(ct *rlwe.Ciphertext, site int, gain []float64) (*rlwe.Ciphertext, error) {
++func (b *blockEvaluator) normalizationInputLevel(site int) int {
++	if site == 0 && b.compactTime != nil {
++		return b.eval.GetParameters().MaxLevel()
++	}
+ 	if site == 1 && b.channelBias != nil {
+-		required := 3 + bits.Len(uint(len(b.channelBias.Coefficients)-1))
+-		input, err := b.refreshTo(ct, required)
+-		if err != nil {
+-			return nil, err
+-		}
+-		return normalizeWithVarianceBias(b.eval, input, gain, *b.channelBias)
++		return 3 + bits.Len(uint(len(b.channelBias.Coefficients)-1))
+ 	}
+ 	// Reserve one level for the bootstrapper to adjust a noncanonical scale.
+-	input, err := b.refreshTo(ct, 4+bits.Len(uint(len(b.norms[site].coefficients)-1)))
++	return 4 + bits.Len(uint(len(b.norms[site].coefficients)-1))
++}
++
++func (b *blockEvaluator) normalize(ct *rlwe.Ciphertext, site int, gain []float64) (*rlwe.Ciphertext, error) {
++	input, err := b.refreshTo(ct, b.normalizationInputLevel(site))
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if site == 1 {
++		b.traceStage("channel normalization input", input)
++	}
++	if site == 1 && b.channelBias != nil {
++		return normalizeWithVarianceBias(b.eval, input, gain, *b.channelBias)
++	}
+ 	return rmsNormalize(b.eval, input, gain, b.norms[site])
+ }
+ 
+ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockResult, error) {
++	out, err := b.stepTime(ct, ct, state)
++	if err != nil {
++		return out, err
++	}
++	return b.stepChannel(out, out.timeResidual)
++}
++
++func (b *blockEvaluator) stepTime(ct, normInput *rlwe.Ciphertext, state timeMixState) (blockResult, error) {
+ 	var out blockResult
+ 	var err error
+ 	var timeBranch *rlwe.Ciphertext
+ 	if b.compactTime != nil {
+-		input, err := b.refreshTo(ct, b.eval.GetParameters().MaxLevel())
++		input, err := b.refreshTo(normInput, b.normalizationInputLevel(0))
+ 		if err != nil {
+ 			return out, fmt.Errorf("compact time normalization refresh: %w", err)
+ 		}
++		b.traceStage("time normalization input", input)
+ 		out.timeNorm, err = compactTimeNormalization(b.eval, input, b.timeGain, b.norms[0], b.compactTime.fit)
+ 		if err != nil {
+ 			return out, fmt.Errorf("compact time normalization: %w", err)
+ 		}
++		b.traceStage("time normalization output", out.timeNorm)
+ 		timeBranch, out.state, err = b.compactTime.step(b.eval, out.timeNorm, state, func(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 			return b.refreshTo(ct, timeOutputLevel+balancedGateDepth+1)
+ 		})
+@@ -178,7 +204,7 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 			return out, fmt.Errorf("compact time branch: %w", err)
+ 		}
+ 	} else {
+-		if out.timeNorm, err = b.normalize(ct, 0, b.timeGain); err != nil {
++		if out.timeNorm, err = b.normalize(normInput, 0, b.timeGain); err != nil {
+ 			return out, fmt.Errorf("time-mix normalization: %w", err)
+ 		}
+ 		out.timeNorm, err = b.refreshTo(out.timeNorm, timeProjectionLevel+1)
+@@ -199,13 +225,18 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 		}
+ 	}
+ 	out.timeResidual, err = b.eval.AddNew(ct, timeBranch)
+-	if err != nil {
+-		return out, err
++	if err == nil {
++		b.traceStage("time residual", out.timeResidual)
+ 	}
++	return out, err
++}
++
++func (b *blockEvaluator) stepChannel(out blockResult, normInput *rlwe.Ciphertext) (blockResult, error) {
++	var err error
+ 	if b.parallelBranches {
+ 		out.channelNorm = out.timeNorm
+ 	} else {
+-		out.channelNorm, err = b.normalize(out.timeResidual, 1, b.channelGain)
++		out.channelNorm, err = b.normalize(normInput, 1, b.channelGain)
+ 		if err != nil {
+ 			return out, fmt.Errorf("channel-mix normalization: %w", err)
+ 		}
+@@ -214,11 +245,16 @@ func (b *blockEvaluator) step(ct *rlwe.Ciphertext, state timeMixState) (blockRes
+ 			return out, fmt.Errorf("channel-mix input refresh: %w", err)
+ 		}
+ 	}
++	b.traceStage("channel normalization output", out.channelNorm)
+ 	channelBranch, err := b.channelMix(out.channelNorm)
+ 	if err != nil {
+ 		return out, err
+ 	}
++	b.traceStage("channel projection output", channelBranch)
+ 	out.output, err = b.eval.AddNew(out.timeResidual, channelBranch)
++	if err == nil {
++		b.traceStage("block output", out.output)
++	}
+ 	return out, err
+ }
+ 
+diff --git a/ckks/checkpoint_renewal_test.go b/ckks/checkpoint_renewal_test.go
+new file mode 100644
+index 0000000..c3bd84d
+--- /dev/null
++++ b/ckks/checkpoint_renewal_test.go
+@@ -0,0 +1,122 @@
++package main
++
++import (
++	"math/cmplx"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type checkpointRenewalResult struct {
++	Block             int     `json:"block"`
++	Position          int     `json:"position"`
++	InputLevel        int     `json:"input_level"`
++	CheckpointLevel   int     `json:"checkpoint_level"`
++	SeparateProducts  int     `json:"separate_gpu_key_switch_products"`
++	PairedProducts    int     `json:"paired_gpu_key_switch_products"`
++	CheckedValues     int     `json:"checked_values_per_arm"`
++	MaxReferenceError float64 `json:"max_abs_reference_error"`
++	MaxExpandedError  float64 `json:"max_expanded_difference"`
++}
++
++func compareComplexCheckpointRenewal(t *testing.T, block blockEvaluator, fixture blockFixture,
++	state timeMixState, blockIndex int, encoder *ckks.Encoder, encryptor *rlwe.Encryptor,
++	client *rlwe.Decryptor, half *bootstrapping.Evaluator, gadget *gadgetGPUEvaluator) checkpointRenewalResult {
++	t.Helper()
++	const position = 5
++	if block.compactTime == nil || !block.parallelBranches || fixture.steps < position {
++		t.Fatal("paired checkpoint renewal requires a trained shared-normalization block with five positions")
++	}
++	block.trace = nil
++	params := *block.eval.GetParameters()
++	encrypted := func(index int) *rlwe.Ciphertext {
++		ct, err := encryptBlockInput(params, encoder, encryptor, fixture.samples[index].input)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return ct
++	}
++	for i := 2; i < position-1; i++ {
++		advance, err := block.step(encrypted(i), state)
++		if err != nil {
++			t.Fatalf("build the saved checkpoint at position %d: %v", i+1, err)
++		}
++		state = advance.state
++	}
++	const inputLevel = 1
++	expectedCheckpointLevel := block.compactTime.wout.level + balancedGateDepth
++	if state.scan.checkpoint == nil || state.scan.checkpoint.Level() != expectedCheckpointLevel || len(state.scan.pending) != 0 {
++		t.Fatal("the fourth position did not save a checkpoint at the expected level")
++	}
++	archivedState := fixture.samples[position-2].scan
++	if _, err := checkBlockValues(encoder, client, state.scan.checkpoint, archivedState, 5e-5, 5e-3); err != nil {
++		t.Fatalf("saved checkpoint differs from the trained fixture: %v", err)
++	}
++	input := encrypted(position - 1)
++	block.eval.DropLevel(input, input.Level()-inputLevel)
++
++	start := gadget.calls
++	control, err := block.step(input, state)
++	if err != nil {
++		t.Fatalf("separate renewal: %v", err)
++	}
++	separateProducts := gadget.calls - start
++	start = gadget.calls
++	refreshed, err := refreshComplexPair(block.eval, half, promptPair{input, state.scan.checkpoint})
++	if err != nil {
++		t.Fatalf("paired checkpoint refresh: %v", err)
++	}
++	pairedState := state
++	pairedState.scan.checkpoint = refreshed[1]
++	timeResult, err := block.stepTime(input, refreshed[0], pairedState)
++	if err != nil {
++		t.Fatalf("paired renewal time mix: %v", err)
++	}
++	candidate, err := block.stepChannel(timeResult, timeResult.timeResidual)
++	if err != nil {
++		t.Fatalf("paired renewal channel: %v", err)
++	}
++	pairedProducts := gadget.calls - start
++	if separateProducts != 44 || pairedProducts != 22 {
++		t.Fatalf("expected two refreshes and one refresh, got %d and %d Radeon products", separateProducts, pairedProducts)
++	}
++	report := checkpointRenewalResult{Block: blockIndex, Position: position, InputLevel: inputLevel,
++		CheckpointLevel: expectedCheckpointLevel, SeparateProducts: separateProducts, PairedProducts: pairedProducts}
++	for _, step := range []blockResult{control, candidate} {
++		if len(step.state.scan.pending) != 1 || step.state.scan.checkpoint.Level() != params.MaxLevel() {
++			t.Fatal("position five did not retain the renewed state and one new projection")
++		}
++		for _, probe := range []struct {
++			ciphertext *rlwe.Ciphertext
++			expected   []float64
++		}{{step.output, fixture.samples[position-1].output}, {step.state.scan.checkpoint, archivedState}} {
++			gap, err := checkBlockValues(encoder, client, probe.ciphertext, probe.expected, 5e-5, 5e-3)
++			if err != nil {
++				t.Fatalf("trained renewal value: %v", err)
++			}
++			report.MaxReferenceError = max(report.MaxReferenceError, gap.MaxAbsolute)
++		}
++	}
++	report.CheckedValues = 2 * blockWidth
++	expanded := func(input *rlwe.Ciphertext) []complex128 {
++		pt := client.DecryptNew(input)
++		pt.LogDimensions.Cols = blockLogSlots + 2
++		values := make([]complex128, blockHidden)
++		if err := encoder.Decode(pt, values); err != nil {
++			t.Fatal(err)
++		}
++		return values
++	}
++	for _, pair := range []promptPair{{control.output, candidate.output}, {control.state.scan.checkpoint, candidate.state.scan.checkpoint}} {
++		left, right := expanded(pair[0]), expanded(pair[1])
++		for i, value := range left {
++			report.MaxExpandedError = max(report.MaxExpandedError, cmplx.Abs(value-right[i]))
++		}
++	}
++	if !(report.MaxExpandedError <= 2e-5) {
++		t.Fatalf("paired state renewal changes the expanded output by %.6g", report.MaxExpandedError)
++	}
++	return report
++}
+diff --git a/ckks/complex_pair.go b/ckks/complex_pair.go
+new file mode 100644
+index 0000000..f2efefb
+--- /dev/null
++++ b/ckks/complex_pair.go
+@@ -0,0 +1,64 @@
++package main
++
++import (
++	"fmt"
++	"math/big"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func halfScaleBootstrap(ordinary *bootstrapping.Evaluator) (*bootstrapping.Evaluator, error) {
++	paired := *ordinary
++	layout := paired.SlotsToCoeffsParameters
++	layout.Scaling = new(big.Float).Mul(layout.Scaling, big.NewFloat(0.5))
++	params := paired.BootstrappingParameters
++	matrix, err := dft.NewMatrixFromLiteral(params, layout, ckks.NewEncoder(params))
++	if err != nil {
++		return nil, err
++	}
++	paired.SlotsToCoeffsParameters = layout
++	paired.S2CDFTMatrix = matrix
++	return &paired, nil
++}
++
++// refreshComplexPair takes two real activations with the same logical layout.
++// The final bootstrap transform encodes half the value before extraction.
++func refreshComplexPair(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, inputs promptPair) (promptPair, error) {
++	left, err := prepareRefreshInput(eval, inputs[0])
++	if err != nil {
++		return promptPair{}, fmt.Errorf("prepare real input: %w", err)
++	}
++	right, err := prepareRefreshInput(eval, inputs[1])
++	if err != nil {
++		return promptPair{}, fmt.Errorf("prepare imaginary input: %w", err)
++	}
++	if err := eval.Mul(right, complex(0, 1), right); err != nil {
++		return promptPair{}, fmt.Errorf("rotate imaginary input: %w", err)
++	}
++	packed, err := eval.AddNew(left, right)
++	if err != nil {
++		return promptPair{}, fmt.Errorf("combine inputs: %w", err)
++	}
++	refreshed, err := boot.Bootstrap(packed)
++	if err != nil {
++		return promptPair{}, fmt.Errorf("refresh complex activation: %w", err)
++	}
++	conjugate, err := boot.Evaluator.ConjugateNew(refreshed)
++	if err != nil {
++		return promptPair{}, fmt.Errorf("conjugate complex activation: %w", err)
++	}
++	realOutput, err := eval.AddNew(refreshed, conjugate)
++	if err != nil {
++		return promptPair{}, fmt.Errorf("extract real component: %w", err)
++	}
++	imagOutput, err := eval.SubNew(refreshed, conjugate)
++	if err != nil {
++		return promptPair{}, fmt.Errorf("subtract real component: %w", err)
++	}
++	if err := eval.Mul(imagOutput, complex(0, -1), imagOutput); err != nil {
++		return promptPair{}, fmt.Errorf("extract imaginary component: %w", err)
++	}
++	return promptPair{realOutput, imagOutput}, nil
++}
+diff --git a/ckks/normalization.go b/ckks/normalization.go
+index ab1e04f..033de67 100644
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -142,6 +142,14 @@ func newBootstrapper(params ckks.Parameters, logSlots int, secret *rlwe.SecretKe
+ }
+ 
+ func refreshCiphertext(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	ct, err := prepareRefreshInput(eval, input)
++	if err != nil {
++		return nil, err
++	}
++	return boot.Bootstrap(ct)
++}
++
++func prepareRefreshInput(eval *ckks.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 	// With the compact modulus chain, refresh is accurate at level zero.
+ 	// Match the scale while the last rescale prime is still available.
+ 	ct := input.CopyNew()
+@@ -156,7 +164,7 @@ func refreshCiphertext(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, inpu
+ 		}
+ 	}
+ 	eval.DropLevel(ct, ct.Level())
+-	return boot.Bootstrap(ct)
++	return ct, nil
+ }
+ 
+ func encryptBlockInput(params ckks.Parameters, encoder *ckks.Encoder, encryptor *rlwe.Encryptor, input []float64) (*rlwe.Ciphertext, error) {
+diff --git a/ckks/prefill_pair.go b/ckks/prefill_pair.go
+new file mode 100644
+index 0000000..a06ca09
+--- /dev/null
++++ b/ckks/prefill_pair.go
+@@ -0,0 +1,199 @@
++package main
++
++import (
++	"fmt"
++	"math/big"
++	"os"
++	"slices"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++var pairedPrefillSessionTag = [4]byte{'R', 'C', 'P', '2'}
++
++type promptPair [2]*rlwe.Ciphertext
++
++func packedChannelRequest(tag [4]byte) bool {
++	return tag == packedChannelSessionTag || tag == pairedPrefillSessionTag
++}
++
++func checkPackedRequest(request splitRequest, params ckks.Parameters) error {
++	if packedChannelRequest(request.Tag) && params.LogN() != 16 {
++		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
++	}
++	if request.Tag == pairedPrefillSessionTag && (request.Count != 2 || request.Steps != 2) {
++		return fmt.Errorf("paired prefill requires exactly two prompt positions")
++	}
++	return nil
++}
++
++type sessionRefreshProfile struct {
++	narrow bootstrapping.Parameters
++	wide   *bootstrapping.Parameters
++	plan   seededKeyPlan
++}
++
++func sessionRefreshSettings(params ckks.Parameters, tag [4]byte) (sessionRefreshProfile, error) {
++	narrow, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		return sessionRefreshProfile{}, err
++	}
++	profile := sessionRefreshProfile{narrow: narrow, plan: bootstrapSeededKeyPlan(narrow, trimmedKeyRequest(tag))}
++	if tag != pairedPrefillSessionTag {
++		return profile, nil
++	}
++	wide, err := bootstrapParameters(params, blockLogSlots+1)
++	if err != nil {
++		return sessionRefreshProfile{}, err
++	}
++	if !slices.Equal(narrow.BootstrappingParameters.Q(), wide.BootstrappingParameters.Q()) ||
++		!slices.Equal(narrow.BootstrappingParameters.P(), wide.BootstrappingParameters.P()) {
++		return sessionRefreshProfile{}, fmt.Errorf("paired bootstrappers require the same Q and P chains")
++	}
++	profile.wide = &wide
++	widePlan := bootstrapSeededKeyPlan(wide, true)
++	for rotation, level := range widePlan.rotations {
++		profile.plan.rotations[rotation] = max(profile.plan.rotations[rotation], level)
++	}
++	profile.plan.relinearization = max(profile.plan.relinearization, widePlan.relinearization)
++	return profile, nil
++}
++
++type pairedPrefill struct {
++	wide            *bootstrapping.Evaluator
++	complex         *bootstrapping.Evaluator
++	gadget          *gadgetGPUEvaluator
++	fullOutputTrace bool
++}
++
++func (p pairedPrefill) refresh(eval *ckks.Evaluator, inputs promptPair, required int) (promptPair, bool, error) {
++	for _, input := range inputs {
++		if input.Level() >= required {
++			// Leave single-input refreshes to the original circuit.
++			return inputs, false, nil
++		}
++		if input.LogSlots() != blockLogSlots {
++			return inputs, false, fmt.Errorf("pair input has %d slots, want %d", input.Slots(), 1<<blockLogSlots)
++		}
++	}
++	if p.complex != nil {
++		result, err := refreshComplexPair(eval, p.complex, inputs)
++		return result, err == nil, err
++	}
++	batch := make([]rlwe.Ciphertext, len(inputs))
++	for i, input := range inputs {
++		prepared, err := prepareRefreshInput(eval, input)
++		if err != nil {
++			return inputs, false, fmt.Errorf("prepare input %d: %w", i+1, err)
++		}
++		// A block can narrow slot metadata after evaluating in a wider layout.
++		// Clear the sibling coset before it can mix with the other input.
++		if err := p.isolate(eval, prepared); err != nil {
++			return inputs, false, fmt.Errorf("isolate input %d: %w", i+1, err)
++		}
++		batch[i] = *prepared
++	}
++	if p.gadget != nil {
++		narrow := p.gadget.Evaluator
++		p.gadget.Evaluator = p.wide.Evaluator
++		defer func() { p.gadget.Evaluator = narrow }()
++	}
++	result, err := p.wide.BootstrapMany(batch)
++	if err != nil {
++		return inputs, false, err
++	}
++	if len(result) != len(inputs) {
++		return inputs, false, fmt.Errorf("paired refresh returned %d positions", len(result))
++	}
++	var outputs promptPair
++	for i := range outputs {
++		output := &result[i]
++		if output.Level() < required || output.LogDimensions != inputs[i].LogDimensions ||
++			!output.Scale.Equal(eval.GetParameters().DefaultScale()) {
++			return inputs, false, fmt.Errorf("paired refresh changed the expected scale, level or slots for position %d", i+1)
++		}
++		if p.fullOutputTrace {
++			err = p.wide.Evaluator.Trace(output, blockLogSlots, output)
++		} else {
++			err = p.isolate(eval, output)
++		}
++		if err != nil {
++			return inputs, false, fmt.Errorf("isolate paired position %d: %w", i+1, err)
++		}
++		outputs[i] = output
++	}
++	return outputs, true, nil
++}
++
++func (p pairedPrefill) isolate(eval *ckks.Evaluator, output *rlwe.Ciphertext) error {
++	// BootstrapMany shifts each coefficient coset into the decoded slots.
++	// The other coset is still present. The first narrow trace automorphism
++	// negates that coset and fixes the desired coefficients. Average before
++	// any further arithmetic so the other position cannot mix back in.
++	params := eval.GetParameters()
++	ringQ := params.RingQ().AtLevel(output.Level())
++	inverseTwo := new(big.Int).ModInverse(big.NewInt(2), ringQ.ModulusAtLevel[output.Level()])
++	for _, poly := range output.Value {
++		ringQ.MulScalarBigint(poly, inverseTwo, poly)
++	}
++	rotated := rlwe.NewCiphertext(params, 1, output.Level())
++	rotation := params.GaloisElement(1 << blockLogSlots)
++	if err := p.wide.Evaluator.Automorphism(output, rotation, rotated); err != nil {
++		return err
++	}
++	return eval.Add(output, rotated, output)
++}
++
++func (p pairedPrefill) apply(block *blockEvaluator, index int, inputs promptPair, state timeMixState, preparation time.Duration) (promptPair, timeMixState, error) {
++	started := time.Now()
++	refresh := func(site int, inputs promptPair) (promptPair, error) {
++		if site == 1 && p.complex != nil {
++			// stepChannel refreshes each input before channel normalization.
++			return inputs, nil
++		}
++		start := time.Now()
++		out, paired, err := p.refresh(block.eval, inputs, block.normalizationInputLevel(site))
++		if err != nil {
++			return out, fmt.Errorf("block %d normalization site %d: %w", index, site, err)
++		}
++		if paired {
++			fmt.Fprintf(os.Stderr, "Block %d paired prefill normalization %d: 2 positions, 1 refresh, %s\n", index, site, time.Since(start).Round(time.Millisecond))
++		}
++		return out, nil
++	}
++	timeInputs, err := refresh(0, inputs)
++	if err != nil {
++		return inputs, state, err
++	}
++	var results [2]blockResult
++	var channelInputs promptPair
++	for i, input := range inputs {
++		block.tracePosition = i
++		result, err := block.stepTime(input, timeInputs[i], state)
++		if err != nil {
++			return inputs, state, fmt.Errorf("block %d prefill position %d time mix: %w", index, i+1, err)
++		}
++		results[i], channelInputs[i], state = result, result.timeResidual, result.state
++	}
++	if !block.parallelBranches {
++		channelInputs, err = refresh(1, channelInputs)
++		if err != nil {
++			return inputs, state, err
++		}
++	}
++	var outputs promptPair
++	for i, result := range results {
++		block.tracePosition = i
++		result, err := block.stepChannel(result, channelInputs[i])
++		if err != nil {
++			return inputs, state, fmt.Errorf("block %d prefill position %d channel mix: %w", index, i+1, err)
++		}
++		outputs[i] = result.output
++	}
++	fmt.Fprintf(os.Stderr, "Block %d paired prefill phases %s preparation, %d single refreshes in %s, %s evaluation\n",
++		index, preparation.Round(time.Millisecond), block.refreshCount, block.refreshTime.Round(time.Millisecond), time.Since(started).Round(time.Millisecond))
++	return outputs, state, nil
++}
+diff --git a/ckks/prefill_trace_test.go b/ckks/prefill_trace_test.go
+new file mode 100644
+index 0000000..fc166c4
+--- /dev/null
++++ b/ckks/prefill_trace_test.go
+@@ -0,0 +1,275 @@
++package main
++
++import (
++	"fmt"
++	"math"
++	"math/bits"
++	"math/cmplx"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type prefillTraceKey struct {
++	position int
++	stage    string
++}
++
++type prefillTraceSnapshot struct {
++	level    int
++	scale    float64
++	logical  []complex128
++	expanded []complex128
++}
++
++type prefillTraceDifference struct {
++	Block             int
++	Position          int
++	Stage             string
++	SeparateLevel     int
++	PairedLevel       int
++	SeparateScale     float64
++	PairedScale       float64
++	LogicalReal       float64
++	LogicalImaginary  float64
++	ExpandedMagnitude float64
++}
++
++func TestRadeonTrainedPrefillTrace(t *testing.T) {
++	fixtureDir := os.Getenv("RADEON_PREFILL_TRACE_FIXTURES")
++	fitsPath := os.Getenv("RADEON_VARIANCE_BIAS_FITS")
++	report := os.Getenv("RADEON_PREFILL_TRACE_REPORT")
++	if fixtureDir == "" || fitsPath == "" || report == "" {
++		t.Skip("set the trained fixture directory, variance fits and trace report")
++	}
++	params, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := sessionRefreshSettings(params, packedChannelSessionTag)
++	if err != nil {
++		t.Fatal(err)
++	}
++	const first, layers = 15, 3
++	biases, err := readChannelBiases(fitsPath, layers)
++	if err != nil {
++		t.Fatal(err)
++	}
++	timeBiases, err := readTimeBiases(fitsPath, layers)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keyPlan := sessionResidualPlan(params, packedChannelSessionTag)
++	keys := seededKeySet(params, secret, keyPlan)
++	residualKeyBytes := keys.BinarySize()
++	if err := expandSeededKeySet(keys, params, keyPlan); err != nil {
++		t.Fatal(err)
++	}
++	refreshKeys, err := seededBootstrapKeys(settings.narrow, secret, settings.plan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyBytes := residualKeyBytes + refreshKeys.BinarySize()
++	if err := expandSeededKeySet(refreshKeys.MemEvaluationKeySet, settings.narrow.BootstrappingParameters, settings.plan); err != nil {
++		t.Fatal(err)
++	}
++	narrow, err := bootstrapping.NewEvaluator(settings.narrow, refreshKeys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	device := os.Getenv("RADEON_TEST_GPU")
++	gadget := &gadgetGPUEvaluator{Evaluator: narrow.Evaluator, device: device,
++		shapes: make(map[[2]int]*gadgetGPUState), parallelDecomposing: true}
++	defer gadget.close()
++	narrow.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(gadget)
++	half, err := halfScaleBootstrap(narrow)
++	if err != nil {
++		t.Fatal(err)
++	}
++	paired := pairedPrefill{complex: half}
++	residual := ckks.NewEvaluator(params, keys)
++	gpus, closeGPUs, err := openBlockProjections(params, device, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer closeGPUs()
++	packed, err := openPackedChannelDevices(params, device)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer packed.close()
++
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	snapshot := func(ct *rlwe.Ciphertext) prefillTraceSnapshot {
++		pt := client.DecryptNew(ct)
++		values := make([]complex128, blockWidth)
++		if err := encoder.Decode(pt, values); err != nil {
++			t.Fatal(err)
++		}
++		pt.LogDimensions.Cols = blockLogSlots + 2
++		expanded := make([]complex128, blockHidden)
++		if err := encoder.Decode(pt, expanded); err != nil {
++			t.Fatal(err)
++		}
++		return prefillTraceSnapshot{ct.Level(), ct.Scale.Float64(), values, expanded}
++	}
++	var narrowIn, pairedIn promptPair
++	var differences []prefillTraceDifference
++	var firstDifference *prefillTraceDifference
++	var firstExpandedDifference *prefillTraceDifference
++	var renewal *checkpointRenewalResult
++	var fixtureDigests []string
++	var separateProducts, pairedProducts int
++	var fixtureParityFailures int
++	var separateDuration, pairedDuration time.Duration
++	stages := []string{"block input", "time normalization input", "time normalization output", "time residual",
++		"channel normalization input", "channel normalization output", "channel projection output", "block output"}
++	for layer := 0; layer < layers; layer++ {
++		name := fmt.Sprintf("pbd430a-block-%02d.bin", first+layer)
++		fixture, err := readBlockFixture(filepath.Join(fixtureDir, "reference", name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		fixtureDigests = append(fixtureDigests, fixture.digest)
++		weights, err := readBlockWeights(filepath.Join(fixtureDir, "model", name))
++		if err != nil {
++			t.Fatal(err)
++		}
++		if fixture.steps < 2 || !biases[layer].matches(weights.norms[1], weights.width) {
++			t.Fatalf("block %d needs two positions and the matching channel fit", first+layer)
++		}
++		if layer == 0 {
++			for i := range narrowIn {
++				narrowIn[i], err = encryptBlockInput(params, encoder, encryptor, fixture.samples[i].input)
++				if err != nil {
++					t.Fatal(err)
++				}
++				pairedIn[i] = narrowIn[i].CopyNew()
++			}
++		}
++		block, err := prepareBlock(params, weights, gpus, &timeBiases[layer], packed)
++		if err != nil {
++			t.Fatal(err)
++		}
++		block.eval, block.boot = residual, narrow
++		if params.MaxLevel()-(3+bits.Len(uint(len(weights.norms[1].coefficients)-1))) < channelProjectionLevel {
++			block.channelBias = &biases[layer]
++		}
++		separateTrace, pairedTrace := make(map[prefillTraceKey]prefillTraceSnapshot), make(map[prefillTraceKey]prefillTraceSnapshot)
++		record := func(trace map[prefillTraceKey]prefillTraceSnapshot) func(int, string, *rlwe.Ciphertext) {
++			return func(pos int, stage string, ct *rlwe.Ciphertext) {
++				key := prefillTraceKey{pos, stage}
++				if _, exists := trace[key]; exists {
++					t.Fatalf("duplicated block %d position %d stage %q", first+layer, pos, stage)
++				}
++				trace[key] = snapshot(ct)
++			}
++		}
++		pairedBlock := block
++		block.trace, pairedBlock.trace = record(separateTrace), record(pairedTrace)
++		var state timeMixState
++		t.Logf("compare trained block %d", first+layer)
++		before := gadget.calls
++		start := time.Now()
++		for i, input := range narrowIn {
++			block.tracePosition = i
++			block.traceStage("block input", input)
++			out, err := block.step(input, state)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if _, err := checkBlockValues(encoder, client, out.output, fixture.samples[i].output, 5e-5, 5e-3); err != nil {
++				t.Fatalf("separate refresh control, block %d position %d: %v", first+layer, i+1, err)
++			}
++			state, narrowIn[i] = out.state, out.output
++		}
++		separateDuration += time.Since(start)
++		separateProducts += gadget.calls - before
++		before = gadget.calls
++		start = time.Now()
++		for i, input := range pairedIn {
++			pairedBlock.trace(i, "block input", input)
++		}
++		pairedIn, _, err = paired.apply(&pairedBlock, first+layer, pairedIn, timeMixState{}, 0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		for i, output := range pairedIn {
++			if _, err := checkBlockValues(encoder, client, output, fixture.samples[i].output, 5e-5, 5e-3); err != nil {
++				t.Logf("paired refresh, block %d position %d: %v", first+layer, i+1, err)
++				fixtureParityFailures++
++			}
++		}
++		pairedDuration += time.Since(start)
++		pairedProducts += gadget.calls - before
++		for _, stage := range stages {
++			if weights.parallelBranches && stage == "channel normalization input" {
++				continue
++			}
++			for i := range narrowIn {
++				key := prefillTraceKey{i, stage}
++				control, hasControl := separateTrace[key]
++				candidate, hasCandidate := pairedTrace[key]
++				if !hasControl || !hasCandidate {
++					t.Fatalf("missing block %d position %d stage %q", first+layer, i+1, stage)
++				}
++				gap := prefillTraceDifference{
++					Block: first + layer, Position: i + 1, Stage: stage,
++					SeparateLevel: control.level, PairedLevel: candidate.level,
++					SeparateScale: control.scale, PairedScale: candidate.scale,
++				}
++				for k, value := range control.logical {
++					delta := candidate.logical[k] - value
++					gap.LogicalReal = max(gap.LogicalReal, math.Abs(real(delta)))
++					gap.LogicalImaginary = max(gap.LogicalImaginary, math.Abs(imag(delta)))
++				}
++				for k, value := range control.expanded {
++					gap.ExpandedMagnitude = max(gap.ExpandedMagnitude, cmplx.Abs(candidate.expanded[k]-value))
++				}
++				differences = append(differences, gap)
++				if firstExpandedDifference == nil && gap.ExpandedMagnitude > 2e-5 {
++					first := gap
++					firstExpandedDifference = &first
++				}
++				if firstDifference == nil && (max(gap.LogicalReal, gap.LogicalImaginary) > 2e-5 || control.level != candidate.level) {
++					first := gap
++					firstDifference = &first
++					t.Logf("first difference at block %d position %d %s: real %.9g, imaginary %.9g, expanded %.9g",
++						gap.Block, gap.Position, gap.Stage, gap.LogicalReal, gap.LogicalImaginary, gap.ExpandedMagnitude)
++				}
++			}
++		}
++		if firstDifference != nil || fixtureParityFailures > 0 {
++			break
++		}
++		if layer == layers-1 && firstExpandedDifference == nil {
++			measured := compareComplexCheckpointRenewal(t, block, fixture, state, first+layer,
++				encoder, encryptor, client, half, gadget)
++			renewal = &measured
++		}
++	}
++	if separateProducts == 0 || pairedProducts == 0 || pairedProducts >= separateProducts {
++		t.Fatalf("unexpected Radeon key-switch products, separate=%d paired=%d", separateProducts, pairedProducts)
++	}
++	if err := writeJSONReport(report, map[string]any{
++		"device": device, "ring_degree": params.N(), "fixture_sha256": fixtureDigests,
++		"logical_slots": blockWidth, "expanded_slots": blockHidden, "seeded_key_bytes": keyBytes,
++		"separate_gpu_key_switch_products": separateProducts, "paired_gpu_key_switch_products": pairedProducts,
++		"separate_trace_seconds": separateDuration.Seconds(), "paired_trace_seconds": pairedDuration.Seconds(),
++		"fixture_parity_failures":  fixtureParityFailures,
++		"first_checkpoint_renewal": renewal,
++		"first_difference":         firstDifference, "first_expanded_difference": firstExpandedDifference,
++		"differences": differences,
++	}); err != nil {
++		t.Fatal(err)
++	}
++}
+diff --git a/ckks/split.go b/ckks/split.go
+index 11aea40..356e2e2 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -40,26 +40,32 @@ func generationRequestTag() [4]byte {
+ 		return trimmedSessionTag
+ 	case "packed":
+ 		return packedChannelSessionTag
++	case "paired-prefill":
++		return pairedPrefillSessionTag
+ 	default:
+ 		return sessionTag
+ 	}
+ }
+ 
+ func trimmedKeyRequest(tag [4]byte) bool {
+-	return tag == trimmedSessionTag || tag == packedChannelSessionTag
++	return tag == trimmedSessionTag || packedChannelRequest(tag)
+ }
+ 
+ func sessionResidualPlan(params ckks.Parameters, tag [4]byte) seededKeyPlan {
+ 	plan := residualSeededKeyPlan(params, blockGaloisElements(params), blockWidth, timeProjectionLevel, trimmedKeyRequest(tag))
+-	if tag == packedChannelSessionTag {
++	if packedChannelRequest(tag) {
+ 		plan = packedChannelSessionKeys(params, plan, blockWidth)
+ 	}
+ 	return plan
+ }
+ 
+ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.SecretKey, request splitRequest, inputs [][]float64) error {
+-	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
+-		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
++	if err := checkPackedRequest(request, params); err != nil {
++		return err
++	}
++	refreshProfile, err := sessionRefreshSettings(params, request.Tag)
++	if err != nil {
++		return err
+ 	}
+ 	started := time.Now()
+ 	if err := binary.Write(w, binary.LittleEndian, request); err != nil {
+@@ -82,15 +88,11 @@ func writeSplitRequest(w *bufio.Writer, params ckks.Parameters, secret *rlwe.Sec
+ 		return fmt.Errorf("send residual evaluation keys: %w", err)
+ 	}
+ 	residualWritten := time.Now()
+-	settings, err := bootstrapParameters(params, blockLogSlots)
+-	if err != nil {
+-		return err
+-	}
+ 	var bootstrapKeys *bootstrapping.EvaluationKeys
+ 	if seeded {
+-		bootstrapKeys, err = seededBootstrapKeys(settings, secret, bootstrapSeededKeyPlan(settings, trim))
++		bootstrapKeys, err = seededBootstrapKeys(refreshProfile.narrow, secret, refreshProfile.plan)
+ 	} else {
+-		bootstrapKeys, _, err = settings.GenEvaluationKeys(secret)
++		bootstrapKeys, _, err = refreshProfile.narrow.GenEvaluationKeys(secret)
+ 	}
+ 	if err != nil {
+ 		return err
+@@ -166,10 +168,6 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	if err != nil {
+ 		return err
+ 	}
+-	settings, err := bootstrapParameters(params, blockLogSlots)
+-	if err != nil {
+-		return err
+-	}
+ 	r := bufio.NewReaderSize(stream, 1<<20)
+ 	var request splitRequest
+ 	if err := binary.Read(r, binary.LittleEndian, &request); err != nil {
+@@ -180,15 +178,19 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 		if request.Steps < 1 || request.Steps > 3 || request.Count < 1 || request.Count > 8*request.Steps {
+ 			return fmt.Errorf("invalid fixed-prefix request dimensions")
+ 		}
+-	case sessionTag, seededSessionTag, trimmedSessionTag, packedChannelSessionTag:
++	case sessionTag, seededSessionTag, trimmedSessionTag, packedChannelSessionTag, pairedPrefillSessionTag:
+ 		if request.Steps != request.Count || request.Count < 1 || request.Count > maxPromptTokens {
+ 			return fmt.Errorf("invalid generation prompt length")
+ 		}
+ 	default:
+ 		return fmt.Errorf("invalid encrypted evaluation request header")
+ 	}
+-	if request.Tag == packedChannelSessionTag && params.LogN() != 16 {
+-		return fmt.Errorf("packed channel sessions require the degree-65,536 profile")
++	if err := checkPackedRequest(request, params); err != nil {
++		return err
++	}
++	refreshProfile, err := sessionRefreshSettings(params, request.Tag)
++	if err != nil {
++		return err
+ 	}
+ 	var keys rlwe.MemEvaluationKeySet
+ 	if _, err := keys.ReadFrom(r); err != nil {
+@@ -218,24 +220,36 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 			return fmt.Errorf("expand residual evaluation keys: %w", err)
+ 		}
+ 		residualExpanded := time.Now()
+-		refreshPlan := bootstrapSeededKeyPlan(settings, trim)
+-		if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet, settings.BootstrappingParameters, refreshPlan); err != nil {
++		if err := expandSeededKeySet(bootstrapKeys.MemEvaluationKeySet,
++			refreshProfile.narrow.BootstrappingParameters, refreshProfile.plan); err != nil {
+ 			return fmt.Errorf("expand refresh evaluation keys: %w", err)
+ 		}
+ 		fmt.Fprintf(os.Stderr, "Seeded expansion: residual %s, refresh %s\n",
+ 			residualExpanded.Sub(started).Round(time.Millisecond), time.Since(residualExpanded).Round(time.Millisecond))
+ 	}
+ 	eval := ckks.NewEvaluator(params, &keys)
+-	boot, err := bootstrapping.NewEvaluator(settings, &bootstrapKeys)
++	boot, err := bootstrapping.NewEvaluator(refreshProfile.narrow, &bootstrapKeys)
+ 	if err != nil {
+ 		return err
+ 	}
++	var prefill *pairedPrefill
++	if refreshProfile.wide != nil {
++		wide, err := bootstrapping.NewEvaluator(*refreshProfile.wide, &bootstrapKeys)
++		if err != nil {
++			return fmt.Errorf("prepare paired prefill refresh: %w", err)
++		}
++		prefill = &pairedPrefill{wide: wide}
++	}
+ 	if os.Getenv("RADEON_GPU_REFRESH") == "1" {
+ 		refresh := &gadgetGPUEvaluator{
+ 			Evaluator: boot.Evaluator, device: device, shapes: make(map[[2]int]*gadgetGPUState),
+ 			parallelDecomposing: true,
+ 		}
+ 		boot.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(refresh)
++		if prefill != nil {
++			prefill.gadget = refresh
++			prefill.wide.DFTEvaluator.LTEvaluator = ckkslintrans.NewEvaluator(refresh)
++		}
+ 		defer func() {
+ 			refresh.close()
+ 			fmt.Fprintf(os.Stderr, "Radeon refresh products: %d total, %d two-worker; decomposition %s, packing %s, key upload %s, input transfer, kernel and readback %s\n",
+@@ -249,7 +263,7 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 	}
+ 	defer closeGPUs()
+ 	var packed *packedChannelDevices
+-	if request.Tag == packedChannelSessionTag {
++	if packedChannelRequest(request.Tag) {
+ 		packed, err = openPackedChannelDevices(params, device)
+ 		if err != nil {
+ 			return err
+@@ -263,7 +277,7 @@ func evaluateSplit(models []string, profile blockProfile, device string, stream
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 	}
+-	if err := model.apply(inputs, int(request.Steps), &weights); err != nil {
++	if err := model.apply(inputs, int(request.Steps), &weights, prefill); err != nil {
+ 		return err
+ 	}
+ 	w := bufio.NewWriterSize(reply, 1<<20)
+@@ -291,7 +305,7 @@ type splitModel struct {
+ 	windowedScan bool
+ }
+ 
+-func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights) error {
++func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights, prefill *pairedPrefill) error {
+ 	for i, path := range m.paths {
+ 		preparationStarted := time.Now()
+ 		var weights blockWeights
+@@ -342,6 +356,15 @@ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *b
+ 		}
+ 		preparation := time.Since(preparationStarted)
+ 		state := m.states[i]
++		if prefill != nil {
++			outputs, next, err := prefill.apply(&block, i, promptPair(inputs), state, preparation)
++			if err != nil {
++				return err
++			}
++			copy(inputs, outputs[:])
++			m.states[i] = next
++			continue
++		}
+ 		for j, input := range inputs {
+ 			if j > 0 && j%steps == 0 {
+ 				state = timeMixState{}
+@@ -389,7 +412,7 @@ func (m *splitModel) continueSession(r *bufio.Reader, w *bufio.Writer, output *r
+ 			return fmt.Errorf("read session input: %w", err)
+ 		}
+ 		frame[0] = input
+-		if err := m.apply(frame, 1, nil); err != nil {
++		if err := m.apply(frame, 1, nil, nil); err != nil {
+ 			return err
+ 		}
+ 	}

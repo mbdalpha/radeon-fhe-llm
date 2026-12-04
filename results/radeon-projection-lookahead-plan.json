@@ -1,0 +1,23 @@
+{
+  "device": "RX 5700 XT",
+  "baseline_report": "radeon-autonomous-full-instrumented.json",
+  "model_blocks": 24,
+  "checked_block_evaluations": 72,
+  "scope": "Modeled overlap in one previously measured serial request. The calculation uses the measured evaluation time of the preceding block as the window for preparation of the next block. It assumes their durations stay constant and excludes contention and extra memory costs.",
+  "passes": [
+    {
+      "encrypted_model_positions": 2,
+      "recorded_serial_preparation_seconds": 81.622,
+      "modeled_preparation_wait_seconds": 2.91,
+      "modeled_overlap_seconds": 78.712
+    },
+    {
+      "encrypted_model_positions": 1,
+      "recorded_serial_preparation_seconds": 196.327,
+      "modeled_preparation_wait_seconds": 6.693,
+      "modeled_overlap_seconds": 189.634
+    }
+  ],
+  "modeled_overlap_seconds_across_request": 268.346,
+  "modeled_elapsed_reduction_percent_at_fixed_phase_times": 6.03
+}

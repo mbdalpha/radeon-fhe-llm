@@ -71,6 +71,22 @@ env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 	--output "$run/normalization-sensitivity.json"
 ```
 
+### Pair two recurrent checkpoint renewals
+
+The RX 5700 XT renewed saved encrypted state from trained blocks 16 and 17 together at position five. The test built both checkpoints with four preceding encrypted positions. The paired arm used 22 GPU key-switch products for the two renewals compared with 44 for separate refresh. The largest reference error was 3.17 × 10⁻⁶ across both arms. The largest difference between the arms was 1.02 × 10⁻⁵ across all 32,768 physical slots per output or checkpoint. Each block used its own fixture input at position five. The test ran both arms in one process with one key and reported correctness and work counts. The paired renewal path awaits integration into full generation. [Checkpoint measurements](radeon-adjacent-checkpoint.json)
+
+Prepare the evaluator from revision `8318ba6` with the six [compact-generation patches](radeon-5700xt.md#full-tuned-generation-with-compact-time-mixing), then apply `exact-time-normalization`, `packed-channel-layout`, `ssm-parallel-branches`, `radeon-factored-state`, and `radeon-prefill-renewal-test` in order. Apply the [checkpoint test patch](radeon-adjacent-checkpoint-test.patch) to that tree. Use Lattigo v6.2.0 from the evaluator module. Set `export_dir` to the five-position export with its `reference` and `model` directories, and `fits` to its fit file. Compare the block-16 and block-17 fixture hashes with the measurement. Run with the same OpenCL loader and Radeon heartbeat as the other device checks.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-adjacent-checkpoint-test.patch"
+env RUSTICL_ENABLE=radeonsi GOMAXPROCS=2 GOMEMLIMIT=17GiB \
+	RADEON_TEST_GPU='RX 5700 XT' RADEON_TEST_FACTORED_BOOTSTRAP=1 \
+	RADEON_PREFILL_TRACE_FIXTURES="$export_dir" RADEON_VARIANCE_BIAS_FITS="$fits" \
+	RADEON_PREFILL_TRACE_REPORT="$run/adjacent-checkpoint.json" \
+	go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 24m \
+	-run '^TestRadeonAdjacentCheckpointRenewal$' .
+```
+
 ### Reproduce the original-layout measurement
 
 Use the [pinned evaluator recipe](https://github.com/mbdalpha/radeon-fhe-llm/blob/cb31059081e9fe65f4950d2d422f9bb165632730/results/radeon-encrypted-vocab.md#check-full-model-autonomous-generation) to prepare evaluator revision `8318ba6` and Lattigo v6.2.0 with the listed patches. Export the [full affine adaptation](radeon-5700xt.md#measure-the-full-12-block-adaptation) and set `reference` to its reference directory. Check the block-15 fixture digest against `fixture_sha256` in the [timed result](radeon-complex-paired-refresh-device.json). Use the same OpenCL environment and Radeon heartbeat as the evaluator recipe. Set `modfile` to the prepared module file and use an empty key directory on a local filesystem.

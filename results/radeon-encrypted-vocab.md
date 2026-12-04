@@ -588,6 +588,10 @@ For the instrumented run, apply the [live stage diagnostic patch](radeon-autonom
 git -C "$evaluator" apply "$patches/radeon-autonomous-live-stages.patch"
 ```
 
+The optional [projection lookahead patch](radeon-projection-lookahead.patch) applies after the live stage diagnostic patch. Set `RADEON_PREFETCH_PROJECTIONS=1` for the evaluator to prepare one block's public projections while the preceding block runs. Encrypted evaluation and recurrent state updates still run in block order. The CPU scheduler test covers overlap, block order and failure cleanup. The encrypted transport and stage snapshot tests also pass.
+
+The verified serial trace recorded 277.949 seconds of projection preparation across the two prefill positions and the follow-up position. At the recorded block durations, one-block lookahead could overlap 268.346 seconds, or 6.03% of the full diagnostic request. This calculation assumes fixed preparation and evaluation times. Radeon timing and memory costs remain to be measured. [Modeled overlap](radeon-projection-lookahead-plan.json)
+
 Set `lattigo` to a writable copy of Lattigo v6.2.0. Generate its `modup_control.go` from the stock evaluator using the Python step in the [modulus-raise benchmark setup](radeon-modup.md#reproduce-the-modulus-raise-benchmark). Then apply the three Lattigo patches below in order. Use the same OpenCL environment as the full-generation check.
 
 ```bash
