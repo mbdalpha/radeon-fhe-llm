@@ -1,0 +1,306 @@
+diff --git a/ckks/seeded_keys.go b/ckks/seeded_keys.go
+--- a/ckks/seeded_keys.go
++++ b/ckks/seeded_keys.go
+@@ -78,10 +78,19 @@
+ }
+ 
+ func seededBootstrapKeys(settings bootstrapping.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (*bootstrapping.EvaluationKeys, error) {
++	keys, expanded, err := seededBootstrapMaterial(settings, secret)
++	if err != nil {
++		return nil, err
++	}
++	keys.MemEvaluationKeySet = seededKeySet(settings.BootstrappingParameters, expanded, plan)
++	return keys, nil
++}
++
++func seededBootstrapMaterial(settings bootstrapping.Parameters, secret *rlwe.SecretKey) (*bootstrapping.EvaluationKeys, *rlwe.SecretKey, error) {
+ 	params := settings.BootstrappingParameters
+ 	if params.N() != settings.ResidualParameters.N() ||
+ 		params.RingType() != ring.Standard || settings.ResidualParameters.RingType() != ring.Standard {
+-		return nil, fmt.Errorf("seeded refresh keys require same-degree standard rings")
++		return nil, nil, fmt.Errorf("seeded refresh keys require same-degree standard rings")
+ 	}
+ 
+ 	// Match the same-ring secret extension and encapsulation in Lattigo
+@@ -91,20 +100,20 @@
+ 	scratch := q.NewPoly()
+ 	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, q, secret.Value.Q, scratch, expanded.Value.Q)
+ 	rlwe.ExtendBasisSmallNormAndCenterNTTMontgomery(q, params.RingP(), secret.Value.Q, scratch, expanded.Value.P)
+-	keys := &bootstrapping.EvaluationKeys{MemEvaluationKeySet: seededKeySet(params, expanded, plan)}
++	keys := new(bootstrapping.EvaluationKeys)
+ 	if settings.EphemeralSecretWeight != 0 {
+ 		sparse, err := rlwe.NewParametersFromLiteral(rlwe.ParametersLiteral{
+ 			LogN: params.LogN(), Q: params.Q()[:1], P: params.P()[:1],
+ 		})
+ 		if err != nil {
+-			return nil, err
++			return nil, nil, err
+ 		}
+ 		sparseKeygen := rlwe.NewKeyGenerator(sparse)
+ 		sparseSecret := sparseKeygen.GenSecretKeyWithHammingWeightNew(settings.EphemeralSecretWeight)
+ 		keys.EvkDenseToSparse = sparseKeygen.GenEvaluationKeyNew(expanded, sparseSecret)
+ 		keys.EvkSparseToDense = rlwe.NewKeyGenerator(params).GenEvaluationKeyNew(sparseSecret, expanded)
+ 	}
+-	return keys, nil
++	return keys, expanded, nil
+ }
+ 
+ func expandSeededKeySet(keys *rlwe.MemEvaluationKeySet, params ckks.Parameters, plan seededKeyPlan) error {
+diff --git a/ckks/stream_seeded_keys.go b/ckks/stream_seeded_keys.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/stream_seeded_keys.go
+@@ -0,0 +1,84 @@
++package main
++
++import (
++	"fmt"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++	"github.com/tuneinsight/lattigo/v6/utils/buffer"
++)
++
++type seededKeyBytes int64
++
++func (out *seededKeyBytes) add(count int64, err error) error {
++	*out += seededKeyBytes(count)
++	return err
++}
++
++func writeSeededKeySet(w buffer.Writer, params ckks.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (int64, error) {
++	var out seededKeyBytes
++	keygen := rlwe.NewKeyGenerator(params)
++	if err := out.add(buffer.WriteUint8(w, 1)); err != nil {
++		return int64(out), err
++	}
++	relin := keygen.GenRelinearizationKeyNew(secret,
++		rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &plan.relinearization})
++	if err := out.add(relin.WriteTo(w)); err != nil {
++		return int64(out), err
++	}
++	if err := out.add(buffer.WriteUint8(w, 1)); err != nil {
++		return int64(out), err
++	}
++	if err := out.add(buffer.WriteUint32(w, uint32(len(plan.rotations)))); err != nil {
++		return int64(out), err
++	}
++
++	rotations := make(map[int]*rlwe.GaloisKey)
++	for _, element := range utils.GetSortedKeys(plan.rotations) {
++		if err := out.add(buffer.WriteUint64(w, element)); err != nil {
++			return int64(out), err
++		}
++		level := plan.rotations[element]
++		key := rotations[level]
++		if key == nil {
++			key = rlwe.NewGaloisKey(params, rlwe.EvaluationKeyParameters{Compressed: true, LevelQ: &level})
++			rotations[level] = key
++		}
++		keygen.GenGaloisKey(element, secret, key)
++		if err := out.add(key.WriteTo(w)); err != nil {
++			return int64(out), fmt.Errorf("write rotation key %d: %w", element, err)
++		}
++	}
++	return int64(out), w.Flush()
++}
++
++func writeSeededBootstrapKeys(w buffer.Writer, settings bootstrapping.Parameters, secret *rlwe.SecretKey, plan seededKeyPlan) (int64, error) {
++	keys, expanded, err := seededBootstrapMaterial(settings, secret)
++	if err != nil {
++		return 0, err
++	}
++	var out seededKeyBytes
++	// This is the evaluation-key field order used by Lattigo v6.2.0.
++	for _, key := range [...]*rlwe.EvaluationKey{keys.EvkN1ToN2, keys.EvkN2ToN1, keys.EvkRealToCmplx,
++		keys.EvkCmplxToReal, keys.EvkDenseToSparse, keys.EvkSparseToDense} {
++		if key == nil {
++			if err := out.add(buffer.WriteUint8(w, 0)); err != nil {
++				return int64(out), err
++			}
++			continue
++		}
++		if err := out.add(buffer.WriteUint8(w, 1)); err != nil {
++			return int64(out), err
++		}
++		if err := out.add(key.WriteTo(w)); err != nil {
++			return int64(out), err
++		}
++	}
++	if err := out.add(buffer.WriteUint8(w, 1)); err != nil {
++		return int64(out), err
++	}
++	count, err := writeSeededKeySet(w, settings.BootstrappingParameters, expanded, plan)
++	return int64(out) + count, err
++}
+diff --git a/ckks/stream_seeded_keys_test.go b/ckks/stream_seeded_keys_test.go
+new file mode 100644
+--- /dev/null
++++ b/ckks/stream_seeded_keys_test.go
+@@ -0,0 +1,164 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"errors"
++	"io"
++	"math"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestStreamSeededEvaluationKeys(t *testing.T) {
++	const logN, logSlots = 9, 5
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: logN, LogQ: []int{43, 50, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
++		Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, bootstrapping.ParametersLiteral{
++		LogN: utils.Pointy(logN), LogSlots: utils.Pointy(logSlots),
++		LogP: []int{56, 56}, EphemeralSecretWeight: utils.Pointy(32),
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	residualPlan := fullSeededKeyPlan(params, []uint64{params.GaloisElement(1), params.GaloisElement(2)})
++	bootstrapPlan := bootstrapSeededKeyPlan(settings, true)
++	var wire bytes.Buffer
++	writer := bufio.NewWriterSize(&wire, 4096)
++	residualBytes, err := writeSeededKeySet(writer, params, secret, residualPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refreshBytes, err := writeSeededBootstrapKeys(writer, settings, secret, bootstrapPlan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if residualBytes+refreshBytes != int64(wire.Len()) {
++		t.Fatalf("reported key bytes %d, received %d", residualBytes+refreshBytes, wire.Len())
++	}
++
++	encoder := ckks.NewEncoder(params)
++	pt := ckks.NewPlaintext(params, 0)
++	pt.LogDimensions.Cols = logSlots
++	values := make([]float64, 1<<logSlots)
++	for i := range values {
++		values[i] = float64((i*i+17*i)%127-63) / 256
++	}
++	if err := encoder.Encode(values, pt); err != nil {
++		t.Fatal(err)
++	}
++	input, err := rlwe.NewEncryptor(params, secret).EncryptNew(pt)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := input.WriteTo(writer); err != nil {
++		t.Fatal(err)
++	}
++	if err := writer.Flush(); err != nil {
++		t.Fatal(err)
++	}
++
++	standardReader := bufio.NewReader(bytes.NewReader(wire.Bytes()))
++	var standardResidual rlwe.MemEvaluationKeySet
++	var standardRefresh bootstrapping.EvaluationKeys
++	if read, err := standardResidual.ReadFrom(standardReader); err != nil || read != residualBytes {
++		t.Fatalf("standard residual reader read %d bytes: %v", read, err)
++	}
++	if read, err := standardRefresh.ReadFrom(standardReader); err != nil || read != refreshBytes {
++		t.Fatalf("standard refresh reader read %d bytes: %v", read, err)
++	}
++	bootstrapParams := settings.BootstrappingParameters
++	if err := visitSeededKeySet(standardRefresh.MemEvaluationKeySet, bootstrapParams, bootstrapPlan,
++		func(*rlwe.EvaluationKey, int) error { return nil }); err != nil {
++		t.Fatal(err)
++	}
++	seeds := make(map[[32]byte]bool)
++	for _, key := range standardRefresh.GaloisKeys {
++		if seeds[*key.Seed] {
++			t.Fatal("rotation keys reused a seed")
++		}
++		seeds[*key.Seed] = true
++	}
++
++	mappedReader := bufio.NewReader(bytes.NewReader(wire.Bytes()))
++	directory := t.TempDir()
++	mappedResidual, residualMapping, err := readMappedSeededKeySet(mappedReader, directory, params, residualPlan, mapReceivedSeededRows)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer residualMapping.close()
++	mappedRefresh, refreshMapping, err := readMappedSeededRefreshKeys(mappedReader, directory, settings, bootstrapPlan, mapReceivedSeededRows)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer refreshMapping.close()
++	compareWire := func(a, b io.WriterTo) {
++		t.Helper()
++		var left, right bytes.Buffer
++		if _, err := a.WriteTo(&left); err != nil {
++			t.Fatal(err)
++		}
++		if _, err := b.WriteTo(&right); err != nil {
++			t.Fatal(err)
++		}
++		if !bytes.Equal(left.Bytes(), right.Bytes()) {
++			t.Fatal("readers recovered different key bytes")
++		}
++	}
++	compareWire(&standardResidual, mappedResidual)
++	compareWire(&standardRefresh, &mappedRefresh)
++
++	var outputs [2]*rlwe.Ciphertext
++	for arm, reader := range []*bufio.Reader{standardReader, mappedReader} {
++		got := ckks.NewCiphertext(params, 1, 0)
++		if _, err := got.ReadFrom(reader); err != nil || !got.Equal(input) {
++			t.Fatalf("receiver %d did not recover the following ciphertext: %v", arm, err)
++		}
++		if _, err := reader.ReadByte(); err != io.EOF {
++			t.Fatalf("receiver %d left data in the request: %v", arm, err)
++		}
++		keys := []*bootstrapping.EvaluationKeys{&standardRefresh, &mappedRefresh}[arm]
++		if err := expandSeededKeySet(keys.MemEvaluationKeySet, bootstrapParams, bootstrapPlan); err != nil {
++			t.Fatal(err)
++		}
++		eval, err := bootstrapping.NewEvaluator(settings, keys)
++		if err != nil {
++			t.Fatal(err)
++		}
++		outputs[arm], err = eval.Bootstrap(got)
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	if !outputs[0].Equal(outputs[1]) {
++		t.Fatal("readers produced different refreshed ciphertexts")
++	}
++	decoded := make([]float64, len(values))
++	if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(outputs[0]), decoded); err != nil {
++		t.Fatal(err)
++	}
++	for i, observed := range decoded {
++		if math.IsNaN(observed) || math.Abs(observed-values[i]) > 2e-5 {
++			t.Fatalf("slot %d decoded to %g, expected %g", i, observed, values[i])
++		}
++	}
++	if _, err := writeSeededKeySet(bufio.NewWriterSize(closedSeededWire{}, 32), params, secret, residualPlan); !errors.Is(err, io.ErrClosedPipe) {
++		t.Fatalf("writer did not propagate the pipe error: %v", err)
++	}
++	t.Logf("residual_bytes=%d refresh_bytes=%d distinct_rotation_seeds=%d verified_slots=%d", residualBytes, refreshBytes, len(seeds), len(values))
++}
++
++type closedSeededWire struct{}
++
++func (closedSeededWire) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

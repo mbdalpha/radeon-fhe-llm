@@ -115,6 +115,14 @@ The evaluator maps seeded coefficients as they arrive. It generates each rotatio
 
 The streamed enrollment test on CPU matched three complete refresh ciphertexts to the eager reference. The isolated capture replay verified the option at the worker boundary, the prefill trace, and two synthetic replies. Trained Radeon generation with this cache remains to be measured. [Integration checks](radeon-lazy-seeded-refresh.json)
 
+### Generate and send seeded keys in sequence
+
+The existing client builds the whole refresh-key set before sending it. In one isolated Radeon capture, refresh-key setup took 202.068 seconds and the following pipe write took 42.110 seconds. These intervals are client startup phases. [Verified enrollment timing](radeon-streamed-client-keys.json)
+
+The prototype emits each seeded key after generation. It reuses one Galois key buffer per modulus level and keeps the existing key encoding. In a ring-degree-512 test, the standard and mapped receivers recovered identical key bytes and the following ciphertext. They produced identical refreshed ciphertexts, and the client checked all 32 intended slots. The test confirmed a fresh seed for every refresh rotation and checked that a closed pipe returns an error. [Wire and refresh checks](radeon-streamed-client-keys.json)
+
+Apply the [client writer patch](radeon-streamed-client-keys.patch) to the streamed evaluator source and run `TestStreamSeededEvaluationKeys`. The writer still needs integration and timing in the full generation run.
+
 ## Reuse evaluation keys across prompts
 
 Apply the [persistent session patch](radeon-signed-persistent-session.patch) after the client streaming patch. Add `-autonomous-session` to the autonomous generation command and use `-signed-bit-reply` to select the signed-bit format. Send one JSON array of prompt token IDs per line on the client's standard input. The client prints a JSON object with a `token_ids` array after each prompt completes. Close standard input to end the session. Disable `-stream-replies` and diagnostic capture for this mode.

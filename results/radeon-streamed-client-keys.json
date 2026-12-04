@@ -1,0 +1,29 @@
+{
+  "pinned_radeon_enrollment": {
+    "scope": "Client wall-time phases for one isolated Radeon capture with the existing key writer. The durations exclude earlier model file verification. They do not measure the proposed writer.",
+    "request_bytes": 6640234179,
+    "key_setup_verified": true,
+    "isolated_before_encrypted_enrollment": true,
+    "client_phase_seconds": {
+      "residual_setup": 75.922,
+      "residual_pipe_write": 61.594,
+      "refresh_setup": 202.068,
+      "refresh_pipe_write": 42.11,
+      "prompt_and_flush": 8.891
+    }
+  },
+  "streamed_writer_cpu_control": {
+    "scope": "One ring-degree-512 test using the same serialized key stream in the standard and mapped receivers.",
+    "ring_degree": 512,
+    "residual_key_bytes": 123510,
+    "refresh_key_bytes": 12400085,
+    "distinct_rotation_seeds": 15,
+    "verified_slots": 32,
+    "readers_recovered_identical_key_bytes": true,
+    "following_ciphertext_preserved": true,
+    "refreshed_ciphertexts_identical": true,
+    "closed_pipe_propagated": true,
+    "trained_generation_measured": false,
+    "patch_sha256": "2aa8e584877208388ef855f0014383e97a0b9ee43bf2bcb37363a2349c51e8cc"
+  }
+}
