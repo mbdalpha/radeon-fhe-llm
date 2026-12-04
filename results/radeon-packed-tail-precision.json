@@ -1,5 +1,5 @@
 {
-  "scope": "Float64 replay through the trained vocabulary and tied embedding, a reduced-ring CKKS check of the final degree-31 loss polynomial, and rejected model-level plans for shortening the wide comparisons. Full CKKS bootstrapping with the new tail and GPU timing are pending.",
+  "scope": "Float64 replay through the trained vocabulary and tied embedding, a CKKS check of the degree-31 loss polynomial, and reduced-ring CPU checks with real bootstrap. Full-ring Radeon timings remain pending.",
   "score_archive_sha256": "a8a4b33d1816203991742ec478a25976776859356b5444a00e740310989b33a9",
   "additional_fixture_sha256": "57fd64be976f5c5d137153fae1713dd8969e46a09d99ae265e4c452c1b5ccdcd",
   "head_sha256": "a7c86556d11283918fba2e59dfc2f65f2eb9b5c527f9f2c6a92526d0ef0642ed",
@@ -271,5 +271,114 @@
   },
   "candidate_tail_bootstraps_modeled": 2,
   "full_ciphertext_candidate_verified": false,
-  "gpu_candidate_verified": false
+  "gpu_candidate_verified": false,
+  "reduced_ring_bootstrapped_precision": {
+    "scope": "Each input uses a fresh key for a paired CPU comparison on 32 trained tail scores. It checks the repeated mask, 1024 tied-embedding outputs, and mask merging with synthetic prefix factors.",
+    "ring_degree": 2048,
+    "fixture_sha256": "3d956cb0212b9aac866c5def38af524c860fcb67883d8df2cfa95da76347e411",
+    "cases": [
+      {
+        "index": 2,
+        "split": "heldout",
+        "row": 2,
+        "stress_per_logit": 6e-06,
+        "degree31": {
+          "embedding_max_error": 1.3194400313407117e-07,
+          "mask_l1_error": 2.816885344545412e-07,
+          "mask_level": 3,
+          "merge_max_error": 9.762450398260961e-08,
+          "merged_projection_max_error": 2.205314869858481e-08,
+          "passed": true,
+          "physical_mask_max_error": 1.531961485369112e-07,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        },
+        "degree7": {
+          "embedding_max_error": 1.0642767080134627e-05,
+          "mask_l1_error": 8.138863627973477e-05,
+          "mask_level": 3,
+          "merge_max_error": 4.2027571682686795e-05,
+          "merged_projection_max_error": 3.229200679643193e-07,
+          "passed": false,
+          "physical_mask_max_error": 4.206333327133812e-05,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        }
+      },
+      {
+        "index": 3,
+        "split": "heldout",
+        "row": 2,
+        "stress_per_logit": 0.0,
+        "degree31": {
+          "embedding_max_error": 1.2283200740749288e-07,
+          "mask_l1_error": 3.242067067541061e-07,
+          "mask_level": 3,
+          "merge_max_error": 1.2918588661265574e-07,
+          "merged_projection_max_error": 1.928066626786122e-08,
+          "passed": true,
+          "physical_mask_max_error": 1.7544890663820854e-07,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        },
+        "degree7": {
+          "embedding_max_error": 1.3295618418620584e-07,
+          "mask_l1_error": 4.381395116643056e-07,
+          "mask_level": 3,
+          "merge_max_error": 4.22174474450735e-08,
+          "merged_projection_max_error": 2.1191528208663775e-08,
+          "passed": true,
+          "physical_mask_max_error": 9.238139948251334e-08,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        }
+      },
+      {
+        "index": 0,
+        "split": "calibration",
+        "row": 5,
+        "stress_per_logit": 6e-06,
+        "degree31": {
+          "embedding_max_error": 1.0368708841231499e-07,
+          "mask_l1_error": 1.5086234414976376e-07,
+          "mask_level": 3,
+          "merge_max_error": 4.4301873090791573e-08,
+          "merged_projection_max_error": 2.6023052253832432e-08,
+          "passed": true,
+          "physical_mask_max_error": 5.5686316393431585e-08,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        },
+        "degree7": {
+          "embedding_max_error": 1.2664344406763338e-07,
+          "mask_l1_error": 5.179721549459216e-07,
+          "mask_level": 3,
+          "merge_max_error": 8.431554750632928e-08,
+          "merged_projection_max_error": 2.661215737074367e-08,
+          "passed": true,
+          "physical_mask_max_error": 9.257052995002509e-08,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        }
+      }
+    ]
+  }
 }

@@ -1,0 +1,231 @@
+diff --git a/ckks/projection_coefficient_archive_test.go b/ckks/projection_coefficient_archive_test.go
+new file mode 100644
+index 0000000..588abb1
+--- /dev/null
++++ b/ckks/projection_coefficient_archive_test.go
+@@ -0,0 +1,225 @@
++package main
++
++import (
++	"encoding/binary"
++	"fmt"
++	"math"
++	"math/bits"
++	"os"
++	"slices"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++// The probe archives signed coefficients before converting them to RNS and NTT.
++// Each group uses one fixed width. Fall back to eight bytes if four do not fit.
++type compactProjectionGroup struct {
++	payload []byte
++	width   int
++}
++
++func probeCompactProjection(p *projection, weight func(int, int) complex128) (
++	func(int) (compactProjectionGroup, error), func(compactProjectionGroup, []uint64), error,
++) {
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: bits.Len(uint(p.slots)), Q: p.params.Q()[:p.level+1], LogDefaultScale: p.params.LogDefaultScale(),
++	})
++	if err != nil {
++		return nil, nil, err
++	}
++	encoder := ckks.NewEncoder(params)
++	ringQ := params.RingQ()
++	moduli := params.Q()
++	n := params.N()
++	logSlots := bits.Len(uint(p.slots)) - 1
++	limit := float64(slices.Min(moduli))
++	scale := p.diagonalScale().Float64()
++	words := make([]int64, p.baby*n)
++	values := make([]complex128, p.slots)
++	encode := func(group int) (compactProjectionGroup, error) {
++		wide := false
++		giant := group * p.baby * p.stride
++		for i := range p.baby {
++			shift := giant + i*p.stride
++			for row := range values {
++				values[row] = weight((row-giant)&(p.slots-1), shift)
++			}
++			if err := encoder.IFFT(values, logSlots); err != nil {
++				return compactProjectionGroup{}, err
++			}
++			for index := range n {
++				value := real(values[index%p.slots])
++				if index >= p.slots {
++					value = imag(values[index%p.slots])
++				}
++				magnitude := math.Floor(math.Abs(value)*scale + 0.5)
++				if !(magnitude < limit) {
++					return compactProjectionGroup{}, fmt.Errorf("coefficient for group %d exceeds the unambiguous residue range", group)
++				}
++				coefficient := int64(math.Copysign(magnitude, value))
++				wide = wide || int64(int32(coefficient)) != coefficient
++				words[i*n+index] = coefficient
++			}
++		}
++		if wide {
++			payload := make([]byte, len(words)*8)
++			for i, word := range words {
++				binary.LittleEndian.PutUint64(payload[8*i:], uint64(word))
++			}
++			return compactProjectionGroup{payload: payload, width: 8}, nil
++		}
++		payload := make([]byte, len(words)*4)
++		for i, word := range words {
++			binary.LittleEndian.PutUint32(payload[4*i:], uint32(word))
++		}
++		return compactProjectionGroup{payload: payload, width: 4}, nil
++	}
++	poly := ringQ.NewPoly()
++	decode := func(group compactProjectionGroup, output []uint64) {
++		for i := range words {
++			if group.width == 4 {
++				words[i] = int64(int32(binary.LittleEndian.Uint32(group.payload[4*i:])))
++			} else {
++				words[i] = int64(binary.LittleEndian.Uint64(group.payload[8*i:]))
++			}
++		}
++		for i := range p.baby {
++			coefficients := words[i*n : (i+1)*n]
++			for limb, q := range moduli {
++				residues := poly.Coeffs[limb]
++				for index, value := range coefficients {
++					if value < 0 {
++						value += int64(q)
++					}
++					residues[index] = uint64(value)
++				}
++			}
++			ringQ.NTT(poly, poly)
++			ringQ.MForm(poly, poly)
++			for limb, residues := range poly.Coeffs {
++				at := (i*len(moduli) + limb) * n
++				copy(output[at:at+n], residues)
++			}
++		}
++	}
++	return encode, decode, nil
++}
++
++func TestCompactProjectionCoefficients(t *testing.T) {
++	path := os.Getenv("RADEON_COMPACT_PROJECTION_MODEL")
++	if path == "" {
++		t.Skip("set RADEON_COMPACT_PROJECTION_MODEL to a trained public block")
++	}
++	f, err := readBlockWeights(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	width, hidden := f.width, f.hidden
++	for _, shape := range []struct {
++		name         string
++		slots, level int
++		weight       func(int, int) complex128
++	}{
++		{"time_input", width, 6, func(row, shift int) complex128 {
++			col := (row + shift) & (width - 1)
++			weight, current := f.time.win[row*width+col], f.time.mix[col]
++			return complex(weight*current, -weight*(1-current))
++		}},
++		{"time_output", width, 2, func(row, shift int) complex128 {
++			return complex(f.time.wout[row*width+((row+shift)&(width-1))], 0)
++		}},
++		{"channel_pair", hidden, 6, func(row, shift int) complex128 {
++			index := row*width + ((row + shift) & (width - 1))
++			return complex(f.wk[index], f.wr[index])
++		}},
++		{"channel_readout", hidden, 2, func(row, shift int) complex128 {
++			index := (row&(width-1))*hidden + ((row + shift) & (hidden - 1))
++			return complex(f.wv[index], 0)
++		}},
++	} {
++		p := &projection{params: params, slots: shape.slots, inputs: width, stride: 1, baby: blockBaby, level: shape.level}
++		reference, err := projectionDiagonalEncoder(p, shape.weight)
++		if err != nil {
++			t.Fatal(err)
++		}
++		archive, reconstruct, err := probeCompactProjection(p, shape.weight)
++		if err != nil {
++			t.Fatal(err)
++		}
++		want, got := make([]uint64, p.diagonalGroupWords()), make([]uint64, p.diagonalGroupWords())
++		for _, group := range []int{0, width / blockBaby / 2, width/blockBaby - 1} {
++			compact, err := archive(group)
++			if err != nil {
++				t.Fatal(err)
++			}
++			for round := 0; round < 7; round++ {
++				var encodeNS, reconstructNS int64
++				runReference := func() {
++					start := time.Now()
++					err := reference(group, want)
++					encodeNS = time.Since(start).Nanoseconds()
++					if err != nil {
++						t.Fatal(err)
++					}
++				}
++				runArchive := func() {
++					start := time.Now()
++					reconstruct(compact, got)
++					reconstructNS = time.Since(start).Nanoseconds()
++				}
++				if round%2 == 0 {
++					runReference()
++					runArchive()
++				} else {
++					runArchive()
++					runReference()
++				}
++				if !slices.Equal(want, got) {
++					t.Fatalf("%s group %d reconstructed different RNS coefficients", shape.name, group)
++				}
++				t.Logf("%s group=%d round=%d rns_bytes=%d archive_bytes=%d word_bytes=%d encode_ns=%d restore_ns=%d",
++					shape.name, group, round, 8*len(want), len(compact.payload), compact.width, encodeNS, reconstructNS)
++			}
++		}
++	}
++}
++
++func TestCompactProjectionCoefficientRoundTrip(t *testing.T) {
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	p := &projection{params: params, slots: 64, inputs: 64, stride: 1, baby: 8, level: 6}
++	for _, sample := range []struct {
++		value float64
++		width int
++	}{{0.02, 4}, {-0.8, 8}} {
++		weight := func(int, int) complex128 { return complex(sample.value, sample.value/4) }
++		reference, err := projectionDiagonalEncoder(p, weight)
++		if err != nil {
++			t.Fatal(err)
++		}
++		archive, reconstruct, err := probeCompactProjection(p, weight)
++		if err != nil {
++			t.Fatal(err)
++		}
++		want, got := make([]uint64, p.diagonalGroupWords()), make([]uint64, p.diagonalGroupWords())
++		if err := reference(0, want); err != nil {
++			t.Fatal(err)
++		}
++		compact, err := archive(0)
++		if err != nil {
++			t.Fatal(err)
++		}
++		reconstruct(compact, got)
++		if compact.width != sample.width || !slices.Equal(want, got) {
++			t.Fatalf("weight %g produced an incorrect %d-byte archive", sample.value, compact.width)
++		}
++	}
++}

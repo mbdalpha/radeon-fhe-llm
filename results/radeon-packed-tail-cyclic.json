@@ -120,6 +120,80 @@
   },
   "median_paired_latency_reduction": 0.5658144352199896,
   "cyclic_pairs_faster": 6,
-  "full_bootstrapped_cyclic_path_verified": false,
-  "full_model_radeon_speedup_measured": false
+  "full_model_radeon_speedup_measured": false,
+  "reduced_ring_bootstrapped_precision": {
+    "scope": "Each input uses a fresh key for a paired CPU comparison on 32 trained tail scores. It checks the repeated mask, 1024 tied-embedding outputs, and mask merging with synthetic prefix factors.",
+    "ring_degree": 2048,
+    "fixture_sha256": "3d956cb0212b9aac866c5def38af524c860fcb67883d8df2cfa95da76347e411",
+    "cases": [
+      {
+        "index": 0,
+        "split": "calibration",
+        "row": 5,
+        "stress_per_logit": 6e-06,
+        "cyclic": {
+          "embedding_max_error": 1.18381618233817e-07,
+          "mask_l1_error": 1.9048364378408585e-07,
+          "mask_level": 3,
+          "merge_max_error": 3.379131549772811e-08,
+          "merged_projection_max_error": 2.193315452798285e-08,
+          "passed": true,
+          "physical_mask_max_error": 5.867525716037761e-08,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        },
+        "transpose": {
+          "embedding_max_error": 1.2240571581356897e-07,
+          "mask_l1_error": 2.1072852246865004e-07,
+          "mask_level": 3,
+          "merge_max_error": 3.40482502342693e-08,
+          "merged_projection_max_error": 2.1343883553875646e-08,
+          "passed": true,
+          "physical_mask_max_error": 1.015359410766733e-07,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        }
+      },
+      {
+        "index": 2,
+        "split": "heldout",
+        "row": 2,
+        "stress_per_logit": 6e-06,
+        "cyclic": {
+          "embedding_max_error": 1.40599287269904e-07,
+          "mask_l1_error": 2.1557003344293783e-07,
+          "mask_level": 3,
+          "merge_max_error": 2.8637425717683168e-08,
+          "merged_projection_max_error": 2.6215533634041816e-08,
+          "passed": true,
+          "physical_mask_max_error": 1.049442970940755e-07,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        },
+        "transpose": {
+          "embedding_max_error": 1.207710941239411e-07,
+          "mask_l1_error": 1.290631412121242e-07,
+          "mask_level": 3,
+          "merge_max_error": 1.0608498350848205e-08,
+          "merged_projection_max_error": 2.4815647025123634e-08,
+          "passed": true,
+          "physical_mask_max_error": 6.259164509379433e-08,
+          "refresh_input_levels": [
+            0,
+            0
+          ],
+          "refreshes": 2
+        }
+      }
+    ]
+  }
 }

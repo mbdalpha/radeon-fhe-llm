@@ -117,7 +117,9 @@ At the start of the final selector in a live RX 5700 XT run, the evaluator recor
 
 The experiment requests Linux read-ahead for one contiguous mapped gadget key before decomposing the ciphertext. It checks that both key components occupy the mapped range at the requested level. An isolated degree-1,024 check brought all 40 pages of a 163,840-byte test key into memory and verified its unchanged bytes. It skipped a heap key and a key at a different level. [Read-ahead test patch](radeon-mapped-selector-read-ahead.patch)
 
-Apply the patch after the [cold-key cache test](radeon-encrypted-vocab.md#measure-the-cost-of-cold-refresh-keys). Run `TestMappedGadgetReadAheadPages` with `RADEON_READ_AHEAD_TEST_DIR` set to a directory on the storage being tested. Run `TestRadeonMappedSelectorReadAhead` with the same score fixture and parameters as the cold-key benchmark. Both timed arms request eviction and record starting page residency, storage reads, and full refresh time. They verify identical ciphertexts and work counts. Radeon timing with the new advice is pending.
+Read-ahead did not establish a Radeon speedup. Median refresh times were 28.27 s for the control and 28.18 s with read-ahead in five timed pairs. The ranges overlapped. Both arms read about 7.25 GB per refresh and produced identical ciphertexts within each pair. The arms alternated after one warm-up pair and reused the same encrypted scores. The host showed 52% I/O pressure before the run. [Device timings and work counts](radeon-mapped-selector-read-ahead.json)
+
+Apply the patch after the [cold-key cache test](radeon-encrypted-vocab.md#measure-the-cost-of-cold-refresh-keys). Run `TestMappedGadgetReadAheadPages` with `RADEON_READ_AHEAD_TEST_DIR` set to a directory on the storage being tested. Run `TestRadeonMappedSelectorReadAhead` with the same score fixture and parameters as the cold-key benchmark. Both timed arms request eviction and record starting page residency, storage reads, and full refresh time. They verify identical ciphertexts and work counts.
 
 ## Use the combined key in a split session
 
@@ -232,6 +234,14 @@ The RX 5700 XT ran trained blocks 5 and 6 twice, once with the archive disabled 
 The archive run wrote eight files totaling 1.68 GB for the first reply. It reused all eight on the follow-up. The table measures preparation, including archive I/O, from one run per configuration. Full-model latency with the archive remains to be measured.
 
 Apply the [projection archive patch](radeon-projection-cache.patch) after the [residual-key mapping patch](radeon-residual-key-mapping.patch). Repeat the combined split test with the block 5 and 6 fixtures from the 12-block export. Renumber their normalization fit records from zero. Set `RADEON_PROJECTION_CACHE_DIR` to an empty evaluator-owned directory for the archive run.
+
+### Test a compact projection archive
+
+The [prototype](radeon-compact-projection-coefficients-test.patch) stores signed coefficients before converting them to RNS and applying the NTT. It reconstructs the evaluator's Montgomery coefficients on read. Each group uses four bytes per coefficient where possible and eight bytes where needed. A CPU check matched every residue from the existing encoder in synthetic tests of both widths.
+
+The CPU test sampled three groups from each of the four projections in trained block 15. All samples fit four bytes per coefficient. The combined payload fell from 75 MiB to 7.5 MiB, and restoration reproduced all 9,830,400 reference residues across the sampled groups. In-memory restoration finished sooner in all 72 timed pairs. Median paired reductions ranged from 43.3% to 60.2% by projection. [Trained projection measurements](radeon-compact-projection-coefficients.json)
+
+Apply the test patch to the [autonomous evaluator](radeon-encrypted-vocab.md#check-full-model-autonomous-generation). Run `TestCompactProjectionCoefficientRoundTrip` for the synthetic check. Set `RADEON_COMPACT_PROJECTION_MODEL` to a public trained block file and run `TestCompactProjectionCoefficients` for the sampled projection comparison. The timer compares in-memory reconstruction with encoding from resident floating-point weights. Disk I/O and full-evaluator integration remain open.
 
 ## Defer Montgomery reduction in the projection kernel
 

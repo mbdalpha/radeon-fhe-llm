@@ -195,5 +195,161 @@
   },
   "read_ahead_patch_sha256": "9de06806532e7d0a439b6fbfe200b07a97a6a5e9c4b1f9d8a39b22dd98d18b89",
   "paired_radeon_refresh_count_requested_per_arm_after_warmup": 5,
-  "read_ahead_device_latency_validated": false
+  "read_ahead_device_latency_measured": true,
+  "radeon_device_check": {
+    "evaluated_context_slots": 32768,
+    "fixture_sha256": "026e5b584558d2738fd0a5b3af1f2ac5d605308c0cc8972fb6b6d842a8f0d42d",
+    "pairs_warmup_first": [
+      {
+        "cold_control": {
+          "seconds": 26.215928588,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 0,
+          "pages_resident_before_evaluation": 2215168
+        },
+        "cold_read_ahead": {
+          "seconds": 24.751263893,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 0,
+          "pages_resident_before_evaluation": 2215168,
+          "advice_calls": 7,
+          "advice_bytes": 1409286144
+        }
+      },
+      {
+        "cold_control": {
+          "seconds": 26.764670048,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249805312,
+          "pages_resident_before_evaluation": 445196
+        },
+        "cold_read_ahead": {
+          "seconds": 26.531863733,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184,
+          "advice_calls": 7,
+          "advice_bytes": 1409286144
+        }
+      },
+      {
+        "cold_control": {
+          "seconds": 28.056550482,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184
+        },
+        "cold_read_ahead": {
+          "seconds": 28.721581443,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184,
+          "advice_calls": 7,
+          "advice_bytes": 1409286144
+        }
+      },
+      {
+        "cold_control": {
+          "seconds": 29.888272125,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184
+        },
+        "cold_read_ahead": {
+          "seconds": 28.18311552,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184,
+          "advice_calls": 7,
+          "advice_bytes": 1409286144
+        }
+      },
+      {
+        "cold_control": {
+          "seconds": 28.272699233,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184
+        },
+        "cold_read_ahead": {
+          "seconds": 28.220695439,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184,
+          "advice_calls": 7,
+          "advice_bytes": 1409286144
+        }
+      },
+      {
+        "cold_control": {
+          "seconds": 28.817575171,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184
+        },
+        "cold_read_ahead": {
+          "seconds": 27.94833713,
+          "max_score_error": 1.7086053735574942e-07,
+          "gpu_key_switches": 42,
+          "gpu_mod_downs": 54,
+          "storage_read_bytes": 7249854464,
+          "pages_resident_before_evaluation": 445184,
+          "advice_calls": 7,
+          "advice_bytes": 1409286144
+        }
+      }
+    ],
+    "passed": true,
+    "ring_degree": 65536,
+    "scope": "Matched cold-key full-width refreshes with and without advising the current evaluation key before decomposition. Both arms request eviction before each timed refresh. The first pair is an untimed warm-up.",
+    "shared_key_mapping_bytes": 9073328128,
+    "shared_key_plan_context_slots": [
+      32768,
+      1024
+    ],
+    "timing_summary_excluding_warmup": {
+      "cold_control": {
+        "median_seconds": 28.272699233,
+        "range_seconds": [
+          26.764670048,
+          29.888272125
+        ]
+      },
+      "cold_read_ahead": {
+        "median_seconds": 28.18311552,
+        "range_seconds": [
+          26.531863733,
+          28.721581443
+        ]
+      }
+    },
+    "advice_pairs_faster_excluding_warmup": 4,
+    "median_paired_latency_reduction": 0.008698269568893635,
+    "host_io_some_avg10_percent_before_run": 51.87,
+    "speedup_established": false,
+    "ciphertexts_equal_within_each_pair": true,
+    "gpu_modulus_down_fallbacks": 0
+  }
 }

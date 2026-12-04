@@ -1,0 +1,874 @@
+{
+  "scope": "Bitwise RNS comparison for three diagonal groups per trained projection at production geometry. The CPU timer compares encoding from resident floating-point weights and restoring from resident signed coefficient bytes. It excludes disk I/O, archive generation, and encrypted evaluation.",
+  "ring_degree": 65536,
+  "cpu_workers": 1,
+  "trained_block": 15,
+  "fixture_sha256": "04ecc0aa6f40d4e84c0ac5e0fb860040f5f82e94cbf95a2acf980c140c9115c7",
+  "test_patch_sha256": "47fc9084c3e32d4e7da5e64fe62e9c73aac8b827c4025ea86693d58a734cb563",
+  "warmup_pairs_per_group": 1,
+  "checked_coefficient_widths_synthetic_bytes": [
+    4,
+    8
+  ],
+  "identical_rns_output_all_rounds": true,
+  "summary": {
+    "time_input": {
+      "measured_pairs": 18,
+      "group_payload_bytes": {
+        "rns": 3670016,
+        "archive_range": [
+          262144,
+          262144
+        ]
+      },
+      "median_encode_ns": 14939969.0,
+      "encode_ns_range": [
+        10448841,
+        18567190
+      ],
+      "median_restore_ns": 5207510.0,
+      "restore_ns_range": [
+        5001221,
+        8973277
+      ],
+      "median_paired_latency_reduction": 0.5816036973916764,
+      "restore_faster_pairs": 18,
+      "checked_rns_words_once_per_sample": 1376256
+    },
+    "time_output": {
+      "measured_pairs": 18,
+      "group_payload_bytes": {
+        "rns": 1572864,
+        "archive_range": [
+          262144,
+          262144
+        ]
+      },
+      "median_encode_ns": 6432496.0,
+      "encode_ns_range": [
+        5391170,
+        8179919
+      ],
+      "median_restore_ns": 2251191.0,
+      "restore_ns_range": [
+        2192432,
+        4191514
+      ],
+      "median_paired_latency_reduction": 0.6019210704418523,
+      "restore_faster_pairs": 18,
+      "checked_rns_words_once_per_sample": 589824
+    },
+    "channel_pair": {
+      "measured_pairs": 18,
+      "group_payload_bytes": {
+        "rns": 14680064,
+        "archive_range": [
+          1048576,
+          1048576
+        ]
+      },
+      "median_encode_ns": 54654573.5,
+      "encode_ns_range": [
+        45405379,
+        65274163
+      ],
+      "median_restore_ns": 31065947.5,
+      "restore_ns_range": [
+        24976156,
+        38919383
+      ],
+      "median_paired_latency_reduction": 0.433252080560226,
+      "restore_faster_pairs": 18,
+      "checked_rns_words_once_per_sample": 5505024
+    },
+    "channel_readout": {
+      "measured_pairs": 18,
+      "group_payload_bytes": {
+        "rns": 6291456,
+        "archive_range": [
+          1048576,
+          1048576
+        ]
+      },
+      "median_encode_ns": 24738942.0,
+      "encode_ns_range": [
+        23438451,
+        33567303
+      ],
+      "median_restore_ns": 10258841.5,
+      "restore_ns_range": [
+        10044122,
+        18445830
+      ],
+      "median_paired_latency_reduction": 0.5664309677744274,
+      "restore_faster_pairs": 18,
+      "checked_rns_words_once_per_sample": 2359296
+    }
+  },
+  "rounds": {
+    "time_input": [
+      {
+        "group": 0,
+        "round": 0,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 14754104,
+        "restore_ns": 6548566
+      },
+      {
+        "group": 0,
+        "round": 1,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 14968544,
+        "restore_ns": 5014300
+      },
+      {
+        "group": 0,
+        "round": 2,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 15060723,
+        "restore_ns": 5192760
+      },
+      {
+        "group": 0,
+        "round": 3,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 14911394,
+        "restore_ns": 5001221
+      },
+      {
+        "group": 0,
+        "round": 4,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 16532827,
+        "restore_ns": 5218630
+      },
+      {
+        "group": 0,
+        "round": 5,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 17356675,
+        "restore_ns": 5017301
+      },
+      {
+        "group": 0,
+        "round": 6,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 15526052,
+        "restore_ns": 8168379
+      },
+      {
+        "group": 16,
+        "round": 0,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 19553407,
+        "restore_ns": 8611647
+      },
+      {
+        "group": 16,
+        "round": 1,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 18567190,
+        "restore_ns": 8671437
+      },
+      {
+        "group": 16,
+        "round": 2,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 12983021,
+        "restore_ns": 5196390
+      },
+      {
+        "group": 16,
+        "round": 3,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 14972694,
+        "restore_ns": 5016811
+      },
+      {
+        "group": 16,
+        "round": 4,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 15747451,
+        "restore_ns": 5179810
+      },
+      {
+        "group": 16,
+        "round": 5,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 12713872,
+        "restore_ns": 5020901
+      },
+      {
+        "group": 16,
+        "round": 6,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 15764090,
+        "restore_ns": 8973277
+      },
+      {
+        "group": 31,
+        "round": 0,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 12944401,
+        "restore_ns": 7447182
+      },
+      {
+        "group": 31,
+        "round": 1,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 11515197,
+        "restore_ns": 5026931
+      },
+      {
+        "group": 31,
+        "round": 2,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 14369616,
+        "restore_ns": 7828060
+      },
+      {
+        "group": 31,
+        "round": 3,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 13986107,
+        "restore_ns": 7726651
+      },
+      {
+        "group": 31,
+        "round": 4,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 13601629,
+        "restore_ns": 8185689
+      },
+      {
+        "group": 31,
+        "round": 5,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 10448841,
+        "restore_ns": 7856150
+      },
+      {
+        "group": 31,
+        "round": 6,
+        "rns_bytes": 3670016,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 12580782,
+        "restore_ns": 7293323
+      }
+    ],
+    "time_output": [
+      {
+        "group": 0,
+        "round": 0,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 8295719,
+        "restore_ns": 4509523
+      },
+      {
+        "group": 0,
+        "round": 1,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7277133,
+        "restore_ns": 2495210
+      },
+      {
+        "group": 0,
+        "round": 2,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5695648,
+        "restore_ns": 2205852
+      },
+      {
+        "group": 0,
+        "round": 3,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5839188,
+        "restore_ns": 2228891
+      },
+      {
+        "group": 0,
+        "round": 4,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 6494526,
+        "restore_ns": 2202322
+      },
+      {
+        "group": 0,
+        "round": 5,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5396090,
+        "restore_ns": 2211371
+      },
+      {
+        "group": 0,
+        "round": 6,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5521870,
+        "restore_ns": 2195461
+      },
+      {
+        "group": 16,
+        "round": 0,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5525949,
+        "restore_ns": 2233182
+      },
+      {
+        "group": 16,
+        "round": 1,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5531029,
+        "restore_ns": 2214131
+      },
+      {
+        "group": 16,
+        "round": 2,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5561609,
+        "restore_ns": 2267581
+      },
+      {
+        "group": 16,
+        "round": 3,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5391170,
+        "restore_ns": 2234801
+      },
+      {
+        "group": 16,
+        "round": 4,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 6370466,
+        "restore_ns": 3473747
+      },
+      {
+        "group": 16,
+        "round": 5,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7743981,
+        "restore_ns": 3427227
+      },
+      {
+        "group": 16,
+        "round": 6,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7251203,
+        "restore_ns": 2467250
+      },
+      {
+        "group": 31,
+        "round": 0,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5447719,
+        "restore_ns": 2242782
+      },
+      {
+        "group": 31,
+        "round": 1,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7236993,
+        "restore_ns": 2450471
+      },
+      {
+        "group": 31,
+        "round": 2,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7418252,
+        "restore_ns": 2956649
+      },
+      {
+        "group": 31,
+        "round": 3,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7880690,
+        "restore_ns": 2192432
+      },
+      {
+        "group": 31,
+        "round": 4,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 7899850,
+        "restore_ns": 3305017
+      },
+      {
+        "group": 31,
+        "round": 5,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 8179919,
+        "restore_ns": 4191514
+      },
+      {
+        "group": 31,
+        "round": 6,
+        "rns_bytes": 1572864,
+        "archive_bytes": 262144,
+        "coefficient_bytes": 4,
+        "encode_ns": 5634228,
+        "restore_ns": 2200712
+      }
+    ],
+    "channel_pair": [
+      {
+        "group": 0,
+        "round": 0,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 77337178,
+        "restore_ns": 31454901
+      },
+      {
+        "group": 0,
+        "round": 1,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 51210506,
+        "restore_ns": 36541172
+      },
+      {
+        "group": 0,
+        "round": 2,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 64624946,
+        "restore_ns": 28635822
+      },
+      {
+        "group": 0,
+        "round": 3,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 65057334,
+        "restore_ns": 38606804
+      },
+      {
+        "group": 0,
+        "round": 4,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 65274163,
+        "restore_ns": 29318049
+      },
+      {
+        "group": 0,
+        "round": 5,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 46999482,
+        "restore_ns": 25637433
+      },
+      {
+        "group": 0,
+        "round": 6,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 45405379,
+        "restore_ns": 24976156
+      },
+      {
+        "group": 16,
+        "round": 0,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 45898156,
+        "restore_ns": 23526481
+      },
+      {
+        "group": 16,
+        "round": 1,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 46453255,
+        "restore_ns": 25333644
+      },
+      {
+        "group": 16,
+        "round": 2,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 48993445,
+        "restore_ns": 33432903
+      },
+      {
+        "group": 16,
+        "round": 3,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 49313074,
+        "restore_ns": 33687332
+      },
+      {
+        "group": 16,
+        "round": 4,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 53131129,
+        "restore_ns": 29717727
+      },
+      {
+        "group": 16,
+        "round": 5,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 54194155,
+        "restore_ns": 31116542
+      },
+      {
+        "group": 16,
+        "round": 6,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 55114992,
+        "restore_ns": 38118195
+      },
+      {
+        "group": 31,
+        "round": 0,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 54888263,
+        "restore_ns": 34989187
+      },
+      {
+        "group": 31,
+        "round": 1,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 58350649,
+        "restore_ns": 27278207
+      },
+      {
+        "group": 31,
+        "round": 2,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 63374041,
+        "restore_ns": 31015353
+      },
+      {
+        "group": 31,
+        "round": 3,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 61239988,
+        "restore_ns": 38919383
+      },
+      {
+        "group": 31,
+        "round": 4,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 58545279,
+        "restore_ns": 38406234
+      },
+      {
+        "group": 31,
+        "round": 5,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 63035391,
+        "restore_ns": 27635346
+      },
+      {
+        "group": 31,
+        "round": 6,
+        "rns_bytes": 14680064,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 50233729,
+        "restore_ns": 37284140
+      }
+    ],
+    "channel_readout": [
+      {
+        "group": 0,
+        "round": 0,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 31365561,
+        "restore_ns": 10258612
+      },
+      {
+        "group": 0,
+        "round": 1,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 28369432,
+        "restore_ns": 10059102
+      },
+      {
+        "group": 0,
+        "round": 2,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 27968644,
+        "restore_ns": 15184513
+      },
+      {
+        "group": 0,
+        "round": 3,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 32170478,
+        "restore_ns": 16631438
+      },
+      {
+        "group": 0,
+        "round": 4,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 28169413,
+        "restore_ns": 10236051
+      },
+      {
+        "group": 0,
+        "round": 5,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 32080958,
+        "restore_ns": 10081992
+      },
+      {
+        "group": 0,
+        "round": 6,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 33567303,
+        "restore_ns": 18445830
+      },
+      {
+        "group": 16,
+        "round": 0,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 25102495,
+        "restore_ns": 10222491
+      },
+      {
+        "group": 16,
+        "round": 1,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23534971,
+        "restore_ns": 10213672
+      },
+      {
+        "group": 16,
+        "round": 2,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23673271,
+        "restore_ns": 10306961
+      },
+      {
+        "group": 16,
+        "round": 3,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 27579765,
+        "restore_ns": 10219712
+      },
+      {
+        "group": 16,
+        "round": 4,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23692820,
+        "restore_ns": 10262771
+      },
+      {
+        "group": 16,
+        "round": 5,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23732620,
+        "restore_ns": 10078022
+      },
+      {
+        "group": 16,
+        "round": 6,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23562921,
+        "restore_ns": 10254912
+      },
+      {
+        "group": 31,
+        "round": 0,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23518061,
+        "restore_ns": 10222391
+      },
+      {
+        "group": 31,
+        "round": 1,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23602921,
+        "restore_ns": 11037448
+      },
+      {
+        "group": 31,
+        "round": 2,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 24735297,
+        "restore_ns": 10279301
+      },
+      {
+        "group": 31,
+        "round": 3,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 24742587,
+        "restore_ns": 10044572
+      },
+      {
+        "group": 31,
+        "round": 4,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 25703332,
+        "restore_ns": 11260898
+      },
+      {
+        "group": 31,
+        "round": 5,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 23438451,
+        "restore_ns": 10044122
+      },
+      {
+        "group": 31,
+        "round": 6,
+        "rns_bytes": 6291456,
+        "archive_bytes": 1048576,
+        "coefficient_bytes": 4,
+        "encode_ns": 24336698,
+        "restore_ns": 13298350
+      }
+    ]
+  }
+}
