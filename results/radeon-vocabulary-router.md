@@ -117,3 +117,23 @@ env RADEON_ROUTER_SCORE_FIXTURE="$run/router-boost-vectors.json" \
 	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
 	-modfile "$run/evaluator.mod" -run '^TestRoutedRealScoreMasks$' .
 ```
+
+## Reuse the enrolled rotation keys
+
+The factored broadcast can shift its intermediate slot layout inside the first transform. This moves the second transform's diagonal rotations into the range already used by the model projections. The selected baby-step splits determine how many existing rotation keys the broadcast can reuse.
+
+| Degree-65,536 layout | Additional rotation keys | Additional packed enrollment bytes | Planned rotations across both transforms |
+| --- | ---: | ---: | ---: |
+| Default factored broadcast | 9 | 46,072,096 | 20 |
+| Shifted broadcast with two extra keys | 2 | 10,682,432 | 26 |
+| Shifted broadcast with existing keys | 0 | 0 | 47 |
+
+All three layouts passed the full-size plaintext layout check and three fresh-key CKKS cases at degree 256. The key budget uses the existing full-model enrollment plan and serialized key shapes. It accounts for any key that needs a higher level. Device latency and transfer time for these layouts remain unmeasured. [Rotation and enrollment results](radeon-router-rotation-keys.json)
+
+Apply the [packed enrollment test stack](radeon-packed-key-wire.md#reproduce-the-codec-checks) and the [routing packing test patch](radeon-router-packing-test.patch).
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-router-rotation-test.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$run/evaluator.mod" -run '^TestRoutedRotationKeyPlan$' .
+```

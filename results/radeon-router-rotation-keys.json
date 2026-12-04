@@ -1,0 +1,82 @@
+{
+  "fresh_keys_per_layout": 3,
+  "group_count": 256,
+  "groups_slots_each": 256,
+  "maximum_reduced_broadcast_error": {
+    "default_factored": 6.105288667599875e-9,
+    "shifted_reuse_all": 7.114915930812611e-9,
+    "shifted_two_extra": 9.463925279983646e-9
+  },
+  "production_broadcast_input_levels": [
+    4,
+    3
+  ],
+  "production_layouts": {
+    "default_factored": {
+      "stages": [
+        {
+          "baby_step_size": 4,
+          "diagonals": 31,
+          "baby_rotations": 3,
+          "giant_rotations": 7
+        },
+        {
+          "baby_step_size": 64,
+          "diagonals": 31,
+          "baby_rotations": 3,
+          "giant_rotations": 7
+        }
+      ],
+      "additional_rotation_keys": 9,
+      "raised_rotation_key_levels": 0,
+      "ordinary_enrollment_bytes_added": 58722216,
+      "packed_enrollment_bytes_added": 46072096,
+      "mapped_coefficient_bytes_added": 117440512
+    },
+    "shifted_reuse_all": {
+      "stages": [
+        {
+          "baby_step_size": 32,
+          "diagonals": 31,
+          "baby_rotations": 30,
+          "giant_rotations": 1
+        },
+        {
+          "baby_step_size": 32,
+          "diagonals": 31,
+          "baby_rotations": 1,
+          "giant_rotations": 15
+        }
+      ],
+      "additional_rotation_keys": 0,
+      "raised_rotation_key_levels": 0,
+      "ordinary_enrollment_bytes_added": 0,
+      "packed_enrollment_bytes_added": 0,
+      "mapped_coefficient_bytes_added": 0
+    },
+    "shifted_two_extra": {
+      "stages": [
+        {
+          "baby_step_size": 16,
+          "diagonals": 31,
+          "baby_rotations": 15,
+          "giant_rotations": 1
+        },
+        {
+          "baby_step_size": 64,
+          "diagonals": 31,
+          "baby_rotations": 3,
+          "giant_rotations": 7
+        }
+      ],
+      "additional_rotation_keys": 2,
+      "raised_rotation_key_levels": 0,
+      "ordinary_enrollment_bytes_added": 13631936,
+      "packed_enrollment_bytes_added": 10682432,
+      "mapped_coefficient_bytes_added": 27262976
+    }
+  },
+  "production_ring_degree": 65536,
+  "reduced_ring_degree": 256,
+  "scope": "Production-degree key plan and serialized byte calculation. Reduced-degree CKKS verifies broadcast outputs."
+}

@@ -1,0 +1,249 @@
+--- a/ckks/vocabulary_router_packing_test.go
++++ b/ckks/vocabulary_router_packing_test.go
+@@ -61,6 +61,10 @@
+ }
+ 
+ func (step routeBroadcast) encode(params ckks.Parameters, encoder *ckks.Encoder, level int) (lintrans.LinearTransformation, error) {
++	return step.encodeAtSplit(params, encoder, level, 0)
++}
++
++func (step routeBroadcast) encodeAtSplit(params ckks.Parameters, encoder *ckks.Encoder, level, baby int) (lintrans.LinearTransformation, error) {
+ 	diagonals := make(lintrans.Diagonals[complex128])
+ 	for _, shift := range step.shifts() {
+ 		diagonals[shift] = make([]complex128, step.slots)
+@@ -81,6 +85,9 @@
+ 		LogDimensions:             ring.Dimensions{Cols: bits.Len(uint(step.slots)) - 1},
+ 		LogBabyStepGiantStepRatio: 1,
+ 	})
++	if baby != 0 {
++		matrix.N1 = baby
++	}
+ 	return matrix, lintrans.Encode(encoder, diagonals, matrix)
+ }
+ 
+--- /dev/null
++++ b/ckks/vocabulary_router_keys_test.go
+@@ -0,0 +1,223 @@
++package main
++
++import (
++	"encoding/json"
++	"os"
++	"slices"
++	"testing"
++
++	ckkslintrans "github.com/tuneinsight/lattigo/v6/circuits/ckks/lintrans"
++	"github.com/tuneinsight/lattigo/v6/circuits/common/lintrans"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func shiftedRouteBroadcasts(radix int) []routeBroadcast {
++	_, ordinary := routeBroadcasts(radix)
++	width := radix * radix
++	return []routeBroadcast{
++		{ordinary[0].slots, func(row int) (int, int) {
++			// Pre-rotate the first transform's output. Its input has
++			// period width, so all source shifts can be reduced modulo width.
++			source, _ := ordinary[0].sources((row - width) & (ordinary[0].slots - 1))
++			return row + ((source - row) & (width - 1)), -1
++		}},
++		{ordinary[1].slots, func(row int) (int, int) {
++			a, b := ordinary[1].sources(row)
++			return a + width, b + width
++		}},
++	}
++}
++
++type routeKeyLayout struct {
++	name   string
++	stages []routeBroadcast
++	splits []int
++}
++
++func routeKeyLayouts(radix int) []routeKeyLayout {
++	_, ordinary := routeBroadcasts(radix)
++	shifted := shiftedRouteBroadcasts(radix)
++	return []routeKeyLayout{
++		{"default_factored", ordinary, []int{0, 0}},
++		{"shifted_two_extra", shifted, []int{radix, 4 * radix}},
++		{"shifted_reuse_all", shifted, []int{2 * radix, 2 * radix}},
++	}
++}
++
++type routeStageKeys struct {
++	BabyStepSize   int `json:"baby_step_size"`
++	Diagonals      int `json:"diagonals"`
++	BabyRotations  int `json:"baby_rotations"`
++	GiantRotations int `json:"giant_rotations"`
++}
++
++func planRouteBroadcastKeys(params ckks.Parameters, step routeBroadcast, split int) ([]uint64, routeStageKeys) {
++	shifts := step.shifts()
++	if split == 0 {
++		split = lintrans.FindBestBSGSRatio(shifts, step.slots, 1)
++	}
++	_, giant, baby := lintrans.BSGSIndex(shifts, step.slots, split)
++	count := func(offsets []int) int {
++		if slices.Contains(offsets, 0) {
++			return len(offsets) - 1
++		}
++		return len(offsets)
++	}
++	keys := make([]uint64, 0, len(giant)+len(baby))
++	for _, offsets := range [][]int{giant, baby} {
++		for _, offset := range offsets {
++			if offset != 0 {
++				keys = append(keys, params.GaloisElement(offset))
++			}
++		}
++	}
++	slices.Sort(keys)
++	return slices.Compact(keys), routeStageKeys{split, len(shifts), count(baby), count(giant)}
++}
++
++func routeKeyBytes(t *testing.T, params ckks.Parameters, plan seededKeyPlan) (ordinary, packed int64) {
++	small := smallWireParameters(t, params)
++	keys, growth, _ := seededWireShape(small, plan, params.N())
++	return serializedWireSize(t, keys) + growth, packedSeededKeySetBytes(params, plan)
++}
++
++func TestRoutedRotationKeyPlan(t *testing.T) {
++	t.Setenv("RADEON_TEST_FACTORED_BOOTSTRAP", "1")
++	params, err := blockParametersAtLogN(16)
++	if err != nil {
++		t.Fatal(err)
++	}
++	settings, err := bootstrapParameters(params, blockLogSlots)
++	if err != nil {
++		t.Fatal(err)
++	}
++	baseline, err := planAutonomousKeys(params, settings)
++	if err != nil {
++		t.Fatal(err)
++	}
++	type routeKeyResult struct {
++		Stages        []routeStageKeys `json:"stages"`
++		NewKeys       int              `json:"additional_rotation_keys"`
++		Upgrades      int              `json:"raised_rotation_key_levels"`
++		OrdinaryBytes int64            `json:"ordinary_enrollment_bytes_added"`
++		PackedBytes   int64            `json:"packed_enrollment_bytes_added"`
++		MappingBytes  int64            `json:"mapped_coefficient_bytes_added"`
++	}
++	results := make(map[string]routeKeyResult)
++	for _, variant := range routeKeyLayouts(16) {
++		checkProductionRouting(t, variant.stages)
++		needed := make(map[uint64]int)
++		var result routeKeyResult
++		for i, step := range variant.stages {
++			keys, shape := planRouteBroadcastKeys(params, step, variant.splits[i])
++			result.Stages = append(result.Stages, shape)
++			for _, element := range keys {
++				needed[element] = max(needed[element], 4-i)
++			}
++		}
++		// Serialize only the changed entries at small ring degree. The
++		// unchanged relinearization key and set header cancel in the delta.
++		before := seededKeyPlan{relinearization: 0, rotations: make(map[uint64]int)}
++		after := seededKeyPlan{relinearization: 0, rotations: make(map[uint64]int)}
++		for element, level := range needed {
++			old, present := baseline.residual.rotations[element]
++			if present && old >= level {
++				continue
++			}
++			after.rotations[element] = level
++			result.MappingBytes += keyCoefficientBytes(params, level, params.MaxLevelP(), 2, params.N())
++			if present {
++				before.rotations[element] = old
++				result.Upgrades++
++				result.MappingBytes -= keyCoefficientBytes(params, old, params.MaxLevelP(), 2, params.N())
++			} else {
++				result.NewKeys++
++			}
++		}
++		beforeWire, beforePacked := routeKeyBytes(t, params, before)
++		afterWire, afterPacked := routeKeyBytes(t, params, after)
++		result.OrdinaryBytes = afterWire - beforeWire
++		result.PackedBytes = afterPacked - beforePacked
++		results[variant.name] = result
++		t.Logf("%s %+v", variant.name, result)
++	}
++	if reuse := results["shifted_reuse_all"]; reuse.NewKeys != 0 || reuse.Upgrades != 0 || reuse.PackedBytes != 0 {
++		t.Fatalf("the reuse layout added key data: %+v", reuse)
++	}
++
++	small, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 8, LogQ: []int{50, 36, 36, 36, 36}, LogP: []int{50}, LogDefaultScale: 36,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	encoder := ckks.NewEncoder(small)
++	keygen := rlwe.NewKeyGenerator(small)
++	errorsByLayout := make(map[string]float64)
++	for _, variant := range routeKeyLayouts(4) {
++		factors := make([]ckkslintrans.LinearTransformation, 2)
++		elements := make(map[uint64]bool)
++		for i, step := range variant.stages {
++			factors[i], err = step.encodeAtSplit(small, encoder, 4-i, variant.splits[i])
++			if err != nil {
++				t.Fatal(err)
++			}
++			keys, shape := planRouteBroadcastKeys(small, step, variant.splits[i])
++			if factors[i].N1 != shape.BabyStepSize {
++				t.Fatal("encoded transform uses a different rotation split")
++			}
++			for _, element := range keys {
++				elements[element] = true
++			}
++		}
++		for sample := range 3 {
++			secret := keygen.GenSecretKeyNew()
++			keys := make([]*rlwe.GaloisKey, 0, len(elements))
++			for element := range elements {
++				keys = append(keys, keygen.GenGaloisKeyNew(element, secret))
++			}
++			eval := ckks.NewEvaluator(small, rlwe.NewMemEvaluationKeySet(nil, keys...))
++			values := make([]complex128, 16)
++			for i := range values {
++				values[i] = complex(float64((11*i+5*sample)%29-14)/32, 0)
++			}
++			plain := ckks.NewPlaintext(small, 4)
++			plain.LogDimensions.Cols = 4
++			if err := encoder.Encode(values, plain); err != nil {
++				t.Fatal(err)
++			}
++			input, err := rlwe.NewEncryptor(small, secret).EncryptNew(plain)
++			if err != nil {
++				t.Fatal(err)
++			}
++			actual, err := broadcastMask(eval, input, factors)
++			if err != nil {
++				t.Fatal(err)
++			}
++			want := make([]complex128, small.MaxSlots())
++			for row := range want {
++				group := row / 16
++				want[row] = (values[group] + 1i*values[group+8]) * .5
++			}
++			errorsByLayout[variant.name] = max(errorsByLayout[variant.name],
++				testRouteError(t, encoder, rlwe.NewDecryptor(small, secret), actual, want))
++		}
++	}
++	report := map[string]any{
++		"scope":                  "Production-degree key plan and serialized byte calculation. Reduced-degree CKKS verifies broadcast outputs.",
++		"production_ring_degree": params.N(), "group_count": 256, "groups_slots_each": 256,
++		"production_broadcast_input_levels": []int{4, 3}, "production_layouts": results,
++		"reduced_ring_degree": small.N(), "fresh_keys_per_layout": 3,
++		"maximum_reduced_broadcast_error": errorsByLayout,
++	}
++	if name := os.Getenv("RADEON_ROUTER_KEY_REPORT"); name != "" {
++		encoded, err := json.MarshalIndent(report, "", "  ")
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(name, append(encoded, '\n'), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
