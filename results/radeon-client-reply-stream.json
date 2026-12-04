@@ -1,0 +1,20 @@
+{
+  "scope": "Reduced-degree CKKS client reader and decoder on real encrypted reply frames. Local pipe sends the first frame before the second or EOF. No model evaluation or OpenCL in this test.",
+  "ring_degree": 1024,
+  "fresh_key_runs_per_case": 3,
+  "reply_formats_emitted_before_eof": [
+    "legacy",
+    "signed"
+  ],
+  "controls_checked_in_streaming_and_batch_modes": [
+    "ambiguous",
+    "both-valid",
+    "failed-exit",
+    "trailing",
+    "truncated",
+    "valid-after-ambiguous"
+  ],
+  "full_evaluator_cli_measured": false,
+  "radeon_end_to_end_stream_measured": false,
+  "patch_sha256": "6b7497768b7e16195d3865265e8613649d3c041cd7fdd751bfac7bddfef584d1"
+}

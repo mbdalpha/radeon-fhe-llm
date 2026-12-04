@@ -1,0 +1,490 @@
+diff --git a/ckks/autonomous_stream_cli_test.go b/ckks/autonomous_stream_cli_test.go
+new file mode 100644
+index 0000000..3438754
+--- /dev/null
++++ b/ckks/autonomous_stream_cli_test.go
+@@ -0,0 +1,37 @@
++package main
++
++import (
++	"os"
++	"os/exec"
++	"strings"
++	"testing"
++)
++
++func TestAutonomousStreamFlag(t *testing.T) {
++	for _, control := range []struct {
++		name string
++		args []string
++		env  string
++		want string
++	}{
++		{name: "missing-autonomous", args: []string{"-generate", "1"},
++			want: "-stream-replies requires -autonomous -generate"},
++		{name: "server-mode", args: []string{"-autonomous", "-evaluate", "-block-log-n", "16"},
++			want: "-stream-replies requires -autonomous -generate"},
++		{name: "batch-diagnostics", args: []string{"-autonomous", "-generate", "1", "-block-log-n", "16",
++			"-evaluator-launcher", "./unused", "-head", "./unused"}, env: autonomousStageFileEnv + "=unused",
++			want: "-stream-replies is incompatible with batch reply diagnostics"},
++	} {
++		t.Run(control.name, func(t *testing.T) {
++			cmd := exec.Command(os.Args[0], append([]string{"-stream-replies"}, control.args...)...)
++			cmd.Env = []string{"RADEON_CKKS_MAIN=1"}
++			if control.env != "" {
++				cmd.Env = append(cmd.Env, control.env)
++			}
++			out, err := cmd.CombinedOutput()
++			if err == nil || !strings.Contains(string(out), control.want) {
++				t.Fatalf("got %v and %q, want failure containing %q", err, out, control.want)
++			}
++		})
++	}
++}
+diff --git a/ckks/autonomous_token_output.go b/ckks/autonomous_token_output.go
+new file mode 100644
+index 0000000..f9f1c1d
+--- /dev/null
++++ b/ckks/autonomous_token_output.go
+@@ -0,0 +1,84 @@
++package main
++
++import (
++	"bufio"
++	"encoding/json"
++	"fmt"
++	"io"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++type autonomousTokenRecord struct {
++	TokenID int `json:"token_id"`
++}
++
++func newAutonomousReplyDecoder(params ckks.Parameters, secret *rlwe.SecretKey, format autonomousReplyFormat,
++) func(int, *rlwe.Ciphertext) (int, error) {
++	encoder, decryptor := ckks.NewEncoder(params), rlwe.NewDecryptor(params, secret)
++	var decoded [signedBitSlots]complex128
++	return func(step int, frame *rlwe.Ciphertext) (int, error) {
++		if err := encoder.Decode(decryptor.DecryptNew(frame), decoded[:1<<format.logSlots]); err != nil {
++			return 0, fmt.Errorf("decrypt token %d: %w", step, err)
++		}
++		token, err := format.parse(decoded)
++		if err != nil {
++			return 0, fmt.Errorf("read token %d: %w", step, err)
++		}
++		return token, nil
++	}
++}
++
++func streamAutonomousReplyTokens(r *bufio.Reader, replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey,
++	count int, format autonomousReplyFormat, reap func() error,
++) error {
++	decode := newAutonomousReplyDecoder(params, secret, format)
++	output := json.NewEncoder(replies)
++	var outputErr error
++	err := readEncryptedReplies(r, params, count, format.logSlots, reap, func(step int, frame *rlwe.Ciphertext) {
++		token, err := decode(step, frame)
++		if outputErr != nil {
++			return
++		}
++		if err != nil {
++			outputErr = err
++		} else {
++			outputErr = output.Encode(autonomousTokenRecord{TokenID: token})
++		}
++		// Finish the transport even after a local decode or output error.
++	})
++	if err != nil {
++		return err
++	}
++	return outputErr
++}
++
++func writeAutonomousReplyTokens(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey, encrypted []*rlwe.Ciphertext) error {
++	return writeAutonomousFormattedReplies(replies, params, secret, encrypted, legacyAutonomousReply)
++}
++
++func writeAutonomousFormattedReplies(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey,
++	encrypted []*rlwe.Ciphertext, format autonomousReplyFormat,
++) error {
++	decode := newAutonomousReplyDecoder(params, secret, format)
++	tokens := make([]int, len(encrypted))
++	for i, frame := range encrypted {
++		token, err := decode(i+1, frame)
++		if err != nil {
++			return err
++		}
++		tokens[i] = token
++	}
++	return writeAutonomousTokenIDs(replies, tokens)
++}
++
++func writeAutonomousTokenIDs(replies io.Writer, tokens []int) error {
++	writer := json.NewEncoder(replies)
++	for _, token := range tokens {
++		if err := writer.Encode(autonomousTokenRecord{TokenID: token}); err != nil {
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/ckks/autonomous_token_output_test.go b/ckks/autonomous_token_output_test.go
+new file mode 100644
+index 0000000..169e792
+--- /dev/null
++++ b/ckks/autonomous_token_output_test.go
+@@ -0,0 +1,168 @@
++package main
++
++import (
++	"bufio"
++	"bytes"
++	"errors"
++	"io"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func encryptedTokenOutputFixture(t *testing.T, format autonomousReplyFormat, records []int) (ckks.Parameters, *rlwe.SecretKey, [][]byte) {
++	t.Helper()
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, LogQ: []int{45}, LogDefaultScale: 38,
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	encryptor, encoder := rlwe.NewEncryptor(params, secret), ckks.NewEncoder(params)
++	ciphertexts := make([][]byte, len(records))
++	for i, id := range records {
++		plain := ckks.NewPlaintext(params, 0)
++		plain.LogDimensions.Cols = format.logSlots
++		values := make([]complex128, plain.Slots())
++		if id >= 0 {
++			if format == signedBitAutonomousReply {
++				for slot := range values {
++					values[slot] = signedBitPair(id, slot)
++				}
++			} else {
++				values[0] = replyDigits(id)
++			}
++		}
++		if err := encoder.Encode(values, plain); err != nil {
++			t.Fatal(err)
++		}
++		frame, err := encryptor.EncryptNew(plain)
++		if err != nil {
++			t.Fatal(err)
++		}
++		ciphertexts[i], err = frame.MarshalBinary()
++		if err != nil {
++			t.Fatal(err)
++		}
++	}
++	return params, secret, ciphertexts
++}
++
++type tokenOutputEvents chan string
++
++func (events tokenOutputEvents) Write(data []byte) (int, error) {
++	events <- string(data)
++	return len(data), nil
++}
++
++func TestAutonomousStreamsBeforeEvaluatorFinishes(t *testing.T) {
++	for name, format := range map[string]autonomousReplyFormat{
++		"legacy": legacyAutonomousReply, "signed": signedBitAutonomousReply,
++	} {
++		t.Run(name, func(t *testing.T) {
++			params, secret, frames := encryptedTokenOutputFixture(t, format, []int{273, 50276})
++			read, write := io.Pipe()
++			defer read.Close()
++			defer write.Close()
++			output := make(tokenOutputEvents, 2)
++			done := make(chan error, 1)
++			go func() {
++				done <- streamAutonomousReplyTokens(bufio.NewReader(read), output, params, secret,
++					len(frames), format, func() error { return nil })
++			}()
++			for i, want := range []string{"{\"token_id\":273}\n", "{\"token_id\":50276}\n"} {
++				if _, err := write.Write(frames[i]); err != nil {
++					t.Fatal(err)
++				}
++				select {
++				case got := <-output:
++					if got != want {
++						t.Fatalf("received %q, want %q", got, want)
++					}
++				case err := <-done:
++					t.Fatalf("stream exited before emitting a token: %v", err)
++				case <-time.After(3 * time.Second):
++					t.Fatal("token output waited for a later ciphertext or EOF")
++				}
++			}
++			if err := write.Close(); err != nil {
++				t.Fatal(err)
++			}
++			select {
++			case err := <-done:
++				if err != nil {
++					t.Fatal(err)
++				}
++			case <-time.After(3 * time.Second):
++				t.Fatal("stream did not finish after EOF")
++			}
++		})
++	}
++}
++
++func TestAutonomousStreamControls(t *testing.T) {
++	format := signedBitAutonomousReply
++	params, secret, frames := encryptedTokenOutputFixture(t, format, []int{273, 50276, -1})
++	first := "{\"token_id\":273}\n"
++	both := first + "{\"token_id\":50276}\n"
++	failed := errors.New("evaluator failed")
++	valid := bytes.Join(frames[:2], nil)
++	invalid := bytes.Join([][]byte{frames[0], frames[2]}, nil)
++	for _, control := range []struct {
++		name      string
++		wire      []byte
++		exit      error
++		wantError string
++		prefix    string
++		reaped    bool
++		count     int
++	}{
++		{name: "both-valid", wire: valid, prefix: both, reaped: true, count: 2},
++		{name: "ambiguous", wire: invalid, wantError: "read token 2", prefix: first, reaped: true, count: 2},
++		{name: "valid-after-ambiguous", wire: bytes.Join([][]byte{invalid, frames[1]}, nil),
++			wantError: "read token 2", prefix: first, reaped: true, count: 3},
++		{name: "truncated", wire: valid[:len(valid)-1], wantError: "read encrypted reply 2", prefix: first, count: 2},
++		{name: "trailing", wire: append(bytes.Clone(valid), 0), wantError: "trailing data", prefix: both, count: 2},
++		{name: "failed-exit", wire: valid, exit: failed, wantError: "evaluator failed", prefix: both, reaped: true, count: 2},
++	} {
++		t.Run(control.name, func(t *testing.T) {
++			for _, stream := range []bool{false, true} {
++				var output bytes.Buffer
++				reaped := false
++				reader := bufio.NewReader(bytes.NewReader(control.wire))
++				reap := func() error {
++					reaped = true
++					if !stream && output.Len() != 0 {
++						t.Fatal("batch released tokens before successful evaluator exit")
++					}
++					return control.exit
++				}
++				var err error
++				if stream {
++					err = streamAutonomousReplyTokens(reader, &output, params, secret, control.count, format, reap)
++				} else {
++					var encrypted []*rlwe.Ciphertext
++					encrypted, err = readEncryptedReplyBatchWithLayout(reader, params, control.count, format.logSlots, reap)
++					if err == nil {
++						err = writeAutonomousFormattedReplies(&output, params, secret, encrypted, format)
++					}
++				}
++				if control.wantError != "" && (err == nil || !strings.Contains(err.Error(), control.wantError)) ||
++					control.wantError == "" && err != nil {
++					t.Fatalf("stream %t: got error %v, want %q", stream, err, control.wantError)
++				}
++				want := control.prefix
++				if !stream && control.wantError != "" {
++					want = ""
++				}
++				if got := output.String(); got != want || reaped != control.reaped {
++					t.Fatalf("stream %t: got output %q, reaped %t, want %q and %t", stream, got, reaped, want, control.reaped)
++				}
++			}
++		})
++	}
++}
+diff --git a/ckks/encrypted_generation.go b/ckks/encrypted_generation.go
+index 1504431..84931d9 100644
+--- a/ckks/encrypted_generation.go
++++ b/ckks/encrypted_generation.go
+@@ -84,28 +84,40 @@ func readEncryptedReplyBatch(r *bufio.Reader, params ckks.Parameters, count int,
+ }
+ 
+ func readEncryptedReplyBatchWithLayout(r *bufio.Reader, params ckks.Parameters, count, logSlots int, reap func() error) ([]*rlwe.Ciphertext, error) {
++	var replies []*rlwe.Ciphertext
++	err := readEncryptedReplies(r, params, count, logSlots, reap, func(_ int, reply *rlwe.Ciphertext) {
++		replies = append(replies, reply)
++	})
++	if err != nil {
++		return nil, err
++	}
++	return replies, nil
++}
++
++func readEncryptedReplies(r *bufio.Reader, params ckks.Parameters, count, logSlots int, reap func() error,
++	consume func(int, *rlwe.Ciphertext),
++) error {
+ 	if count < 1 || count > maxEncryptedReplies {
+-		return nil, fmt.Errorf("encrypted reply count must be between 1 and %d", maxEncryptedReplies)
++		return fmt.Errorf("encrypted reply count must be between 1 and %d", maxEncryptedReplies)
+ 	}
+-	replies := make([]*rlwe.Ciphertext, count)
+-	for i := range replies {
++	for step := 1; step <= count; step++ {
+ 		reply, err := readBoundedCiphertext(r, params, logSlots)
+ 		if err != nil {
+-			return nil, fmt.Errorf("read encrypted reply %d: %w", i+1, err)
++			return fmt.Errorf("read encrypted reply %d: %w", step, err)
+ 		}
+ 		if reply.Level() != 0 || !reply.Scale.Equal(params.DefaultScale()) {
+-			return nil, fmt.Errorf("encrypted reply %d has the wrong level or scale", i+1)
++			return fmt.Errorf("encrypted reply %d has the wrong level or scale", step)
+ 		}
+-		replies[i] = reply
++		consume(step, reply)
+ 	}
+ 	if _, err := r.ReadByte(); !errors.Is(err, io.EOF) {
+ 		if err != nil {
+-			return nil, fmt.Errorf("read encrypted reply stream end: %w", err)
++			return fmt.Errorf("read encrypted reply stream end: %w", err)
+ 		}
+-		return nil, fmt.Errorf("unexpected trailing data after encrypted replies")
++		return fmt.Errorf("unexpected trailing data after encrypted replies")
+ 	}
+ 	if err := reap(); err != nil {
+-		return nil, fmt.Errorf("encrypted evaluator process: %w", err)
++		return fmt.Errorf("encrypted evaluator process: %w", err)
+ 	}
+-	return replies, nil
++	return nil
+ }
+diff --git a/ckks/generate_autonomous.go b/ckks/generate_autonomous.go
+index 2706a61..f81df03 100644
+--- a/ckks/generate_autonomous.go
++++ b/ckks/generate_autonomous.go
+@@ -2,20 +2,24 @@ package main
+ 
+ import (
+ 	"bufio"
+-	"encoding/json"
+ 	"fmt"
+ 	"io"
+ 	"os"
+ 	"runtime/debug"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+-	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
+ )
+ 
+-func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int, format autonomousReplyFormat, prompt io.Reader, replies io.Writer) error {
+-	if format != legacyAutonomousReply && os.Getenv(shadowReplyPathEnv) != "" {
++func generateAutonomousSplit(launcher string, models []string, profile blockProfile, device, headPath string, count int,
++	format autonomousReplyFormat, stream bool, prompt io.Reader, replies io.Writer,
++) error {
++	stagePath, shadowPath := os.Getenv(autonomousStageFileEnv), os.Getenv(shadowReplyPathEnv)
++	if format != legacyAutonomousReply && shadowPath != "" {
+ 		return fmt.Errorf("legacy shadow replies require the radix-256 reply format")
+ 	}
++	if stream && (stagePath != "" || shadowPath != "") {
++		return fmt.Errorf("-stream-replies is incompatible with batch reply diagnostics")
++	}
+ 	if count < 1 || count > maxEncryptedReplies {
+ 		return fmt.Errorf("autonomous generation needs 1 to %d replies", maxEncryptedReplies)
+ 	}
+@@ -59,55 +63,25 @@ func generateAutonomousSplit(launcher string, models []string, profile blockProf
+ 		return err
+ 	}
+ 	debug.FreeOSMemory()
++	if stream {
++		return streamAutonomousReplyTokens(reader, replies, replyParams, replySecret, count, format, process.cmd.Wait)
++	}
+ 	encrypted, err := readEncryptedReplyBatchWithLayout(reader, replyParams, count, format.logSlots, process.cmd.Wait)
+ 	if err != nil {
+ 		return err
+ 	}
+-	if path := os.Getenv(autonomousStageFileEnv); path != "" {
++	if stagePath != "" {
+ 		if format == signedBitAutonomousReply {
+-			err = inspectSignedBitStages(path, params, replyParams, secret, replySecret, encrypted, logSignedBitStage)
++			err = inspectSignedBitStages(stagePath, params, replyParams, secret, replySecret, encrypted, logSignedBitStage)
+ 		} else {
+-			err = inspectAutonomousStages(path, params, replyParams, secret, replySecret, encrypted, logAutonomousStage)
++			err = inspectAutonomousStages(stagePath, params, replyParams, secret, replySecret, encrypted, logAutonomousStage)
+ 		}
+ 		if err != nil {
+ 			return err
+ 		}
+ 	}
+-	if path := os.Getenv(shadowReplyPathEnv); path != "" {
+-		return writeShadowTrialReplies(replies, path, replyParams, replySecret, encrypted)
++	if shadowPath != "" {
++		return writeShadowTrialReplies(replies, shadowPath, replyParams, replySecret, encrypted)
+ 	}
+ 	return writeAutonomousFormattedReplies(replies, replyParams, replySecret, encrypted, format)
+ }
+-
+-func writeAutonomousReplyTokens(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey, encrypted []*rlwe.Ciphertext) error {
+-	return writeAutonomousFormattedReplies(replies, params, secret, encrypted, legacyAutonomousReply)
+-}
+-
+-func writeAutonomousFormattedReplies(replies io.Writer, params ckks.Parameters, secret *rlwe.SecretKey, encrypted []*rlwe.Ciphertext, format autonomousReplyFormat) error {
+-	encoder, decryptor := ckks.NewEncoder(params), rlwe.NewDecryptor(params, secret)
+-	var decoded [signedBitSlots]complex128
+-	tokens := make([]int, len(encrypted))
+-	for i, frame := range encrypted {
+-		if err := encoder.Decode(decryptor.DecryptNew(frame), decoded[:1<<format.logSlots]); err != nil {
+-			return fmt.Errorf("decrypt token %d: %w", i+1, err)
+-		}
+-		token, err := format.parse(decoded)
+-		if err != nil {
+-			return fmt.Errorf("read token %d: %w", i+1, err)
+-		}
+-		tokens[i] = token
+-	}
+-	return writeAutonomousTokenIDs(replies, tokens)
+-}
+-
+-func writeAutonomousTokenIDs(replies io.Writer, tokens []int) error {
+-	writer := json.NewEncoder(replies)
+-	for _, token := range tokens {
+-		if err := writer.Encode(struct {
+-			TokenID int `json:"token_id"`
+-		}{token}); err != nil {
+-			return err
+-		}
+-	}
+-	return nil
+-}
+diff --git a/ckks/main.go b/ckks/main.go
+index 7c9bbc1..04497a9 100644
+--- a/ckks/main.go
++++ b/ckks/main.go
+@@ -214,6 +214,7 @@ func run() error {
+ 	head := flag.String("head", "", "RCH1 public vocabulary weights")
+ 	autonomous := flag.Bool("autonomous", false, "select and feed back encrypted tokens in one request")
+ 	signedBitReply := flag.Bool("signed-bit-reply", false, "request signed-bit compact replies with -autonomous -generate")
++	streamReplies := flag.Bool("stream-replies", false, "emit each locally decoded token during autonomous generation")
+ 	generate := flag.Int("generate", 0, "generate this many tokens from prompt token IDs read as JSON on stdin")
+ 	launcher := flag.String("evaluator-launcher", "", "with -generate, start this executable without arguments as the evaluator instead of passing -model blocks")
+ 	channelOnly := flag.Bool("channel-only", false, "verify only channel mixing from encrypted reference inputs")
+@@ -230,6 +231,9 @@ func run() error {
+ 	if *signedBitReply && (!*autonomous || *evaluate || *generate <= 0) {
+ 		return fmt.Errorf("-signed-bit-reply requires -autonomous -generate")
+ 	}
++	if *streamReplies && (!*autonomous || *evaluate || *generate <= 0) {
++		return fmt.Errorf("-stream-replies requires -autonomous -generate")
++	}
+ 	if *parameters {
+ 		return writeBlockParameters(os.Stdout)
+ 	}
+@@ -263,7 +267,7 @@ func run() error {
+ 			if *signedBitReply {
+ 				format = signedBitAutonomousReply
+ 			}
+-			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, format, os.Stdin, os.Stdout)
++			return generateAutonomousSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, format, *streamReplies, os.Stdin, os.Stdout)
+ 		}
+ 		return generateSplit(*launcher, modelPaths, blockLogN, *device, *head, *generate, os.Stdin, os.Stdout)
+ 	}

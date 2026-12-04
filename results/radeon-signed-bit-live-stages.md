@@ -2,7 +2,7 @@
 
 The paired Radeon run completed all four encrypted selections before the client rejected the third radix-256 reply. The rejected ciphertext was unavailable for diagnosis. The signed-bit retry can capture the projected scores, both mask lanes, and the reply immediately before the ring switch. The regular response carries the switched reply. [Prior execution trace](radeon-autonomous-paired-renewal-rejection.json)
 
-The evaluator writes ciphertexts to the local capture file. The client reads and decrypts the capture after it has consumed the reply stream and reaped the evaluator. For each reply it reports the projected winner and runner-up, the mask winner and weight, and the signed-bit decoding outcome reconstructed from the mask, before the ring switch, and after the ring switch. It also reports the maximum error introduced by the signed-bit projection and the ring switch. Token delivery still requires the entire batch to pass decoding.
+The evaluator writes ciphertexts to the local capture file. The client reads and decrypts the capture after it has consumed the reply stream and reaped the evaluator. For each reply it reports the projected winner and runner-up, the mask winner and weight, and the signed-bit decoding outcome reconstructed from the mask, before the ring switch, and after the ring switch. It also reports the maximum error introduced by the signed-bit projection and the ring switch. Diagnostic runs require the entire batch to pass before releasing tokens.
 
 The CPU harness ran the production signed-bit packing and ring-switch functions at reduced ring degrees. The client recognized a winner with a small runner-up weight, exposed a deliberately different mask winner, and identified a substituted invalid reply at the output boundary. The last case released zero token records. The existing radix-256 stage reader passed the same test invocation. These tests use constructed scores and masks.
 
@@ -29,4 +29,18 @@ For a local diagnostic run with public inputs, create a private capture file. Le
 unset RADEON_TEST_AUTONOMOUS_SHADOW_FILE
 export RADEON_TEST_AUTONOMOUS_STAGE_FILE="$run/encrypted-stages.bin"
 (umask 077; : > "$RADEON_TEST_AUTONOMOUS_STAGE_FILE")
+```
+
+## Emit tokens as their ciphertexts arrive
+
+The optional [client patch](radeon-client-reply-stream.patch) applies after the live-stages patch. Unset both diagnostic capture variables and add `-stream-replies` to an `-autonomous -generate` client command. Either reply format can use the flag. The evaluator sends the same encrypted frames. The client decrypts each reply locally and writes its token ID as a JSON line on standard output.
+
+Streaming can release a prefix before the request succeeds. Check the client exit status to confirm completion. A client-side decode or output error suppresses later tokens while the client finishes reading the encrypted transport. Default batch delivery still withholds output until the evaluator has exited successfully and all replies have decoded.
+
+In three fresh-key runs at ring degree 1,024, the client emitted a token in each reply format before the next ciphertext arrived or the pipe closed. The tests also exercised an ambiguous reply followed by a valid one, truncation, trailing data, and an unsuccessful evaluator exit in both delivery modes. The full evaluator CLI and live Radeon streaming still await verification. [Client test evidence](radeon-client-reply-stream.json)
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-client-reply-stream.patch"
+go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=3 -v -modfile "$modfile" \
+	-run '^Test(AutonomousStreamsBeforeEvaluatorFinishes|AutonomousStreamControls|AutonomousStreamFlag)$' .
 ```
