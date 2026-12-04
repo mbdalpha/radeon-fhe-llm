@@ -56,7 +56,7 @@ def block(archive, config, layer):
     return tm, cm
 
 
-def time_residual(rows, tm):
+def time_gate_features(rows, tm):
     batch, length, width = rows.shape
     unit = normalize(rows, tm['g1'])
     previous = np.concatenate((np.zeros_like(unit[:, :1]), unit[:, :-1]), axis=1)
@@ -69,7 +69,12 @@ def time_residual(rows, tm):
         carry = tm['a_raw'] * carry + (1 - tm['a_raw']) * value
         signals[:, step] = tm['c'] * carry + tm['dd'] * value
     gate = signals * (tm['p0'] + signals * (tm['p1'] + signals * tm['p2']))
-    return rows + (gate.reshape(-1, width) @ tm['wout.weight'].T).reshape(rows.shape)
+    return gate
+
+
+def time_residual(rows, tm):
+    gate = time_gate_features(rows, tm)
+    return rows + (gate.reshape(-1, rows.shape[-1]) @ tm['wout.weight'].T).reshape(rows.shape)
 
 
 def channel_output(unit, cm):

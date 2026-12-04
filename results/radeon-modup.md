@@ -99,6 +99,14 @@ python3 results/summarize-radeon-autonomous.py \
 
 In the signed-bit run on the RX 5700 XT, the two-token prefill completed 48 block evaluations and 70 refreshes. Refreshes took 1,030.725 of the 1,875.929 seconds recorded inside block evaluation, or 55%. The 26 block positions that used one refresh spent a median of 14.799 seconds per position refreshing. The 22 positions that used two spent a median of 29.143 seconds. Dividing by each position's refresh count gives similar individual refresh times across the two groups. This single prefill observation leaves the first token's correctness, selector latency and follow-up decoding unmeasured. [Prefill timings](radeon-signed-prefill-phases.json)
 
+## Fold a channel correction into the time readout
+
+The shared-normalization circuit estimates the channel output from the normalized block input. A serial block computes the channel output from the normalized time residual. The screen fits the difference between those two channel outputs using features already computed by the time branch. A correction learned on the time output changes its readout from W to (I + Aᵀ)W. A correction learned directly on the gate features changes it to W + Aᵀ. The dimensions and encrypted operation count of the shared circuit stay the same.
+
+The block-9 check used two trained reference sequences. It fit three variants on the first sequence and checked the fold against an explicit correction across all 6,144 output values per variant. The largest disagreement was 6.94 × 10⁻¹⁸. The second sequence gave nearly identical channel errors for the original shared fit and all three corrections. This check establishes the algebra. Next-token quality and encrypted precision require separate tests. [Fixture checks](radeon-ssm-time-readout-refit-fixture.json)
+
+The [quality screen](screen_ssm_time_readout_refit.py) ranks the variants on separate training windows before it evaluates the selected variant and its affine-only control on validation text. It first reproduces the measured twelve-block control and uses the same next-token thresholds. Use the same checkpoint, maps and WikiText splits as the earlier shared normalization screen. [Quality inputs and reproduction](radeon-5700xt.md#test-single-block-extensions-of-the-twelve-block-layout)
+
 ## Copy evaluation-key coefficients during refresh
 
 The Radeon gadget product takes one decomposition digit and one evaluation-key coefficient per modular product. The host still reduces every digit below its modulus `q`. That keeps the product below `q × 2⁶⁴` for any 64-bit key coefficient. The existing Montgomery kernel returns a canonical residue using that bound, so the host can copy key rows directly into the upload buffer.

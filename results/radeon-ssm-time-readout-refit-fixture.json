@@ -1,0 +1,28 @@
+{
+  "scope": "Block 9 fold algebra on two archived trained sequences. One sequence fits the correction and one ranks it.",
+  "source_sha256": "1912cb8165029b5c19bc2da65b527cde97b1756c58dc641028b4892424896283",
+  "reference_inputs": 6,
+  "checked_block_values_per_arm": 6144,
+  "original_time_vs_fixture_max_abs_error": 4.336808689942018E-18,
+  "affine_only_ranking_mean_squared_error": 7.652109941935694E-8,
+  "arms": {
+    "diagonal": {
+      "fold_max_abs_error": 6.938893903907228E-18,
+      "ranking_mean_squared_error": 7.65197833290407E-8,
+      "ranking_block_max_abs_error": 0.0016749476353905193
+    },
+    "dense": {
+      "fold_max_abs_error": 6.938893903907228E-18,
+      "ranking_mean_squared_error": 7.651870826740212E-8,
+      "ranking_block_max_abs_error": 0.0016748345337751405
+    },
+    "gate": {
+      "fold_max_abs_error": 6.938893903907228E-18,
+      "ranking_mean_squared_error": 7.651926522806781E-8,
+      "ranking_block_max_abs_error": 0.0016748626126085013
+    }
+  },
+  "language_quality_measured": false,
+  "gpu_measured": false,
+  "fixture_sha256": "2f7be292cb75ed2f2bf97ec718ec890d5f54ee0cfe503736f9194d491251f4f6"
+}
