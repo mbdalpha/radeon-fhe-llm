@@ -42,6 +42,8 @@ A second two-block pilot reused encoded public projections on the second encrypt
 
 A Radeon component test reused encoded public embedding weights for encrypted token feedback. A separate warm-cache test shared the CPU modulus-down across rotated projection groups. Both tests checked the embedding against the trained head. [Feedback measurements and reproduction](results/radeon-vocabulary-feedback.md)
 
+The four-candidate selector completed its fold schedule on the RX 5700 XT. The test timed out during the next-block feedback refresh. The selected token and feedback accuracy remain unverified. [Recorded refresh and fold counts](results/radeon-four-candidate-incomplete.json)
+
 ## Reproduce the two-block check
 
 Use Linux with a working OpenCL ICD, a C compiler, Go 1.24 or newer, and Python 3.12. The commands below use the Mesa Rusticl AMD driver.

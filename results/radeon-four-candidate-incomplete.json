@@ -1,0 +1,147 @@
+{
+  "scope": "One full-vocabulary selection diagnostic on the RX 5700 XT. The recorded refresh events precede a timeout inside the next-block feedback refresh.",
+  "device": "RX 5700 XT",
+  "workload": "Paired logits projected from one trained block-23 activation",
+  "vocabulary_size": 50277,
+  "ring_degree": 65536,
+  "termination": "44-minute test timeout during encrypted feedback into block zero",
+  "selector_output_verification": "unverified",
+  "recurrent_output_verification": "unverified",
+  "projection_groups": 32,
+  "selector_refreshes_by_context_slots": {
+    "32768": 11,
+    "1024": 8
+  },
+  "refreshes": [
+    {
+      "index": 1,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 2,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 3,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 4,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 5,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 6,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 7,
+      "active_input_slots": 32768,
+      "context_slots": 32768
+    },
+    {
+      "index": 8,
+      "active_input_slots": 8192,
+      "context_slots": 32768
+    },
+    {
+      "index": 9,
+      "active_input_slots": 8192,
+      "context_slots": 32768
+    },
+    {
+      "index": 10,
+      "active_input_slots": 2048,
+      "context_slots": 32768
+    },
+    {
+      "index": 11,
+      "active_input_slots": 2048,
+      "context_slots": 32768
+    },
+    {
+      "index": 12,
+      "active_input_slots": 512,
+      "context_slots": 1024
+    },
+    {
+      "index": 13,
+      "active_input_slots": 512,
+      "context_slots": 1024
+    },
+    {
+      "index": 14,
+      "active_input_slots": 128,
+      "context_slots": 1024
+    },
+    {
+      "index": 15,
+      "active_input_slots": 128,
+      "context_slots": 1024
+    },
+    {
+      "index": 16,
+      "active_input_slots": 32,
+      "context_slots": 1024
+    },
+    {
+      "index": 17,
+      "active_input_slots": 32,
+      "context_slots": 1024
+    },
+    {
+      "index": 18,
+      "active_input_slots": 8,
+      "context_slots": 1024
+    },
+    {
+      "index": 19,
+      "active_input_slots": 8,
+      "context_slots": 1024
+    }
+  ],
+  "completed_folds": [
+    {
+      "output_slots": 16384,
+      "score_level": 5
+    },
+    {
+      "output_slots": 4096,
+      "score_level": 3
+    },
+    {
+      "output_slots": 1024,
+      "score_level": 1
+    },
+    {
+      "output_slots": 256,
+      "score_level": 4
+    },
+    {
+      "output_slots": 64,
+      "score_level": 2
+    },
+    {
+      "output_slots": 16,
+      "score_level": 0
+    },
+    {
+      "output_slots": 4,
+      "score_level": 4
+    },
+    {
+      "output_slots": 1,
+      "score_level": 0
+    }
+  ],
+  "raw_log_sha256": "9852a377b7c6adb32329e8095535f2b4ce0772d211f1f44b4bcb95413e4f84df"
+}
