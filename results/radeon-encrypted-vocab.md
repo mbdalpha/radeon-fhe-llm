@@ -522,7 +522,9 @@ The two-reply verifier checks the recorded checkpoint, calibration fits, public 
 
 The CPU preflight checked the shorter selector's final five folds on two held-out score vectors from the public prompt. Each fold used CKKS at ring degree 1,024 with the full evaluator's residual primes and scale. The check replayed the earlier folds in floating point and substituted encrypted unit values for their mask factors. Both unperturbed cases and both cases with a 6 × 10⁻⁶ perturbation per score matched the expected group. All four completed nine refreshes and left one level in the mask for feedback. The largest mask L1 error was 2.44 × 10⁻⁸. [Held-out tail results](radeon-autonomous-short-tail-cpu.json)
 
-A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed. The complete autonomous Radeon run awaits device measurement.
+A synthetic trace control passed the ordered check. Reordering feedback, duplicating the request, omitting a projection, changing a prefix position, reporting a fallback, and changing a token each failed.
+
+In one RX 5700 XT run, the evaluator accepted one encrypted request, completed 72 block evaluations, and ran both full-vocabulary selections. The trace confirmed that the refreshed ciphertext from the first selection entered block zero of the follow-up pass. Each selection used 11 wide and 17 sparse refreshes. The model context recorded 4,760 GPU modulus-down conversions with zero fallbacks. The client rejected the first compact reply because one token digit fell outside its rounding interval. The client emitted no tokens, so correctness of both selections remains open. [Measured trace summary](radeon-autonomous-full-rejection.json)
 
 Reconstruct the shorter-selector evaluator from the public patches. The reconstructed runtime files match the source queued for the device run. The split-session tests also retain the existing optional memory diagnostic.
 

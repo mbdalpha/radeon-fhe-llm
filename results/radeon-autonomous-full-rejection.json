@@ -1,0 +1,65 @@
+{
+  "scope": "One public two-token prompt and two encrypted selections on the RX 5700 XT. The client rejected the first reply. No token IDs were released.",
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "public_prompt_token_ids": [
+    510,
+    7773
+  ],
+  "expected_token_ids": [
+    273,
+    611
+  ],
+  "observed_token_ids": [],
+  "checkpoint_sha256": "5c9fabe1b3fbaab3c9f670b6263a6dfa7ccd474353eed62e81e0c7a3ebdc9719",
+  "export_sha256": "3b5087dbb01a5f3d22c5acdbcb0a56350aaaeaf82d8812405b47020fb80780da",
+  "checked_trace_events": 83,
+  "encrypted_client_requests": 1,
+  "encrypted_client_request_bytes": [
+    6640234179
+  ],
+  "completed_block_evaluations": 72,
+  "expected_block_evaluations": 72,
+  "matched_encrypted_feedback_handoffs": 1,
+  "wide_and_sparse_selection_refreshes_by_reply": [
+    [
+      11,
+      17
+    ],
+    [
+      11,
+      17
+    ]
+  ],
+  "vocabulary_projection_groups_by_reply": [
+    32,
+    32
+  ],
+  "model_context_gpu_modulus_down": [
+    {
+      "conversions": 4760,
+      "fallbacks": 0
+    }
+  ],
+  "recorded_evaluator_phases_by_reply": [
+    {
+      "encrypted_model_positions": 2,
+      "block_preparation_seconds": 135.953,
+      "block_refresh_seconds": 1470.25,
+      "block_evaluation_seconds_including_refresh": 2709.722,
+      "vocabulary_projection_seconds": 14.485,
+      "selector_seconds": 560.426
+    },
+    {
+      "encrypted_model_positions": 1,
+      "block_preparation_seconds": 176.301,
+      "block_refresh_seconds": 534.764,
+      "block_evaluation_seconds_including_refresh": 1055.121,
+      "vocabulary_projection_seconds": 14.326,
+      "selector_seconds": 587.058
+    }
+  ],
+  "wall_seconds_including_key_setup_and_client_exit": 5432.885,
+  "client_failure": "The first compact reply\u2019s digit 0 was outside its rounding interval.",
+  "end_to_end_passed": false
+}
