@@ -72,6 +72,24 @@ The last process samples showed swapped pages in both the client and the evaluat
 
 A second run targeted the first reply with both prompt positions and all 24 blocks. It used direct rotation upload and a 6 GiB Go memory target. The swap guard stopped it after the first two block evaluations, before any token reply. The last process samples showed swapped pages in both processes. The trace verifies the first block's two refreshes and leaves full-depth staggered generation open. [First-reply stop measurements](radeon-first-staggered-reply-stop.json)
 
+### Reuse fixed time input weights in the balanced scan
+
+The static path applies the position-dependent public gain after the input projection. The learned input weights can be encoded once per block preparation and reused for all positions in that preparation. The gain uses one CKKS level. The output projection starts one level lower, so the resulting residual can enter the next block's existing refresh. The final model block retains its level-one output for the vocabulary projection.
+
+Two paired CPU CKKS checks used a square projection drawn from eight learned channels in block 20. Both arms processed eight positions starting at offset 26, saved one physical checkpoint, and renewed it once. The static path performed zero position-specific projection encodes in both trials. The folded control performed eight. After adding the residual and refreshing it for the next block, the static path's largest absolute error was 1.76 × 10⁻⁶. The checks use a CPU projection evaluator at ring degree 1,024. [Measured values and test scope](radeon-static-balanced-scan.json)
+
+Apply the [static scan evaluator patch](radeon-static-balanced-scan.patch) after the [bounded selector patch](radeon-vocabulary-router.md#combine-the-fourth-folds-two-polish-polynomials). Set `RADEON_SCAN_WINDOW=32` and `RADEON_SCAN_STATIC_PROJECTION=1` on the compact time evaluator. The current static mode uses aligned renewal and saves level-three checkpoints in the nonfinal blocks. The last block keeps a level-four checkpoint. For client-selected decoding, pass `--scan-window 32 --static-scan-projection` to the [full-generation verifier](verify-full-radeon.py). A synthetic transition covered all 24 saves and renewals. The matched full-ring Radeon time-branch check is queued.
+
+To repeat the reduced CPU check, extract the trained submatrix and copy the patched scan files into an isolated Go module. The CPU projection implementation uses CKKS rotations and diagonal products. [Fixture extractor](extract-static-scan-fixture.py) · [CPU projection implementation](radeon-static-scan-cpu-model.go)
+
+```bash
+python3 "$patches/extract-static-scan-fixture.py" "$checkpoint" "$run/trained-8.json"
+cp "$evaluator/ckks"/{go.mod,go.sum,compact_time_mix.go,scaled_scan.go,scan_window.go,time_gate_scale.go,scaled_scan_static_test.go} "$run/"
+cp "$patches/radeon-static-scan-cpu-model.go" "$run/cpu_model.go"
+RADEON_STATIC_SCAN_DEVICE="CPU CKKS projection" RADEON_STATIC_SCAN_FIXTURE="$run/trained-8.json" \
+	CGO_ENABLED=0 GOMAXPROCS=2 go -C "$run" test -p 1 -v -count=2 -run '^TestStaticScaledScanProjection$' .
+```
+
 ## Reproduce the coefficient screen
 
 Use the weights-only files from the complete 24-block adaptation. Set `adapted` to the export directory. The screen reads the trained decay, gain, and direct readout coefficients. [Export the adapted model](radeon-5700xt.md#measure-the-full-12-block-adaptation)

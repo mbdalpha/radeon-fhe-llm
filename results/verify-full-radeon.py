@@ -70,12 +70,14 @@ def seconds(value):
 
 def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_channel=False,
            parallel_plan=None, factored_bootstrap=False, scan_window=SCAN_WINDOW, scan_staggered=False,
-           plan_input_checkpoint_pairing=False):
+           plan_input_checkpoint_pairing=False, static_scan_projection=False):
     require(type(scan_window) is int and scan_window in (SCAN_WINDOW, BALANCED_SCAN_WINDOW),
             "scan window must be 4 or 32")
     balanced_scan = scan_window == BALANCED_SCAN_WINDOW
     require(not balanced_scan or exact_time, "the 32-position scan requires the exact-time profile")
     require(not scan_staggered or balanced_scan, "staggered renewal requires the 32-position scan")
+    require(not static_scan_projection or (balanced_scan and not scan_staggered),
+            "static scan projection requires aligned 32-position renewal")
     require(not factored_bootstrap or (exact_time and packed_channel and parallel_plan is not None),
             "the factored bootstrap profile requires the exact-time and packed channel profiles and the generation oracle")
     require(not plan_input_checkpoint_pairing or factored_bootstrap,
@@ -141,11 +143,12 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
         evaluator_log = "\n".join(phases)
         startup_bytes = 4_626_932_477
     if exact_time:
-        checkpoints, windows, stagger_records, encodes = [], [], [], []
+        checkpoints, windows, stagger_records, static_records, encodes = [], [], [], [], []
         block_index = -1
         checkpoint_pattern = re.compile(r"Saved windowed scan checkpoint in block (\d+) for sample (\d+)/(\d+) at level (\d+)")
         window_pattern = re.compile(r"Compact scan window: (\d+) positions")
         stagger_pattern = re.compile(r"Compact scan staggering: (\d+) blocks")
+        static_pattern = re.compile(r"Compact scan static projection: (\d+) blocks")
         encode_pattern = re.compile(r"Compact scan encoded (\d+) position projections in block (\d+)")
         for line in evaluator_log.splitlines():
             if line.startswith("Evaluated encrypted block "):
@@ -162,6 +165,10 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
                 match = stagger_pattern.fullmatch(line)
                 require(match is not None, "invalid compact scan staggering record")
                 stagger_records.append((block_index, int(match[1])))
+            elif line.startswith("Compact scan static projection:"):
+                match = static_pattern.fullmatch(line)
+                require(match is not None, "invalid static scan projection record")
+                static_records.append((block_index, int(match[1])))
             elif line.startswith("Compact scan encoded "):
                 match = encode_pattern.fullmatch(line)
                 require(match is not None, "invalid compact scan projection record")
@@ -170,10 +177,15 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
                 "evaluator scan window or selection order differs")
         require(stagger_records == ([(-1, LAYERS)] if scan_staggered else []),
                 "evaluator scan staggering or block count differs")
-        expected_encodes = [(index, entry.width, entry.block) for index, entry in enumerate(evaluations)
-                            if entry.sample == entry.width] if balanced_scan else []
+        static_blocks = range(LAYERS - 1) if static_scan_projection else range(0)
+        require(static_records == ([(-1, len(static_blocks))] if static_scan_projection else []),
+                "evaluator static scan projection count or selection order differs")
+        expected_encodes = [
+            (index, 0 if entry.block in static_blocks else entry.width, entry.block)
+            for index, entry in enumerate(evaluations) if entry.sample == entry.width
+        ] if balanced_scan else []
         require(encodes == expected_encodes, "compact scan projection encoding counts or order differ")
-        expected_checkpoints = [(index, *entry[:3], 4)
+        expected_checkpoints = [(index, *entry[:3], 3 if entry.block in static_blocks else 4)
                                 for index, (entry, position) in enumerate(zip(evaluations, scan_positions, strict=True))
                                 if position % scan_window == 0]
         require(checkpoints == expected_checkpoints, "windowed checkpoints differ from the renewal schedule")
@@ -244,6 +256,9 @@ def verify(token_log, evaluator_log, compact=False, *, exact_time=False, packed_
     if balanced_scan:
         result["scan_window"] = scan_window
         result["recurrent_checkpoints_renewed"] = sum(renewal)
+    if static_scan_projection:
+        result["static_scan_projection_blocks"] = len(static_blocks)
+        result["position_specific_projection_encodes"] = sum(count for _, count, _ in encodes)
     if scan_staggered:
         by_position = Counter(entry.position for entry, renewed in zip(evaluations, renewal, strict=True) if renewed)
         result["scan_staggered"] = True
@@ -303,6 +318,7 @@ def main():
     parser.add_argument("--scan-window", type=int, choices=(SCAN_WINDOW, BALANCED_SCAN_WINDOW), default=SCAN_WINDOW,
                         help="verify the selected recurrent checkpoint schedule")
     parser.add_argument("--scan-staggered", action="store_true", help="verify the block-specific 32-position offsets")
+    parser.add_argument("--static-scan-projection", action="store_true", help="verify fixed time input weights in all nonfinal blocks")
     parser.add_argument("--plan-input-checkpoint-pairing", action="store_true",
                         help="count potential pairs in a verified separate-refresh trace")
     args = parser.parse_args()
@@ -314,7 +330,8 @@ def main():
                         args.compact, exact_time=args.exact_time, packed_channel=args.packed_channel,
                         parallel_plan=json.loads(args.parallel_plan.read_text()) if args.parallel_plan else None,
                         factored_bootstrap=args.factored_bootstrap, scan_window=args.scan_window,
-                        scan_staggered=args.scan_staggered, plan_input_checkpoint_pairing=args.plan_input_checkpoint_pairing)
+                        scan_staggered=args.scan_staggered, plan_input_checkpoint_pairing=args.plan_input_checkpoint_pairing,
+                        static_scan_projection=args.static_scan_projection)
         refreshes = sum(frame["refreshes"] for frame in result["frames"])
         if args.gpu_moddown:
             result.update(verify_modulus_down(evaluator_log, args.gpu_moddown, refreshes))

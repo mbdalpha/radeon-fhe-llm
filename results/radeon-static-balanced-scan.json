@@ -1,0 +1,85 @@
+{
+  "scope": "Reduced-ring CKKS with an eight-channel square projection from trained block 20, a plaintext recurrence oracle, and a CPU CKKS matrix evaluator.",
+  "ring_degree": 1024,
+  "trained_block": 20,
+  "trained_channel_indices": [
+    3,
+    73,
+    184,
+    275,
+    403,
+    599,
+    806,
+    983
+  ],
+  "test_window": 32,
+  "starting_offset": 26,
+  "positions": 8,
+  "fresh_key_pairs": 2,
+  "pairs": [
+    {
+      "folded": {
+        "branch_values": 64,
+        "checkpoint_values": 8,
+        "state_refreshes": 1,
+        "position_encodes": 8,
+        "output_level": 1,
+        "maximum_branch_error": 8.75479091e-10,
+        "maximum_physical_checkpoint_error": 9.3328216e-10,
+        "maximum_next_block_refresh_error": 1.74765962e-06
+      },
+      "static": {
+        "branch_values": 64,
+        "checkpoint_values": 8,
+        "state_refreshes": 1,
+        "position_encodes": 0,
+        "output_level": 0,
+        "maximum_branch_error": 7.94691405e-10,
+        "maximum_physical_checkpoint_error": 4.96010989e-10,
+        "maximum_next_block_refresh_error": 1.74753086e-06
+      }
+    },
+    {
+      "folded": {
+        "branch_values": 64,
+        "checkpoint_values": 8,
+        "state_refreshes": 1,
+        "position_encodes": 8,
+        "output_level": 1,
+        "maximum_branch_error": 8.76478236e-10,
+        "maximum_physical_checkpoint_error": 5.99344306e-10,
+        "maximum_next_block_refresh_error": 1.74982887e-06
+      },
+      "static": {
+        "branch_values": 64,
+        "checkpoint_values": 8,
+        "state_refreshes": 1,
+        "position_encodes": 0,
+        "output_level": 0,
+        "maximum_branch_error": 6.70029452e-10,
+        "maximum_physical_checkpoint_error": 7.03437848e-10,
+        "maximum_next_block_refresh_error": 1.74812138e-06
+      }
+    }
+  ],
+  "training_fixture_sha256": "15e78ce1ed2d9d2f53668726c425792e3d2d8f4edd2568385a3ed7325b02861a",
+  "full_generation_trace_model": {
+    "static_projection_blocks": 23,
+    "dynamic_projection_blocks": 1,
+    "position_specific_encodes_per_model_position": {
+      "folded": 24,
+      "static": 1
+    },
+    "synthetic_trace_saves": 24,
+    "synthetic_trace_renewals": 24,
+    "synthetic_invalid_traces_rejected": 4,
+    "archived_four_position_result_byte_identical": true
+  },
+  "full_ring_radeon_time_branch_checked": false,
+  "full_model_checked": false,
+  "speedup_measured": false,
+  "evaluator_patch_sha256": "a1f4aac8d08814796f42ae13a11e5e67442dffc162b518eddd1a849d06fa6688",
+  "cpu_projection_sha256": "306dfcb13e3bf8bcce714d3574c5c1c37f60591e2fcc93c75307b92b27579bd8",
+  "fixture_extractor_sha256": "bdb8f20bc8863547f83791d2bdcee374a0b13cb97210671f3b505d5974988f3f",
+  "generation_verifier_sha256": "f43518eac1985730293caaaefbfad4293429cd3b927d366cd3e97b228134f5d9"
+}
