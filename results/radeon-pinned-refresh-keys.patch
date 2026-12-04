@@ -1,0 +1,223 @@
+diff --git a/ckks/lazy_seeded_refresh_keys.go b/ckks/lazy_seeded_refresh_keys.go
+index cfdf204..a52cf73 100644
+--- a/ckks/lazy_seeded_refresh_keys.go
++++ b/ckks/lazy_seeded_refresh_keys.go
+@@ -2,7 +2,10 @@ package main
+ 
+ import (
+ 	"container/list"
++	"fmt"
+ 	"slices"
++	"strconv"
++	"strings"
+ 	"sync"
+ 
+ 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
+@@ -23,6 +26,7 @@ type lazySeededRefreshKeys struct {
+ 
+ 	mu         sync.Mutex
+ 	rotations  map[uint64]*list.Element
++	pinned     map[uint64]bool
+ 	mostRecent list.List
+ 	retained   uint64
+ 	hits       int
+@@ -53,6 +57,34 @@ func (ks *lazySeededRefreshKeys) GetRelinearizationKey() (*rlwe.RelinearizationK
+ 	return ks.relin, nil
+ }
+ 
++// Configure before the evaluator starts. Non-pinned rotations are served
++// without displacing the requested keys from the byte budget.
++func (ks *lazySeededRefreshKeys) pinRotations(offsets string) error {
++	pinned := make(map[uint64]bool)
++	var retained uint64
++	for _, field := range strings.Split(offsets, ",") {
++		offset, err := strconv.Atoi(field)
++		if err != nil || offset < -1 || offset == 0 || offset >= ks.params.MaxSlots() {
++			return fmt.Errorf("invalid refresh rotation offset %q", field)
++		}
++		element := ks.params.GaloisElementForComplexConjugation()
++		if offset != -1 {
++			element = ks.params.GaloisElement(offset)
++		}
++		key, err := ks.source.GetGaloisKey(element)
++		if err != nil || pinned[element] {
++			return fmt.Errorf("refresh rotation %d is missing or listed twice", offset)
++		}
++		retained += seededCoefficientBytes(&key.EvaluationKey, ks.params.N())
++		pinned[element] = true
++	}
++	if retained > ks.budget {
++		return fmt.Errorf("pinned refresh rotations need %d bytes, cache budget is %d", retained, ks.budget)
++	}
++	ks.pinned = pinned
++	return nil
++}
++
+ func (ks *lazySeededRefreshKeys) GetGaloisKey(element uint64) (*rlwe.GaloisKey, error) {
+ 	ks.mu.Lock()
+ 	defer ks.mu.Unlock()
+@@ -71,7 +103,7 @@ func (ks *lazySeededRefreshKeys) GetGaloisKey(element uint64) (*rlwe.GaloisKey,
+ 	}
+ 	ks.expansions++
+ 	bytes := seededCoefficientBytes(&key.EvaluationKey, ks.params.N())
+-	if bytes <= ks.budget {
++	if bytes <= ks.budget && (ks.pinned == nil || ks.pinned[element]) {
+ 		for ks.retained > ks.budget-bytes {
+ 			oldest := ks.mostRecent.Back()
+ 			stale := ks.mostRecent.Remove(oldest).(expandedRotationKey)
+diff --git a/ckks/lazy_seeded_refresh_keys_test.go b/ckks/lazy_seeded_refresh_keys_test.go
+index 572f851..64b690e 100644
+--- a/ckks/lazy_seeded_refresh_keys_test.go
++++ b/ckks/lazy_seeded_refresh_keys_test.go
+@@ -13,7 +13,15 @@ import (
+ )
+ 
+ func TestLazySeededRefresh(t *testing.T) {
+-	const logN, logSlots = 10, 6
++	checkLazySeededRefresh(t, 10, 6, false)
++}
++
++func TestPinnedSeededRefresh(t *testing.T) {
++	checkLazySeededRefresh(t, 9, 5, true)
++}
++
++func checkLazySeededRefresh(t *testing.T, logN, logSlots int, checkPins bool) {
++	t.Helper()
+ 	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
+ 		LogN: logN, LogQ: []int{43, 50, 35}, LogP: []int{51, 51}, LogDefaultScale: 35,
+ 		Xs: ring.Ternary{H: 192},
+@@ -87,38 +95,71 @@ func TestLazySeededRefresh(t *testing.T) {
+ 		maxBytes = max(maxBytes, bytes)
+ 		totalBytes += bytes
+ 	}
+-	for _, budget := range []uint64{0, maxBytes, totalBytes} {
+-		lazy, err := newLazySeededRefreshKeys(source.MemEvaluationKeySet, bootstrapParams, plan, budget)
+-		if err != nil {
+-			t.Fatal(err)
+-		}
+-		evaluator, err := bootstrapping.NewEvaluatorWithKeySet(settings, source, lazy)
+-		if err != nil || lazy.expansions != 0 {
+-			t.Fatalf("constructor expanded rotation keys or failed: expansions=%d err=%v", lazy.expansions, err)
+-		}
+-		for run := 0; run < 2; run++ {
+-			got, err := evaluator.Bootstrap(input.CopyNew())
++	type cacheTrial struct {
++		name   string
++		budget uint64
++		pins   string
++	}
++	trials := []cacheTrial{{"disabled", 0, ""}, {"lru-single", maxBytes, ""}, {"lru-full", totalBytes, ""}}
++	if checkPins {
++		trials = []cacheTrial{{"lru-single", maxBytes, ""}, {"pinned-single", maxBytes, "1"}}
++	}
++	singleRotationLRU := 0
++	for _, trial := range trials {
++		t.Run(trial.name, func(t *testing.T) {
++			budget := trial.budget
++			lazy, err := newLazySeededRefreshKeys(source.MemEvaluationKeySet, bootstrapParams, plan, budget)
+ 			if err != nil {
+ 				t.Fatal(err)
+ 			}
+-			if !want.Equal(got) || lazy.retained > budget || lazy.expansions == 0 {
+-				t.Fatalf("budget=%d run=%d: refresh mismatch, cache overflow, or expansion bypass", budget, run)
++			if budget == 0 && lazy.pinRotations("1") == nil {
++				t.Fatal("configured a pinned rotation at zero capacity")
+ 			}
+-			values := make([]float64, len(expected))
+-			if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(got), values); err != nil {
+-				t.Fatal(err)
++			if trial.pins != "" {
++				for _, invalid := range []string{"0", "1,1", "1,garbage"} {
++					if lazy.pinRotations(invalid) == nil {
++						t.Fatalf("accepted invalid pinned rotations %q", invalid)
++					}
++				}
++				if err := lazy.pinRotations(trial.pins); err != nil {
++					t.Fatal(err)
++				}
++			}
++			evaluator, err := bootstrapping.NewEvaluatorWithKeySet(settings, source, lazy)
++			if err != nil || lazy.expansions != 0 {
++				t.Fatalf("constructor expanded rotation keys or failed: expansions=%d err=%v", lazy.expansions, err)
++			}
++			for run := 0; run < 2; run++ {
++				got, err := evaluator.Bootstrap(input.CopyNew())
++				if err != nil {
++					t.Fatal(err)
++				}
++				if !want.Equal(got) || lazy.retained > budget || lazy.expansions == 0 {
++					t.Fatalf("budget=%d run=%d: refresh mismatch, cache overflow, or expansion bypass", budget, run)
++				}
++				values := make([]float64, len(expected))
++				if err := encoder.Decode(rlwe.NewDecryptor(params, secret).DecryptNew(got), values); err != nil {
++					t.Fatal(err)
++				}
++				for i, value := range values {
++					if math.IsNaN(value) || math.Abs(value-expected[i]) > 2e-5 {
++						t.Fatalf("budget=%d run=%d slot=%d value=%g want=%g", budget, run, i, value, expected[i])
++					}
++				}
++			}
++			if budget == 0 && (lazy.retained != 0 || lazy.hits != 0) || budget == totalBytes && lazy.hits == 0 {
++				t.Fatalf("unexpected reuse for budget=%d: retained=%d hits=%d", budget, lazy.retained, lazy.hits)
+ 			}
+-			for i, value := range values {
+-				if math.IsNaN(value) || math.Abs(value-expected[i]) > 2e-5 {
+-					t.Fatalf("budget=%d run=%d slot=%d value=%g want=%g", budget, run, i, value, expected[i])
++			if budget == maxBytes {
++				if trial.pins == "" {
++					singleRotationLRU = lazy.expansions
++				} else if (singleRotationLRU > 0 && lazy.expansions >= singleRotationLRU) || lazy.hits == 0 {
++					t.Fatal("pinned rotation did not cut key expansions at the same capacity")
+ 				}
+ 			}
+-		}
+-		if budget == 0 && (lazy.retained != 0 || lazy.hits != 0) || budget == totalBytes && lazy.hits == 0 {
+-			t.Fatalf("unexpected reuse for budget=%d: retained=%d hits=%d", budget, lazy.retained, lazy.hits)
+-		}
+-		t.Logf("budget_bytes=%d retained_bytes=%d cache_entries=%d expansions=%d hits=%d slots_per_refresh=%d",
+-			budget, lazy.retained, len(lazy.rotations), lazy.expansions, lazy.hits, len(expected))
++			t.Logf("budget_bytes=%d retained_bytes=%d cache_entries=%d expansions=%d hits=%d slots_per_refresh=%d pins=%q",
++				budget, lazy.retained, len(lazy.rotations), lazy.expansions, lazy.hits, len(expected), trial.pins)
++		})
+ 	}
+ 	if err := visitSeededKeySet(source.MemEvaluationKeySet, bootstrapParams, plan, func(*rlwe.EvaluationKey, int) error { return nil }); err != nil {
+ 		t.Fatalf("lazy expansion changed the seeded source: %v", err)
+diff --git a/ckks/split.go b/ckks/split.go
+index 0606869..976de9c 100644
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -178,6 +178,10 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	}
+ 	refreshDirectory := os.Getenv("RADEON_BOOTSTRAP_KEY_DIR")
+ 	refreshCacheText, lazyRefresh := os.LookupEnv("RADEON_LAZY_REFRESH_CACHE_MIB")
++	refreshPins := os.Getenv("RADEON_LAZY_REFRESH_PIN_ROTATIONS")
++	if refreshPins != "" && !lazyRefresh {
++		return fmt.Errorf("RADEON_LAZY_REFRESH_PIN_ROTATIONS requires RADEON_LAZY_REFRESH_CACHE_MIB")
++	}
+ 	var refreshCacheBytes uint64
+ 	if lazyRefresh {
+ 		mib, err := strconv.ParseUint(refreshCacheText, 10, 32)
+@@ -291,6 +295,9 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 	}
+ 	trim := trimmedKeyRequest(request.Tag)
+ 	seededRefresh := request.Tag == seededSessionTag || trim
++	if refreshPins != "" && !seededRefresh {
++		return fmt.Errorf("pinned refresh rotations require a seeded request")
++	}
+ 	if !seededRefresh {
+ 		if refreshDirectory != "" {
+ 			return fmt.Errorf("RADEON_BOOTSTRAP_KEY_DIR requires seeded refresh keys")
+@@ -355,6 +362,12 @@ func evaluateSplit(models []string, profile blockProfile, device, headPath strin
+ 			if err != nil {
+ 				return fmt.Errorf("prepare seeded refresh key cache: %w", err)
+ 			}
++			if refreshPins != "" {
++				if err := keys.pinRotations(refreshPins); err != nil {
++					return err
++				}
++				fmt.Fprintf(os.Stderr, "Radeon seeded refresh pinned rotations: %s\n", refreshPins)
++			}
+ 			refreshOperations = keys
+ 			fmt.Fprintf(os.Stderr, "Radeon mapped received refresh keys: %d bytes; rotation cache budget %d bytes\n",
+ 				len(refreshMapping), refreshCacheBytes)

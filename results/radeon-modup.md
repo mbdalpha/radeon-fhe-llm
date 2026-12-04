@@ -193,6 +193,22 @@ Apply the [Lattigo key-provider patch](lattigo-refresh-key-provider.patch) after
 
 For a seeded evaluation session, set `RADEON_BOOTSTRAP_KEY_DIR` and `RADEON_LAZY_REFRESH_CACHE_MIB=512` on the evaluator to try on-demand expansion. Set the cache budget to zero to regenerate rotation keys without retaining them. Run `TestRadeonLazySeededRefresh` with `RADEON_LAZY_REFRESH_REPORT` and the Radeon fixture and driver settings from the refresh comparison above. The queued full-ring test compares six alternating pairs with exact residue checks, CPU time, storage reads, and cache counts. Refresh latency on the Radeon remains unmeasured.
 
+### Keep frequently reused rotations in the cache
+
+Each refresh requests a repeatable sequence of Galois keys. A cache that evicts the least recently used key can evict a rotation before the next refresh needs it again. The replay uses the factored transform order and the request counts from two completed Radeon selector phases. At 512 MiB, the replay found zero hits with least-recently-used eviction. Retaining offsets `1,2,3,4,1024` fit within the same budget and reduced modeled regeneration. The recorded Lattigo lookup order matched the model at degree 1,024 for both sparse and full-width inputs. [Replay outcomes and reference checks](radeon-pinned-refresh-keys.json)
+
+A separate degree-512 control ran two real refreshes in each arm. The two arms started with the same seeded keys and encrypted activation. Both outputs matched the eager ciphertext coefficients and metadata exactly. Pinning one rotation produced three hits at the one-key budget. The full-ring cache behavior and device latency still need measurement.
+
+Apply the pinned-rotation patch after the on-demand key patches. For the degree-65,536 experiment, set `RADEON_LAZY_REFRESH_PIN_ROTATIONS=1,2,3,4,1024` with `RADEON_LAZY_REFRESH_CACHE_MIB=512` in the evaluator environment. The evaluator checks the list and budget against the enrolled key set before evaluation. The optional offset `-1` refers to conjugation.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-pinned-refresh-keys.patch"
+cp "$patches/check-radeon-refresh-key-access.go" "$evaluator/ckks/refresh_access_test.go"
+go -C "$evaluator/ckks" test -p 1 -v -count=1 -modfile "$modfile" \
+	-run '^(TestFactoredRefreshAccessOrder|TestPinnedSeededRefresh)$' . > "$run/key-access.log"
+python3 "$patches/plan-radeon-refresh-key-cache.py" --reference "$run/key-access.log"
+```
+
 ## Read ahead one evaluation key during decomposition
 
 At the start of the final selector in a live RX 5700 XT run, the evaluator recorded 7.24 GB of storage reads and 913,516 major faults over 128.8 seconds. A separate 63.4-second window during later model blocks recorded 0.25 GB of reads and 3,101 major faults. The counters aggregate all evaluator reads, and host swap activity overlapped the selector window. The two samples cover different work. They leave the source of the earlier slow blocks unresolved. [Runtime counters](radeon-mapped-selector-read-ahead.json)

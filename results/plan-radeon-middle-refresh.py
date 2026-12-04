@@ -23,7 +23,7 @@ def split_indices(diagonals, width):
     return {i // width * width for i in diagonals}, {i % width for i in diagonals}
 
 
-def diagonal_indices(log_slots, count, encode):
+def diagonal_indices(log_slots, count, encode, max_slots=MAX_SLOTS):
     sizes = []
     remaining = log_slots
     for factors in range(count, 0, -1):
@@ -39,7 +39,7 @@ def diagonal_indices(log_slots, count, encode):
         return 1 << (at_level - 1 if encode else log_slots - at_level)
 
     for index, size in enumerate(sizes):
-        repack = index == 0 and not encode and slots < MAX_SLOTS
+        repack = index == 0 and not encode and slots < max_slots
         modulus = 2 * slots if repack else slots
         step = shift(level)
         diagonals = {0, slots} if repack else {0, step, slots - step}
@@ -51,16 +51,10 @@ def diagonal_indices(log_slots, count, encode):
         level -= size
 
 
-def baseline_transform(log_slots, encode, scoped):
+def baseline_transform_factors(log_slots, encode, max_slots=MAX_SLOTS):
     slots = 1 << log_slots
-    packed = slots < MAX_SLOTS
-    transform_slots = 2 * slots if packed else slots
-    level = ENCODE_LEVEL if encode else DECODE_LEVEL
-    uses = (26, 25, 24) if encode else (15, 15, 14)
-    rotations = {slots: uses[-1] - 1 if scoped else level} if encode and packed else {}
-    giant_count, baby_count = 0, 0
-    matrices = diagonal_indices(log_slots, BASE_FACTORS, encode)
-    for (diags, repack), use_level in zip(matrices, uses, strict=True):
+    transform_slots = 2 * slots if slots < max_slots else slots
+    for diags, repack in diagonal_indices(log_slots, BASE_FACTORS, encode, max_slots):
         chosen_width = 1
         for bit in range(transform_slots.bit_length() - 1):
             width = 1 << bit
@@ -73,9 +67,18 @@ def baseline_transform(log_slots, encode, scoped):
                 chosen_width = width // 2
                 break
         giants, babies = split_indices(diags, chosen_width)
+        yield giants, babies, 2 * slots if repack else slots
+
+
+def baseline_transform(log_slots, encode, scoped):
+    slots = 1 << log_slots
+    level = ENCODE_LEVEL if encode else DECODE_LEVEL
+    uses = (26, 25, 24) if encode else (15, 15, 14)
+    rotations = {slots: uses[-1] - 1 if scoped else level} if encode and slots < MAX_SLOTS else {}
+    giant_count, baby_count = 0, 0
+    for (giants, babies, modulus), use_level in zip(baseline_transform_factors(log_slots, encode), uses, strict=True):
         giant_count += len(giants - {0})
         baby_count += len(babies - {0})
-        modulus = 2 * slots if repack else slots
         for key in {i % modulus for i in giants if i % modulus} | (babies - {0}):
             rotations[key] = max(rotations.get(key, -1), use_level if scoped else level)
     return rotations, giant_count, baby_count
