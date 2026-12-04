@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/ckks/vocabulary_router_score_test.go
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,160 @@
 +package main
 +
 +import (
@@ -44,9 +44,11 @@
 +		t.Fatal(err)
 +	}
 +	var fixture struct {
-+		GroupGains []int                  `json:"group_gains"`
-+		LocalGains []int                  `json:"local_gains"`
-+		Cases      []trainedRouterFixture `json:"cases"`
++		GroupGains  []int                  `json:"group_gains"`
++		LocalGains  []int                  `json:"local_gains"`
++		GroupBoosts []int                  `json:"group_boosts"`
++		LocalBoosts []int                  `json:"local_boosts"`
++		Cases       []trainedRouterFixture `json:"cases"`
 +	}
 +	if err := json.Unmarshal(data, &fixture); err != nil {
 +		t.Fatal(err)
@@ -54,6 +56,19 @@
 +	const width, logSlots = 256, 8
 +	if len(fixture.GroupGains) != logSlots || len(fixture.LocalGains) != logSlots || len(fixture.Cases) == 0 {
 +		t.Fatal("expected data for both eight-fold, 256-score masks")
++	}
++	for _, boosts := range []*[]int{&fixture.GroupBoosts, &fixture.LocalBoosts} {
++		if len(*boosts) == 0 {
++			*boosts = []int{2, 2, 2, 2, 2, 2, 2, 2}
++		}
++		if len(*boosts) != logSlots {
++			t.Fatal("expected one comparison depth per fold")
++		}
++		for _, count := range *boosts {
++			if count < 1 || count > 2 {
++				t.Fatal("expected one or two boost polynomials")
++			}
++		}
 +	}
 +	// The production residual primes also support this reduced ring.
 +	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
@@ -83,12 +98,12 @@
 +	results := make([]trainedRouterMaskResult, 0, len(fixture.Cases)*2)
 +	for _, example := range fixture.Cases {
 +		for _, stage := range []struct {
-+			name   string
-+			scores []float64
-+			gains  []int
-+			want   int
-+		}{{"group", example.GroupScores, fixture.GroupGains, example.GroupIndex},
-+			{"local", example.LocalScores, fixture.LocalGains, example.LocalIndex}} {
++			name          string
++			scores        []float64
++			gains, boosts []int
++			want          int
++		}{{"group", example.GroupScores, fixture.GroupGains, fixture.GroupBoosts, example.GroupIndex},
++			{"local", example.LocalScores, fixture.LocalGains, fixture.LocalBoosts, example.LocalIndex}} {
 +			if len(stage.scores) != width || stage.want < 0 || stage.want >= width {
 +				t.Fatalf("invalid %s score width or index", stage.name)
 +			}
@@ -105,8 +120,8 @@
 +				result.Refreshes++
 +				return refreshRouterSlots(eval, bootstrap, ct, logSlots)
 +			})
-+			for _, gain := range stage.gains {
-+				tournament.stages = append(tournament.stages, vocabularyComparison{gain: gain, boosts: 2})
++			for i, gain := range stage.gains {
++				tournament.stages = append(tournament.stages, vocabularyComparison{gain: gain, boosts: stage.boosts[i]})
 +			}
 +			mask, err := selectRealScores(tournament, input, 5)
 +			if err != nil {
@@ -135,6 +150,7 @@
 +			"scope":       "Independent CKKS masks for oracle group and local vectors from the adapted checkpoint.",
 +			"ring_degree": params.N(), "slots": width, "production_residual_primes": true,
 +			"same_key_set_for_every_vector": true, "case_results": results,
++			"group_boosts": fixture.GroupBoosts, "local_boosts": fixture.LocalBoosts,
 +		}
 +		encoded, err := json.MarshalIndent(report, "", "  ")
 +		if err != nil {

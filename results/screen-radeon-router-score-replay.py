@@ -50,7 +50,8 @@ def tournament(scores, boosts, polish, boost, gains):
         value = delta * gain
         peak = np.max(np.abs(value), axis=1)
         # Keep out-of-interval rows finite for diagnostics. They fail the gate below.
-        for coefficients in [boost] * boosts + [polish] * 2:
+        count = boosts if isinstance(boosts, int) else boosts[len(selected_gains) - 1]
+        for coefficients in [boost] * count + [polish] * 2:
             value = chebval(np.clip(value, -1, 1), coefficients)
             peak = np.maximum(peak, np.max(np.abs(value), axis=1))
         peak_differences.append(peak)
@@ -80,7 +81,7 @@ def top_gap(rows):
     return tail[:, 1] - tail[:, 0]
 
 
-def replay(scores, layout, floor, boost_count, coefficients, gains, group_offset=0):
+def replay(scores, layout, floor, boost_count, coefficients, gains, group_offset=0, local_boosts=None):
     polish, boost = coefficients
     packed = pack(scores, layout, floor)
     groups = packed.max(axis=2)
@@ -88,7 +89,8 @@ def replay(scores, layout, floor, boost_count, coefficients, gains, group_offset
         groups = lower_winner(groups, group_offset)
     group_mask, _, group_peaks = tournament(groups, boost_count, polish, boost, gains[0])
     local = np.einsum("rg,rgl->rl", group_mask, packed)
-    local_mask, _, local_peaks = tournament(local, boost_count, polish, boost, gains[1])
+    local_mask, _, local_peaks = tournament(local, boost_count if local_boosts is None else local_boosts,
+                                          polish, boost, gains[1])
     mask = group_mask[:, :, None] * local_mask[:, None, :]
     expected = scores.argmax(axis=1)
     reference_gap = top_gap(scores)

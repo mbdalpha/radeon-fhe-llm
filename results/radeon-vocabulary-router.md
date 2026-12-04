@@ -97,3 +97,23 @@ python results/plan-radeon-routed-refreshes.py \
 	--radeon results/radeon-short-comparisons-device.json \
 	--out "$run/router-refresh-budget.json"
 ```
+
+## Select a shorter comparison schedule
+
+The search tries 256 patterns with one or two boost polynomials per fold. It keeps both final polishing polynomials. It selects the group schedule first, then selects the local schedule using the resulting weighted scores. The fit uses the six calibration rows with the existing gains and a stricter mask tolerance of 3 × 10⁻⁵. Both schedules are fixed before the four held-out rows are loaded.
+
+The selected schedules passed the four held-out rows in float64, including each recorded stress variant. All 16 independent degree-512 CKKS mask checks passed with the full evaluator's residual primes. The largest mask L1 error was 9.96 × 10⁻⁸. The measured group comparisons used 14 refreshes and the local comparisons used 13. Both previously used 16 from level zero. [Schedule and replay](radeon-router-boost-schedule.json) · [CKKS checks](radeon-router-boost-masks.json)
+
+The full-width factored level replay predicts one wide and 28 sparse refreshes, including a refresh to restore the group mask. At the measured Radeon reference means, that costs 475.4 seconds in refresh time. The conservative routed schedule estimates 555.9 seconds. The older selector recorded 545.4 seconds in refreshes. The shorter schedule has yet to run through the integrated Radeon pipeline.
+
+```bash
+python results/screen-radeon-router-boost-schedule.py \
+	--scores "$scores" --replay results/radeon-router-score-replay.json \
+	--budget results/radeon-routed-refresh-budget.json \
+	--out "$run/router-boost-schedule.json" --vectors "$run/router-boost-vectors.json"
+
+env RADEON_ROUTER_SCORE_FIXTURE="$run/router-boost-vectors.json" \
+	RADEON_ROUTER_SCORE_REPORT="$run/router-boost-masks.json" \
+	go -C "$evaluator/ckks" test -p 1 -parallel 1 -count=1 -v \
+	-modfile "$run/evaluator.mod" -run '^TestRoutedRealScoreMasks$' .
+```
