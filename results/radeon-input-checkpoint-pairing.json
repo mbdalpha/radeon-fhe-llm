@@ -1,0 +1,45 @@
+{
+  "device": "RX 5700 XT",
+  "ring_degree": 65536,
+  "trained_blocks": [
+    16,
+    17
+  ],
+  "first_checkpoint_renewal_frame": 5,
+  "control": {
+    "checked_values": 5120,
+    "maximum_hidden_error": 2.09e-06,
+    "paired_input_and_checkpoint_refreshes": 0,
+    "refreshes_by_block_on_renewal_frame": [
+      1,
+      2
+    ],
+    "refreshes": 7,
+    "gpu_key_switches": 154,
+    "gpu_mod_down_conversions": 238,
+    "gpu_mod_down_fallbacks": 0
+  },
+  "candidate": {
+    "checked_values": 5120,
+    "maximum_hidden_error": 2.42e-06,
+    "paired_input_and_checkpoint_refreshes": 1,
+    "refreshes_by_block_on_renewal_frame": [
+      1,
+      1
+    ],
+    "refreshes": 6,
+    "gpu_key_switches": 132,
+    "gpu_mod_down_conversions": 204,
+    "gpu_mod_down_fallbacks": 0
+  },
+  "scope": "One separate-refresh split session followed by one paired-refresh split session through the first checkpoint renewal of two trained blocks.",
+  "model_sha256": [
+    "f967f41a11bda44c1d85028211d7a63b58c974ed62073267a4e8c22d3e85ce86",
+    "2dc093ba7ec0cf04f58306283612cabdb56137572e7982baf7078aa7bcf5e7c1"
+  ],
+  "fixture_sha256": [
+    "5b91a3bf47702170ee8ca0c9394aa567a164111a65d8bb55a58b63500f5bd27d",
+    "0513a05e7973e1c231ffa07fec4c4f81c1f9b5d9c106ed7e49d162590c8bfbca"
+  ],
+  "fits_sha256": "c71a4d633ee628df821674d50e0a17a77222f9e0982b23f262082cec4693c23f"
+}

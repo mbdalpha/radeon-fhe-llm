@@ -93,7 +93,29 @@ The compact time branch has both ciphertexts before it normalizes the incoming a
 
 Run the [full-generation verifier](verify-full-radeon.py) with `--plan-input-checkpoint-pairing` on a factored separate-refresh trace. The verifier checks the tokens and the original refresh counts before listing the eligible block and position for each pair. The first block already receives a fresh input in this workload, so it remains outside the pairing plan.
 
-The [verified four-reply trace](tuned-radeon-fused-moddown.json) renewed all 24 checkpoints at position five. The planner found 23 possible pairs. If all preserve the trained outputs, the renewal frame would use 36 model refreshes instead of the recorded 59. This is a work count from the reference trace. The paired input still needs to pass the encrypted normalization and recurrence checks.
+The [verified four-reply trace](tuned-radeon-fused-moddown.json) renewed all 24 checkpoints at position five. The planner found 23 possible pairs. If all preserve the trained outputs, the renewal frame would use 36 model refreshes instead of the recorded 59. This estimate covers work counts. Full-model parity and latency remain open.
+
+### Pair the input and checkpoint in a trained block
+
+The RX 5700 XT ran trained blocks 16 and 17 over five encrypted frames. On the fifth frame, the paired build refreshed the input to block 17 and its saved recurrent checkpoint together. This reduced the two blocks' renewal-frame refresh count from three to two. The complete pilot used six refreshes with pairing and seven with separate refreshes.
+
+Both sessions passed all 5,120 client-side reference checks. The largest hidden-value error was 2.42 × 10⁻⁶ across both. The paired run used 132 GPU key-switch products and 204 GPU modulus-down conversions. The separate-refresh run used 154 products and 238 conversions. Neither mode fell back to CPU modulus-down. The separate-refresh arm ran first, once per mode. [Measured work counts and fixture digests](radeon-input-checkpoint-pairing.json)
+
+Prepare the [lookahead evaluator](radeon-encrypted-vocab.md#check-full-model-autonomous-generation) through `radeon-projection-lookahead.patch`. Use the combined modulus-raise Lattigo build from that recipe. Apply the [pairing patch](radeon-input-checkpoint-pairing.patch) and use the five-position fixtures above. Export `RADEON_TEST_FIVE_REPLIES=1` and point `RADEON_FIRST_FIXTURE`, `RADEON_FINAL_FIXTURE`, `RADEON_FIRST_MODEL`, and `RADEON_FINAL_MODEL` at blocks 16 and 17. Remap their normalization fit indices from 1 and 2 to 0 and 1. Set `RADEON_VARIANCE_BIAS_FITS` to that file.
+
+Use the Radeon heartbeat, packed seeded enrollment, file-backed keys for both key components, and the fused modulus-down and combined modulus-raise settings from the lookahead evaluator recipe. Unset `RADEON_PREFETCH_PROJECTIONS`. Run each arm with the same source and settings.
+
+```bash
+git -C "$evaluator" apply "$patches/radeon-input-checkpoint-pairing.patch"
+unset RADEON_PAIR_CHECKPOINTS
+go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 19m \
+	-modfile "$modfile" -run '^TestSplitSessionCarriesState$' . > "$run/control.log" 2>&1
+export RADEON_PAIR_CHECKPOINTS=input
+go -C "$evaluator/ckks" test -p 2 -parallel 1 -v -count=1 -timeout 19m \
+	-modfile "$modfile" -run '^TestSplitSessionCarriesState$' . > "$run/candidate.log" 2>&1
+python "$patches/verify-radeon-input-checkpoint-pairing.py" \
+	"$run/control.log" "$run/candidate.log"
+```
 
 ### Reproduce the original-layout measurement
 

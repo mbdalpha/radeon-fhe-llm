@@ -1,0 +1,398 @@
+--- a/ckks/block.go
++++ b/ckks/block.go
+@@ -43,6 +43,7 @@
+ 	outputGPU        *gpuProjection
+ 	refreshCount     int
+ 	refreshTime      time.Duration
++	pairCompactInput func([2]*rlwe.Ciphertext) ([2]*rlwe.Ciphertext, error)
+ }
+ 
+ func (b *blockEvaluator) refreshTo(ct *rlwe.Ciphertext, required int) (*rlwe.Ciphertext, error) {
+@@ -163,7 +164,7 @@
+ 	var err error
+ 	var timeBranch *rlwe.Ciphertext
+ 	if b.compactTime != nil {
+-		input, err := b.refreshTo(ct, b.eval.GetParameters().MaxLevel())
++		input, err := b.refreshCompactInput(ct, &state.scan)
+ 		if err != nil {
+ 			return out, fmt.Errorf("compact time normalization refresh: %w", err)
+ 		}
+--- /dev/null
++++ b/ckks/checkpoint_pair.go
+@@ -0,0 +1,115 @@
++package main
++
++import (
++	"fmt"
++	"math/big"
++	"os"
++	"time"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/dft"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++)
++
++func renewCheckpointPairs(states []timeMixState, signalLevel int, refresh func([2]*rlwe.Ciphertext) ([2]*rlwe.Ciphertext, error)) error {
++	first := -1
++	for second := range states {
++		if !states[second].scan.needsRenewal(signalLevel) {
++			continue
++		}
++		if first < 0 {
++			first = second
++			continue
++		}
++		start := time.Now()
++		pair, err := refresh([2]*rlwe.Ciphertext{states[first].scan.checkpoint, states[second].scan.checkpoint})
++		if err != nil {
++			return fmt.Errorf("renew recurrent checkpoints for blocks %d and %d: %w", first, second, err)
++		}
++		states[first].scan.checkpoint, states[second].scan.checkpoint = pair[0], pair[1]
++		fmt.Fprintf(os.Stderr, "Paired recurrent checkpoint renewal for blocks %d and %d: %s\n", first, second, time.Since(start).Round(time.Millisecond))
++		first = -1
++	}
++	return nil
++}
++
++func (b *blockEvaluator) refreshCompactInput(input *rlwe.Ciphertext, scan *scanWindow) (*rlwe.Ciphertext, error) {
++	inputLevel := b.eval.GetParameters().MaxLevel()
++	signalLevel := timeOutputLevel + balancedGateDepth
++	if input.Level() >= inputLevel || b.pairCompactInput == nil ||
++		!scan.needsRenewal(signalLevel) || scan.checkpoint.LogDimensions != input.LogDimensions {
++		return b.refreshTo(input, inputLevel)
++	}
++	started := time.Now()
++	pair, err := b.pairCompactInput([2]*rlwe.Ciphertext{input, scan.checkpoint})
++	if err != nil {
++		return nil, err
++	}
++	if pair[0].Level() < inputLevel || pair[1].Level() <= signalLevel {
++		return nil, fmt.Errorf("paired compact refresh returned levels %d and %d, want at least %d and %d",
++			pair[0].Level(), pair[1].Level(), inputLevel, signalLevel+1)
++	}
++	scan.checkpoint = pair[1]
++	b.refreshCount++
++	b.refreshTime += time.Since(started)
++	fmt.Fprintln(os.Stderr, "Paired compact block input with recurrent checkpoint")
++	return pair[0], nil
++}
++
++func (m *splitModel) refreshCheckpointPair(inputs [2]*rlwe.Ciphertext) ([2]*rlwe.Ciphertext, error) {
++	if m.checkpointBoot == nil {
++		paired := *m.boot
++		layout := paired.SlotsToCoeffsParameters
++		layout.Scaling = new(big.Float).Mul(layout.Scaling, big.NewFloat(0.5))
++		params := paired.BootstrappingParameters
++		matrix, err := dft.NewMatrixFromLiteral(params, layout, ckks.NewEncoder(params))
++		if err != nil {
++			return [2]*rlwe.Ciphertext{}, err
++		}
++		paired.SlotsToCoeffsParameters, paired.S2CDFTMatrix = layout, matrix
++		m.checkpointBoot = &paired
++	}
++	eval, boot := m.eval, m.checkpointBoot
++	left, err := prepareRefreshInput(eval, inputs[0])
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, fmt.Errorf("prepare real input: %w", err)
++	}
++	right, err := prepareRefreshInput(eval, inputs[1])
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, fmt.Errorf("prepare imaginary input: %w", err)
++	}
++	if err := eval.Mul(right, complex(0, 1), right); err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	packed, err := eval.AddNew(left, right)
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	refreshed, err := boot.Bootstrap(packed)
++	if m.moddown != nil && m.moddown.failure != nil {
++		return [2]*rlwe.Ciphertext{}, m.moddown.failure
++	}
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	conjugate, err := boot.Evaluator.ConjugateNew(refreshed)
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	// The scaled bootstrap makes these sums the original real values.
++	realOutput, err := eval.AddNew(refreshed, conjugate)
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	imagOutput, err := eval.SubNew(refreshed, conjugate)
++	if err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	if err := eval.Mul(imagOutput, complex(0, -1), imagOutput); err != nil {
++		return [2]*rlwe.Ciphertext{}, err
++	}
++	if refreshed.Level() <= timeOutputLevel+balancedGateDepth || !refreshed.Scale.Equal(m.params.DefaultScale()) {
++		return [2]*rlwe.Ciphertext{}, fmt.Errorf("paired refresh returned level %d at scale %.12g", refreshed.Level(), refreshed.Scale.Float64())
++	}
++	return [2]*rlwe.Ciphertext{realOutput, imagOutput}, nil
++}
+--- /dev/null
++++ b/ckks/checkpoint_pair_test.go
+@@ -0,0 +1,161 @@
++package main
++
++import (
++	"math/cmplx"
++	"testing"
++
++	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
++	"github.com/tuneinsight/lattigo/v6/core/rlwe"
++	"github.com/tuneinsight/lattigo/v6/ring"
++	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
++	"github.com/tuneinsight/lattigo/v6/utils"
++)
++
++func TestPairedCheckpointScheduling(t *testing.T) {
++	const signalLevel = timeOutputLevel + balancedGateDepth
++	const logSlots = 5
++	large, err := blockProfile(16).parameters()
++	if err != nil {
++		t.Fatal(err)
++	}
++	params, err := ckks.NewParametersFromLiteral(ckks.ParametersLiteral{
++		LogN: 10, Q: large.Q(), P: large.P(), LogDefaultScale: large.LogDefaultScale(), Xs: ring.Ternary{H: 192},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	literal := bootstrapping.N15QP768H192H32.BootstrappingParams
++	literal.LogN, literal.LogSlots = utils.Pointy(params.LogN()), utils.Pointy(logSlots)
++	literal.LogP = []int{56, 56, 56, 56, 56}
++	literal.CoeffsToSlotsFactorizationDepthAndLogScales = [][]int{{44}, {44}, {44}}
++	literal.SlotsToCoeffsFactorizationDepthAndLogScales = [][]int{{13, 14}, {54}}
++	settings, err := bootstrapping.NewParametersFromLiteral(params, literal)
++	if err != nil {
++		t.Fatal(err)
++	}
++	secret := rlwe.NewKeyGenerator(params).GenSecretKeyNew()
++	keys, _, err := settings.GenEvaluationKeys(secret)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boot, err := bootstrapping.NewEvaluator(settings, keys)
++	if err != nil {
++		t.Fatal(err)
++	}
++	boot.ModUpMeasurement = new(bootstrapping.ModUpMeasurement)
++	if err := boot.CombineSparseSwitchKey(); err != nil {
++		t.Fatal(err)
++	}
++	model := splitModel{params: params, eval: ckks.NewEvaluator(params, nil), boot: boot}
++	encoder := ckks.NewEncoder(params)
++	encryptor := rlwe.NewEncryptor(params, secret)
++	client := rlwe.NewDecryptor(params, secret)
++	expand := func(ct *rlwe.Ciphertext) []complex128 {
++		pt := client.DecryptNew(ct)
++		pt.LogDimensions = params.LogMaxDimensions()
++		values := make([]complex128, pt.Slots())
++		if err := encoder.Decode(pt, values); err != nil {
++			t.Fatal(err)
++		}
++		return values
++	}
++	states := make([]timeMixState, 6)
++	var before [6]*rlwe.Ciphertext
++	for index := 1; index < len(states); index++ {
++		values := make([]float64, 1<<logSlots)
++		for i := range values {
++			values[i] = float64((index*13+3*i)%101-50) / 80
++		}
++		input, err := encryptBlockInput(params, encoder, encryptor, values)
++		if err != nil {
++			t.Fatal(err)
++		}
++		level := signalLevel
++		if index == 4 {
++			level++
++		}
++		model.eval.DropLevel(input, input.Level()-level)
++		states[index].scan.checkpoint = input
++		before[index] = input
++	}
++	states[2].scan.pending = []*rlwe.Ciphertext{before[2]}
++	if err := renewCheckpointPairs(states, signalLevel, model.refreshCheckpointPair); err != nil {
++		t.Fatal(err)
++	}
++	if got := boot.ModUpMeasurement.Calls; got != 1 {
++		t.Fatalf("want one matched renewal for blocks 1 and 3, got %d refreshes", got)
++	}
++	for _, index := range []int{0, 2, 4, 5} {
++		if states[index].scan.checkpoint != before[index] {
++			t.Fatalf("changed checkpoint %d despite missing, pending, high-level or unmatched state", index)
++		}
++	}
++	for _, index := range []int{1, 3} {
++		control, err := refreshCiphertext(model.eval, boot, before[index])
++		if err != nil {
++			t.Fatal(err)
++		}
++		candidate := states[index].scan.checkpoint
++		if candidate.Level() != control.Level() || !candidate.Scale.Equal(control.Scale) || candidate.LogDimensions != control.LogDimensions {
++			t.Fatalf("checkpoint %d changed the control layout", index)
++		}
++		a, b := expand(control), expand(candidate)
++		maximum := 0.0
++		for i := range a {
++			maximum = max(maximum, cmplx.Abs(a[i]-b[i]))
++		}
++		if !(maximum <= 2e-5) {
++			t.Fatalf("checkpoint %d maximum expanded error %.9g", index, maximum)
++		}
++		t.Logf("checkpoint %d matched all %d physical slots within %.3g", index, len(a), maximum)
++	}
++	if err := renewCheckpointPairs(states, signalLevel, model.refreshCheckpointPair); err != nil {
++		t.Fatal(err)
++	}
++	if got := boot.ModUpMeasurement.Calls; got != 3 {
++		t.Fatalf("a second scheduling call renewed a checkpoint again: %d total refreshes", got)
++	}
++
++	block := blockEvaluator{eval: model.eval, boot: boot, pairCompactInput: model.refreshCheckpointPair}
++	beforeInput := before[4]
++	scan := scanWindow{checkpoint: before[3]}
++	normalizedSource, err := block.refreshCompactInput(beforeInput, &scan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if block.refreshCount != 1 || boot.ModUpMeasurement.Calls != 4 ||
++		scan.needsRenewal(signalLevel) || beforeInput.Level() != signalLevel+1 {
++		t.Fatal("paired refresh did not renew both inputs while preserving the original residual")
++	}
++	for i, old := range []*rlwe.Ciphertext{beforeInput, before[3]} {
++		refreshed, err := refreshCiphertext(model.eval, boot, old)
++		if err != nil {
++			t.Fatal(err)
++		}
++		candidate := [2]*rlwe.Ciphertext{normalizedSource, scan.checkpoint}[i]
++		if candidate.Level() != refreshed.Level() || !candidate.Scale.Equal(refreshed.Scale) || candidate.LogDimensions != refreshed.LogDimensions {
++			t.Fatalf("same-block operand %d changed the control layout", i)
++		}
++		a, b := expand(refreshed), expand(candidate)
++		for j := range a {
++			if !(cmplx.Abs(a[j]-b[j]) <= 2e-5) {
++				t.Fatalf("same-block operand %d physical slot %d differs from separate refresh", i, j)
++			}
++		}
++	}
++	freshInput, err := block.refreshCompactInput(normalizedSource, &scan)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if freshInput != normalizedSource || block.refreshCount != 1 || boot.ModUpMeasurement.Calls != 6 {
++		t.Fatal("an already fresh block input triggered another refresh")
++	}
++	scan = scanWindow{checkpoint: before[3], pending: []*rlwe.Ciphertext{before[2]}}
++	if _, err := block.refreshCompactInput(beforeInput, &scan); err != nil {
++		t.Fatal(err)
++	}
++	if scan.checkpoint != before[3] || len(scan.pending) != 1 ||
++		block.refreshCount != 2 || boot.ModUpMeasurement.Calls != 7 {
++		t.Fatal("pairing changed a checkpoint that still had pending scan values")
++	}
++}
+--- a/ckks/normalization.go
++++ b/ckks/normalization.go
+@@ -142,6 +142,14 @@
+ }
+ 
+ func refreshCiphertext(eval *ckks.Evaluator, boot *bootstrapping.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
++	ct, err := prepareRefreshInput(eval, input)
++	if err != nil {
++		return nil, err
++	}
++	return boot.Bootstrap(ct)
++}
++
++func prepareRefreshInput(eval *ckks.Evaluator, input *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+ 	// With the compact modulus chain, refresh is accurate at level zero.
+ 	// Match the scale while the last rescale prime is still available.
+ 	ct := input.CopyNew()
+@@ -156,7 +164,7 @@
+ 		}
+ 	}
+ 	eval.DropLevel(ct, ct.Level())
+-	return boot.Bootstrap(ct)
++	return ct, nil
+ }
+ 
+ func encryptBlockInput(params ckks.Parameters, encoder *ckks.Encoder, encryptor *rlwe.Encryptor, input []float64) (*rlwe.Ciphertext, error) {
+--- a/ckks/scan_window.go
++++ b/ckks/scan_window.go
+@@ -50,10 +50,14 @@
+ 	signal, savedScan *rlwe.Ciphertext
+ }
+ 
++func (s scanWindow) needsRenewal(requiredSignalLevel int) bool {
++	return s.checkpoint != nil && len(s.pending) == 0 && s.checkpoint.Level() <= requiredSignalLevel
++}
++
+ func (s *scanWindow) step(eval *ckks.Evaluator, plan scanPlan, x *rlwe.Ciphertext, requiredSignalLevel int, refresh func(*rlwe.Ciphertext) (*rlwe.Ciphertext, error)) (scanAdvance, error) {
+ 	var out scanAdvance
+ 	checkpoint := s.checkpoint
+-	if checkpoint != nil && len(s.pending) == 0 && checkpoint.Level() <= requiredSignalLevel {
++	if s.needsRenewal(requiredSignalLevel) {
+ 		var err error
+ 		checkpoint, err = refresh(checkpoint)
+ 		if err != nil {
+--- a/ckks/split.go
++++ b/ckks/split.go
+@@ -210,6 +210,11 @@
+ 	if compactMode != "" && (compactMode != "1" || profile != 16 || fitsPath == "") {
+ 		return fmt.Errorf("RADEON_COMPACT_TIME_BRANCH requires 1, degree 65,536, and the normalization fits")
+ 	}
++	pairCheckpoints := os.Getenv("RADEON_PAIR_CHECKPOINTS")
++	if pairCheckpoints != "" && (pairCheckpoints != "1" && pairCheckpoints != "input" ||
++		compactMode != "1" || os.Getenv("RADEON_TEST_FACTORED_BOOTSTRAP") != "1") {
++		return fmt.Errorf("RADEON_PAIR_CHECKPOINTS requires 1 or input, compact time mixing, and factored refresh")
++	}
+ 	var biases, timeBiases []varianceBiasFit
+ 	if path := fitsPath; path != "" {
+ 		if profile != 16 {
+@@ -407,6 +412,7 @@
+ 		paths: models, params: params, eval: eval, boot: boot, gpus: gpus, packed: packed, moddown: moddown,
+ 		states: make([]timeMixState, len(models)), biases: biases, timeBiases: timeBiases, windowedScan: scanMode == "4",
+ 		prefetchProjections: os.Getenv("RADEON_PREFETCH_PROJECTIONS") == "1",
++		pairCheckpoints:     pairCheckpoints,
+ 	}
+ 	w := bufio.NewWriterSize(reply, 1<<20)
+ 	if autonomous {
+@@ -447,6 +453,8 @@
+ 	windowedScan        bool
+ 	moddown             *gpuModDown
+ 	prefetchProjections bool
++	pairCheckpoints     string
++	checkpointBoot      *bootstrapping.Evaluator
+ }
+ 
+ type preparedSplitBlock struct {
+@@ -455,6 +463,11 @@
+ }
+ 
+ func (m *splitModel) apply(inputs []*rlwe.Ciphertext, steps int, firstWeights *blockWeights, feedback *encryptedFeedbackTrace) error {
++	if m.pairCheckpoints == "1" && len(inputs) == 1 {
++		if err := renewCheckpointPairs(m.states, timeOutputLevel+balancedGateDepth, m.refreshCheckpointPair); err != nil {
++			return err
++		}
++	}
+ 	prepare := func(i int) (preparedSplitBlock, error) { return m.prepareSplitBlock(i, firstWeights) }
+ 	apply := func(i int, item preparedSplitBlock, wait time.Duration) error {
+ 		var blockFeedback *encryptedFeedbackTrace
+@@ -559,6 +572,9 @@
+ 			item.duration.Round(time.Millisecond), wait.Round(time.Millisecond))
+ 	}
+ 	block.eval, block.timeMix.eval, block.boot = m.eval, m.eval, m.boot
++	if m.pairCheckpoints == "input" {
++		block.pairCompactInput = m.refreshCheckpointPair
++	}
+ 	if block.parallelBranches {
+ 		fmt.Fprintf(os.Stderr, "Block %d shares input normalization across both branches\n", i)
+ 	}
