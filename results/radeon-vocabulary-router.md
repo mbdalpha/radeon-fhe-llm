@@ -306,3 +306,19 @@ env RADEON_PACKED_TAIL_FIXTURE="$run/packed-tail-fixture.json" \
 ```
 
 The package test checks a larger set of cases. To test the full ring on Radeon, set `RADEON_PACKED_TAIL_GPU='RX 5700 XT'` and run `TestPackedTailRadeon` with the same fixture and the usual OpenCL environment.
+
+### Rescale the sum in each transpose rotation group
+
+All plaintext mask products within a rotation group have the same CKKS scale. Add them at that scale, then rescale the subtotal before the giant rotation. This reduces the transpose from 63 rescales to 8. Rescaling after the whole transpose would use just 1 rescale and would move 13 rotations to the larger modulus.
+
+| Rescale placement | Median CPU time | Range | Rescales | Rotations at the larger modulus |
+| --- | ---: | ---: | ---: | ---: |
+| Per diagonal | 44.75 ms | 44.46–45.21 ms | 63 | 13 |
+| Per rotation group | 35.78 ms | 35.42–36.29 ms | 8 | 13 |
+| After the final sum | 36.58 ms | 36.05–45.09 ms | 1 | 26 |
+
+The grouped placement beat the diagonal placement in all six warmed CPU rounds, with a median paired reduction of 20.3%. Each round ran all three arms on the same ciphertext at ring degree 4,096. The grouped placement matched all 2,048 physical slots within 1.49 × 10⁻⁷ of the reference. All arms used 63 plaintext products, consumed one modulus level, and returned the default scale. Timing covers the transpose and excludes setup, encryption, and decryption. Full-model Radeon timing remains open. [Round results and work counts](radeon-packed-tail-grouped-rescale.json)
+
+The applied patch produced the same ciphertext as the measured grouped implementation in a separate warm-up check. With the patch active at degree 2,048, the packed tail passed a calibration case and a held-out case with fresh keys and three real CKKS refreshes each. The largest error across the 2,048 feedback values was 1.43 × 10⁻⁷. The complete selector and autoregressive loop remain outside these checks.
+
+Apply the [grouped-rescale patch](radeon-packed-tail-grouped-rescale.patch) after the packed selector patch. Use the same `TestPackedTailCiphertext` and `TestPackedTailRadeon` checks on the resulting evaluator.

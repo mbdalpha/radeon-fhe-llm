@@ -1,0 +1,66 @@
+--- a/ckks/vocabulary_packed_tail.go
++++ b/ckks/vocabulary_packed_tail.go
+@@ -58,7 +58,7 @@
+ 					weights[slot] = 1
+ 				}
+ 			}
+-			term, err := t.project(rotated, weights)
++			term, err := t.multiplyPublicMask(rotated, weights)
+ 			if err != nil {
+ 				return nil, err
+ 			}
+@@ -68,6 +68,11 @@
+ 				return nil, err
+ 			}
+ 		}
++		// Every diagonal has the same product scale. Rescale their sum
++		// once so the giant rotation still runs at the lower level.
++		if err := t.rescalePublicMask(subtotal); err != nil {
++			return nil, err
++		}
+ 		groupSum, err := t.rotatePackedTail(subtotal, shift)
+ 		if err != nil {
+ 			return nil, err
+--- a/ckks/vocabulary_tournament.go
++++ b/ckks/vocabulary_tournament.go
+@@ -281,21 +281,35 @@
+ }
+ 
+ func (t vocabularyTournament) project(input *rlwe.Ciphertext, weights []float64) (*rlwe.Ciphertext, error) {
++	out, err := t.multiplyPublicMask(input, weights)
++	if err != nil {
++		return nil, err
++	}
++	if err := t.rescalePublicMask(out); err != nil {
++		return nil, err
++	}
++	return out, nil
++}
++
++func (t vocabularyTournament) multiplyPublicMask(input *rlwe.Ciphertext, weights []float64) (*rlwe.Ciphertext, error) {
+ 	pt := ckks.NewPlaintext(t.params, input.Level())
+ 	pt.LogDimensions = input.LogDimensions
+ 	pt.Scale = t.params.DefaultScale().Mul(rlwe.NewScale(t.params.Q()[pt.Level()])).Div(input.Scale)
+ 	if err := t.encoder.Encode(weights, pt); err != nil {
+ 		return nil, err
+ 	}
+-	out, err := multiplyRescale(t.eval, input, pt)
+-	if err != nil {
+-		return nil, err
++	return t.eval.MulRelinNew(input, pt)
++}
++
++func (t vocabularyTournament) rescalePublicMask(out *rlwe.Ciphertext) error {
++	if err := t.eval.Rescale(out, out); err != nil {
++		return err
+ 	}
+ 	if !out.Scale.InDelta(t.params.DefaultScale(), 30) {
+-		return nil, fmt.Errorf("public mask failed to reach the comparison scale")
++		return fmt.Errorf("public mask failed to reach the comparison scale")
+ 	}
+ 	out.Scale = t.params.DefaultScale()
+-	return out, nil
++	return nil
+ }
+ 
+ func (t vocabularyTournament) liftFactor(input *rlwe.Ciphertext, logSlots int) (*rlwe.Ciphertext, error) {
