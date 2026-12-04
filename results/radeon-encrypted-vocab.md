@@ -585,6 +585,15 @@ python3 results/verify-radeon-autonomous.py \
 	--require-feedback --selector-refreshes 11 17
 ```
 
+Run the summary script after generation exits successfully. Its JSON contains the public token IDs, verified operation counts, and phase timings. Add `--wall-seconds` with the measured command duration to include startup and teardown. Block evaluation time includes its refresh time. [Summary script](summarize-radeon-autonomous.py)
+
+```bash
+python3 results/summarize-radeon-autonomous.py \
+	--oracle "$oracle" --fits "$fits" \
+	--trace "$run/evaluator.log" --replies "$run/client-replies.jsonl" \
+	> "$run/summary.json"
+```
+
 #### Size the autonomous request
 
 For the same two-token public prompt, the production key plans give an initial request of 6,640,234,179 bytes with server-side selection and 4,577,647,939 bytes with client-side selection. The calculation reproduces the measured client-selection request exactly. The merged refresh keys add 1,912,636,824 bytes and account for about 93% of the increase. The rotation-key trim brings the autonomous request to 6,545,860,643 bytes. [Byte budget](radeon-autonomous-wire-budget.json) · [Client-selection run](tuned-radeon-fused-moddown.json)
